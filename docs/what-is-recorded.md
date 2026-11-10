@@ -16,7 +16,11 @@ detail for people who want it.
    `Authorization` headers are written to the telemetry database exactly as they
    appeared on the wire, along with the full body of every request and response.
    Nothing is redacted and there is no setting that redacts it. **Read access to
-   the telemetry database is read access to every session's code.**
+   the telemetry database is read access to every session's code.** The one
+   exception is your Clubhouse account sign-in: the sign-in requests themselves
+   are recorded without their headers' credentials or their bodies, and the
+   account token a managed-box request carries is left out. Those tokens last
+   for months and pay for boxes, and nothing deletes this database.
 
 2. **There is no retention window.** Nothing deletes anything, ever. There is no
    TTL, no rotation and no pruning job. That is a decision, not an omission: the
@@ -122,6 +126,21 @@ Clubhouse writes each session's own log to `~/.club/sessions/<pin>/client.log`
 whether or not telemetry is on. That file never leaves your machine on its own;
 it exists so that `club report` has something to send if you later decide to
 send one. Deleting it, or the session directory, removes it.
+
+## If you sign in for a managed box
+
+A managed box needs a Clubhouse account (`club login`); joining a session, mesh
+sessions and boxes you bring yourself never do. Signing in is not telemetry and
+has no off switch, because it is how a box gets paid for. The control plane
+keeps, in its own database rather than the telemetry one:
+
+- the account id the identity provider gave you, and nothing else about you —
+  your email and name stay with the identity provider;
+- each machine you signed in from, by the name and operating system it reported;
+- when each of your managed boxes started and stopped.
+
+Your sign-in token is stored in your operating system's keychain, or, where
+there is none, in a file under `~/.club/account` that only your user can read.
 
 ## Turning it off
 
