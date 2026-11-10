@@ -52,6 +52,7 @@ type Client struct {
 	secrets           map[string]membership
 	tickets           map[string]map[string]string
 	StreamSilentAfter time.Duration
+	Account func(context.Context) (string, error)
 }
 
 type bufferedWrite struct {
@@ -632,7 +633,15 @@ func directFor(s Session) func(service string) string {
 
 func (c *Client) RequestBox(ctx context.Context, pin string, req BoxRequest) (BoxFacts, error) {
 	var b BoxFacts
-	err := c.do(ctx, http.MethodPost, "/v1/sessions/"+pin+"/box", req, &b)
+	var account string
+	if c.Account != nil {
+		tok, err := c.Account(ctx)
+		if err != nil {
+			return b, err
+		}
+		account = tok
+	}
+	err := c.doWithHeaders(ctx, http.MethodPost, "/v1/sessions/"+pin+"/box", "", map[string]string{AccountHeader: account}, req, &b)
 	return b, err
 }
 
@@ -790,6 +799,10 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 }
 
 func (c *Client) doWithPin(ctx context.Context, method, path, pinHint string, body, out any) error {
+	return c.doWithHeaders(ctx, method, path, pinHint, nil, body, out)
+}
+
+func (c *Client) doWithHeaders(ctx context.Context, method, path, pinHint string, headers map[string]string, body, out any) error {
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -810,6 +823,11 @@ func (c *Client) doWithPin(ctx context.Context, method, path, pinHint string, bo
 		pin = pinFromAPIPath(path)
 	}
 	c.attachBearerForPin(req, pin)
+	for k, v := range headers {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
+	}
 	res, err := c.http().Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
@@ -824,6 +842,9 @@ func (c *Client) doWithPin(ctx context.Context, method, path, pinHint string, bo
 	}
 	if res.StatusCode == 404 {
 		return fmt.Errorf("%w: %s", ErrNoSession, stringsTrim(string(b)))
+	}
+	if res.StatusCode == 401 && res.Header.Get(AccountRequiredHeader) != "" {
+		return fmt.Errorf("%w: %s", ErrAccountRequired, stringsTrim(string(b)))
 	}
 	if res.StatusCode == 401 {
 		return fmt.Errorf("%w: %s", ErrUnauthorized, stringsTrim(string(b)))

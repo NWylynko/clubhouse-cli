@@ -150,6 +150,13 @@ func runHost(cmd *cobra.Command, _ []string) error {
 	}
 	warnMirrorCredential(cmd, plan)
 
+	if plan.Box && plan.BoxTarget == "" {
+		ok, err := ensureSignedInForBox(ctx, cmd, cmd.Flags().Changed("box"))
+		if err != nil {
+			return err
+		}
+		plan.Box = ok
+	}
 	if plan.Box || plan.BoxTarget != "" {
 		return standUpOnBox(ctx, cmd, plan, once)
 	}
