@@ -1,95 +1,82 @@
-# Clubhouse
+# Clubhouse CLI
 
-> Several people, several AI agents, **one** product that actually runs.
-
-Clubhouse is a CLI for short, AI-native hackathons. Everyone stays on their own laptop with their own coding agent (Claude Code, Codex, Cursor), and all of them build into **one shared, always-live project**. You don't end up with five separate prototypes.
-
-## Get started
-
-**1. Install** (macOS or Linux):
+`club` is the command-line client for [Clubhouse](https://clubhouse.sh): several people, each with their own AI coding agent (Claude Code, Codex, Cursor), build into one shared, always-running project. This repo is the source of that binary. For what Clubhouse is and how to use it, start at **[clubhouse.sh](https://clubhouse.sh)**; this README is about how it works.
 
 ```
 curl -fsSL https://clubhouse.sh | sh
 ```
 
-**2. One person hosts.** Run `club` and answer a few questions. Each one has a default, so you can just press Enter:
+macOS and Linux, amd64 and arm64. A single static binary with git bundled inside it.
 
-```
-$ club
-  ...
-  session live. share with your team:
+## How it works
 
-      club join ypl8rk
-```
+**A session** is named by a six-character PIN. The PIN finds a session but does not open it: presenting it registers a join request, and any member already inside accepts or declines it. Acceptance mints a per-member secret that every later request carries. A session holds ten members over its life, counting the box.
 
-**3. Everyone else joins** with the PIN:
+**The repo layer is git, and only Clubhouse touches it.** One member runs the session's git server, which holds canonical `main`. Every member works on its own branch. The `AGENTS.md` that `club join` installs into the work tree tells the member's agent to run `club pull` before a task (bring the latest `main` into its branch) and `club sync --intent "…"` after one (do the same, then publish the branch with a note saying what it was for). Clubhouse always runs the git it bundles, with the user's git configuration kept out, so a merge comes out the same on every machine.
 
-```
-club join ypl8rk
-```
+**The host is three leases, not a machine.** `git` (the canonical repository), `dev` (the supervised dev server) and `conductor` (below) are each claimed by the best-placed member and renewed while it is alive. When a lease lapses another member claims it, and a lease is never taken from a live owner. Because `club join` keeps a fresh copy of `main` on every member, a new `git` holder can rebuild canonical from the members that are left. `club take` and `club hand-off` move a lease by hand.
 
-If a teammate doesn't have Clubhouse yet, this line installs it and joins in one go: `curl -fsSL https://clubhouse.sh/ypl8rk | sh`
+**The conductor is a set of agents, run through harness CLIs.** The merger integrates members' branches into `main`; a clean merge needs no AI, and a conflict is resolved by the chosen harness, leaning towards the incoming change and reading its intent note. The error-watcher reads the dev server's logs and fixes what breaks. The setup role scaffolds a new project from the host's one-line brief, and the runtime reconciler applies migrations and restarts the dev server when `main` needs it. All of them shell out to Claude Code, Codex or Cursor under a logged-in subscription. Clubhouse never uses provider API keys.
 
-**4. Start building.** Step into the session's codebase and run your agent of choice there:
+**The session network is a relay, end-to-end encrypted.** Whoever holds a lease opens an outbound WebSocket tunnel to a relay, and other members are spliced onto it, so nothing needs an open port or NAT traversal. The two ends run a handshake keyed with the session key, which the relay never sees, so the relay forwards ciphertext. Addresses look like `club://<pin>/<service>/` and name a role rather than a machine, so they survive a lease moving. Locally it is a loopback forwarder: no root, no virtual network interface.
 
-```
-club open
-```
+**A box is optional.** `club --box` runs the session's services in a container that the control plane provisions; `--box-ssh user@host` runs it on a machine you own over ssh and docker. On a box the harness login stays on the laptop elected to run the conductor, and only a non-secret runner marker reaches the box.
 
-That's the whole setup. Your agent already knows what to do from there. (Shortcut: `club claude` or `club codex` does both steps in one.)
+[`TRUST.md`](./TRUST.md) walks through each of these from the point of view of someone deciding whether to run it.
 
-## What it feels like
-
-- **Your agent just builds.** Joining installs an `AGENTS.md` that tells your agent how to work in the session. It runs `club pull` before a task and `club sync` after one, which brings in everyone else's work and shares its own. Nobody writes commits, opens PRs or resolves merge conflicts.
-- **There's always one working product.** Clubhouse merges everyone's work into a single version as it lands, fixes conflicts with the agent CLI you already use, and watches the dev server for errors so it can repair breakage. The dev server shows that combined version live from minute one.
-- **No accounts and no setup.** You don't need GitHub or API keys, and git is built in. The only AI it uses is the subscription you already pay for, and it never asks for provider API tokens.
-- **Anyone can leave.** You join a *session*, not a machine. If the host's laptop drops out, the session moves to another member without anyone re-joining.
-
-## Commands you'll actually use
+## Commands
 
 | Command | What it does |
 |---|---|
-| `club` | host a new session and get its PIN |
-| `club join <pin>` | join a session |
-| `club open` | open a shell in the session's codebase |
-| `club claude` / `club codex` | shortcut: open the session and start that agent |
-| `club site` | print the URL for the live product |
-| `club monitor` | watch the session live: who's in, what's merged |
-| `club run <cmd>` | run a command on the host (migrations, seeds, …) |
+| `club` | host a new session and print its PIN |
+| `club join <pin>` | knock on a session, then stay connected and keep `main` fresh |
+| `club open` | open a shell in the session's work tree |
+| `club claude` / `club codex` | open the work tree and start that agent there |
+| `club pull` / `club sync` | the agent's verbs: before and after each task |
+| `club site` | print the URL of the live dev server |
+| `club monitor` | watch who's in and what's merged |
+| `club run <cmd>` | run a command on the session's host |
+| `club access open\|closed` | let people knock, or refuse them at the door |
+| `club export <path>` | copy the work out as a plain git repository |
 | `club report` | send diagnostics when something breaks |
-| `club update` | update to the latest version |
+| `club update` | update to the latest release |
 
-Run `club --help` for everything else.
+`club --help` lists the rest.
 
-## Where the session runs
+## This repo
 
-- **On a teammate's laptop** (default). Nothing extra to set up. Code the agents write runs as that person, so only do this with people you trust.
-- **On a cloud box** (`club --box`, or `--box-ssh` for a machine you own). The code runs in an isolated container, and the session keeps going even if every laptop disconnects.
+This is the public half of Clubhouse: exactly the code that runs on your device, built into the binary `install.sh` downloads. The control plane, the deployed relay and the telemetry service live in a private repository, along with most of the test suite.
 
-Either way, teammates connect through an end-to-end encrypted tunnel, so nobody has to deal with ports or networking.
+| Package | What it is |
+|---|---|
+| `cmd/club` | the binary |
+| `cli` | the command tree |
+| `git` | the bundled git, and the only path that shells out to it |
+| `session`, `canonical`, `gitserver`, `syncengine`, `cutover` | the repo layer |
+| `controlplane` | the client side of the control-plane API |
+| `sessionnet`, `relayticket` | the session network and its tickets |
+| `conductor`, `harness` | the role agents and the harness CLIs they drive |
+| `box`, `migrate`, `placement`, `trust` | boxes, migration and lease placement |
+| `scripts/` | `install.sh`, `update.sh`, and the guards that keep them in step with the release |
 
-## What it's not
-
-- **Not a deploy, CI or code-review tool.** It deliberately skips all of that during the build window.
-- **Not a referee.** If two people want to build incompatible things, Clubhouse will merge the code and make it obvious that you disagree.
-- **Not a backup.** If the code needs to outlive the session, turn on the optional GitHub mirror.
+[`AGENTS.md`](./AGENTS.md) has the full layout and the rules for working here, including how release numbers are derived from the wire changes they carry.
 
 ## Trust and privacy
 
-[`TRUST.md`](./TRUST.md) explains what you're trusting: what the relay can and can't see, what a cloud box holds, and what runs on your machine. Telemetry is **off by default** (`club telemetry on` to opt in), and it never records your code. Details are in [`docs/what-is-recorded.md`](./docs/what-is-recorded.md). To report a security problem, see [`SECURITY.md`](./SECURITY.md).
+[`TRUST.md`](./TRUST.md) explains what you're trusting: what the relay can and can't see, what a cloud box holds, and what runs on your machine. Telemetry is **off by default** (`club telemetry on` to opt in) and never records your code; [`docs/what-is-recorded.md`](./docs/what-is-recorded.md) lists every field. To report a security problem, see [`SECURITY.md`](./SECURITY.md).
 
-## Contributing
+## Building and contributing
 
-Issues and PRs are welcome, and bug reports from real sessions are the most useful of all. This repo is the client half of Clubhouse. The servers and most of the test suite live in a private repo, so PRs get validated privately before merging and that can take a while. To build from source (Go 1.26+):
+Go 1.26 or later:
 
 ```
 git clone https://github.com/NWylynko/clubhouse-cli
 cd clubhouse-cli
-make build
+make build       # fetches the pinned git it embeds, then builds dist/club-<os>-<arch>
 ```
 
-[`AGENTS.md`](./AGENTS.md) covers how the repo is laid out and the rules for working on it.
+Issues and PRs are welcome, and bug reports from real sessions most of all. Because most of the test suite is private, a PR is validated privately before it merges, which can take a while.
 
 ## License
 
-[PolyForm Shield 1.0.0](./LICENSE.md). This is source-available, not OSI open source. You can use it anywhere (company hackathons included), change it and ship it. The one thing it forbids is building a competing product from its code.
+[PolyForm Shield 1.0.0](./LICENSE.md). Source-available, not OSI open source: you can use it anywhere (company hackathons included), change it and ship it. The one thing it forbids is building a competing product from its code.
