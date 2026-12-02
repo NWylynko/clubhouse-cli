@@ -155,6 +155,7 @@ type Running struct {
 	demoted           chan struct{}
 	stopReason        atomic.Value
 	Outbox            *controlplane.Outbox
+	Mirror            *durability.Mirror
 	stoppedGitPublish atomic.Bool
 }
 
@@ -184,11 +185,9 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		}
 	}
 
-	mirrorOpt, err := durability.NormalizeRemoteURL(opt.MirrorURL)
-	if err != nil {
+	if _, err := durability.NormalizeRemoteURL(opt.MirrorURL); err != nil {
 		return nil, err
 	}
-	opt.MirrorURL = mirrorOpt
 
 	log := logx.New("host")
 	var localGen int
@@ -498,7 +497,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		DemoURL:    "file://" + host.Work,
 		ControlURL: client.Base, MemberID: memberID,
 		WorkDir: workTree, Branch: branch, Machine: hostname,
-		InstallCommand: installCmd,
+		InstallCommand: installCmd, Mirror: mirror,
 		logs:           logs,
 		log:            log,
 		stopHB:         make(chan struct{}), demoted: make(chan struct{}),
@@ -717,13 +716,17 @@ func announceEndpoints(ctx context.Context, client *controlplane.Client, pin str
 		}
 	}
 	if cfg := durability.LoadConfig(mirrorURL); cfg.RemoteURL != "" {
+		recorded, err := durability.NormalizeRemoteURL(cfg.RemoteURL)
+		if err != nil {
+			return &mirrorNotRecordedError{url: cfg.RemoteURL, err: err}
+		}
 		if err := client.PutEndpoint(ctx, pin, controlplane.EndpointMirror, controlplane.EndpointPut{
-			URL: cfg.RemoteURL, Generation: gen, Source: "host",
+			URL: recorded, Generation: gen, Source: "host",
 		}); err != nil {
 			if errors.Is(err, controlplane.ErrDemoted) {
 				return err
 			}
-			return &mirrorNotRecordedError{url: cfg.RemoteURL, err: err}
+			return &mirrorNotRecordedError{url: recorded, err: err}
 		}
 	}
 	return nil
