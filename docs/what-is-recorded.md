@@ -27,7 +27,9 @@ detail for people who want it.
    until a human runs `club telemetry on`. The default is off on every
    machine, and `club telemetry status` will tell you which it is and why.
    The one exception is deliberate and requires you to type it: `club report`
-   uploads one session, once, when you ask it to.
+   uploads one session, once, when you ask it to. `club feedback` is not
+   telemetry: it sends what you type, and diagnostics only if you say yes
+   (see below).
 
 4. **An opted-in client records the SESSION, not only itself.** Clubhouse's
    narration is session-wide — other people's branches landing, merges the
@@ -59,10 +61,11 @@ Every record carries a timestamp, which service produced it, the version of the
 software that produced it, and — where they are known — the session's pin, the
 session's permanent id, and the member id of the machine involved.
 
-**From the control plane**, for every HTTP request it serves — with one
-two exceptions, recorded nowhere: `/healthz`, the automated liveness probe its own
-container runs every two seconds, and everything under `/v1/operator/`, the
-operator API's routes (see below):
+**From the control plane**, for every HTTP request it serves — with three
+exceptions, recorded nowhere: `/healthz`, the automated liveness probe its own
+container runs every two seconds, everything under `/v1/operator/`, the
+operator API's routes, and `/v1/feedback`, where `club feedback` posts (see
+below for both):
 
 | name | what it is |
 | --- | --- |
@@ -117,6 +120,36 @@ read. Volume and duration are all it knows.
 | --- | --- |
 | `client.report` | one bundle about one session: its full state, its event history, the dev server's output, your git branch topology, the box's container log, and the tail of that session's log from your machine |
 
+## When you run `club feedback`
+
+`club feedback` sends what you type to the control plane you are using, which
+files it as an issue in the issue tracker of whoever runs that control plane —
+for the public deployment, the Clubhouse team's Linear workspace. It is not
+recorded in the telemetry database: requests to `/v1/feedback` are excluded from
+recording, like the operator routes. The control plane's own log notes that
+feedback arrived, the id it was given and the address it came from, never its
+text or your email address.
+
+What is sent:
+
+- **Always:** your message.
+- **Only if you give one:** the email address you typed, so somebody can reply.
+- **Only if you answer yes, or pass `--diagnostics`:** the fields below. They are
+  printed in full, exactly as they will be sent, before you are asked.
+
+| field | what it is |
+| --- | --- |
+| `cli_version` | which version of Clubhouse you are running |
+| `os`, `arch` | your operating system and processor architecture |
+| `telemetry` | whether telemetry is `on` or `off` on this machine |
+| `current_pin` | the PIN of the session you ran it from, if any |
+| `recent_sessions` | up to three other sessions on this machine active in the last seven days: their PINs and when each was last active, to the minute |
+| `errors` | up to the 25 most recent warning and error lines from those sessions' logs on this machine, each cut to 300 characters, with your home directory replaced by `~`, your username by `[user]`, and any `Bearer` credential, anything after a `?` in a URL, and any run of 24 or more token-like characters replaced by `[redacted]` |
+
+Never sent: member secrets, session keys, relay tickets, environment variables,
+command lines, file contents, git data and your working directory. If it cannot
+be sent, your message is kept on your machine under `~/.club/feedback/`.
+
 ## Sizes and gaps
 
 A recorded body is capped at 64 KiB and flagged when it was cut. Delivery is
@@ -150,3 +183,5 @@ quietly re-enable you.
   It accepts records and answers a health check; that is its entire interface.
 - Nothing is sold, shared or sent anywhere else. It goes to one database
   belonging to whoever runs the control plane.
+- Feedback is the one thing that reaches a third party, and only because you
+  sent it: `club feedback` becomes an issue in the operator's Linear workspace.
