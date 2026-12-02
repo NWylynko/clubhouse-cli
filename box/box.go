@@ -60,6 +60,7 @@ type Options struct {
 	MemberSecret string
 	envFilePath  string
 	Telemetry    string
+	Managed      bool
 	Takeover     bool
 	ExtraArgs    []string
 	Container    string
@@ -333,6 +334,9 @@ func dockerRun(opt Options) string {
 	fmt.Fprintf(&b, " -e PORT=%d", devContainerPort)
 	if opt.Telemetry != "" {
 		fmt.Fprintf(&b, " -e %s=%s", telemetry.EnvMode, sh(opt.Telemetry))
+	}
+	if opt.Managed {
+		fmt.Fprintf(&b, " -e %s=%s", telemetry.EnvBoxManaged, sh(telemetry.ModeOn))
 	}
 	if u := opt.containerControlURL(); u != "" {
 		fmt.Fprintf(&b, " -e CLUB_CONTROL=%s", sh(u))

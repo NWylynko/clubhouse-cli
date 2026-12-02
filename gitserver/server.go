@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/devserver"
@@ -38,6 +39,8 @@ type Server struct {
 	LogsSubscribe func(cursor int64, stream devserver.Stream, phase devserver.Phase) *devserver.LogSubscriber
 
 	Session *SessionNet
+
+	pushes atomic.Int64
 
 	mu            sync.Mutex
 	ln            net.Listener
@@ -215,8 +218,13 @@ type writerOnly struct{ w io.Writer }
 
 func (o writerOnly) Write(p []byte) (int, error) { return o.w.Write(p) }
 
+func (s *Server) Pushes() int64 { return s.pushes.Load() }
+
 func (s *Server) service(name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if name == "receive-pack" {
+			s.pushes.Add(1)
+		}
 		body, err := decodedRequestBody(r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)

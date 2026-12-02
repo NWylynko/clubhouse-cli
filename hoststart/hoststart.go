@@ -558,6 +558,16 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	go r.heartbeat(ctx, logs)
 	if opt.BoxBoot {
 		r.startExecHolder(ctx, log)
+		if telemetry.BoxManaged() {
+			sampler := &telemetry.BoxSampler{GitPushes: func() int64 {
+				if r.Host == nil || r.Host.Srv == nil {
+					return 0
+				}
+				return r.Host.Srv.Pushes()
+			}}
+			go sampler.Run(ctx)
+			log.Infof("managed box: recording what this box is doing every %s (%s=on)", telemetry.BoxSampleEvery, telemetry.EnvBoxManaged)
+		}
 	}
 	return r, nil
 }

@@ -111,6 +111,21 @@ read. Volume and duration are all it knows.
 | `client.log` | every line Clubhouse prints to your terminal, with its level and which subsystem produced it |
 | `client.harness` | every step your coding agent takes — what it is thinking, which tool it ran, and **the text of that step**, which routinely includes source code |
 
+**From a managed box**, every 30 seconds while it runs — and only a managed box:
+
+| name | what it is |
+| --- | --- |
+| `client.box.sample` | what the box is doing in that window: CPU use for the whole box and for each of its busiest processes (up to 20, with a count of all of them), each process's **name only**, how many outbound connections are open and how many distinct addresses they go to, how many of them go to mail ports (25, 465, 587) or common mining-pool ports (3333, 4444, 5555, 14444) and which port, bytes sent and received since the last sample, and whether anyone pushed to the session's git in the window |
+
+**A sample never contains a command line.** The name of a process is read from
+the kernel's short name for it and nothing else; the arguments a process was
+started with can contain API keys and passwords, and everything recorded here is
+stored verbatim, so they are not read at all. A sample also never contains the
+remote addresses themselves, only their number.
+
+A BYO box (one you set up with `club box add` on a machine you own) records no
+samples, whatever you chose: it is your machine.
+
 **When you run `club report`**:
 
 | name | what it is |
