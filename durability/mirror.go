@@ -103,6 +103,34 @@ func SeedFrom(ctx context.Context, remoteURL, destBare string) error {
 	return nil
 }
 
+// NormalizeRemoteURL turns the mirror a user typed into the URL that is
+// stored. An SCP-form GitHub remote (git@github.com:org/repo.git, the form the
+// wizard prints and `origin` usually holds) becomes https://github.com/org/repo.git.
+// A URL that cannot be stored is an error, never an empty string: a mirror that
+// was asked for and not recorded must fail loudly.
+func NormalizeRemoteURL(raw string) (string, error) {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(u, " \t\r\n\x00") || strings.HasPrefix(u, "-") {
+		return "", fmt.Errorf("mirror URL %q is not a valid git URL", raw)
+	}
+	if rest, ok := strings.CutPrefix(u, "git@github.com:"); ok {
+		rest = strings.TrimPrefix(rest, "/")
+		if rest == "" || strings.Contains(rest, "..") || strings.ContainsAny(rest, "?#\\") {
+			return "", fmt.Errorf("mirror URL %q is not a valid GitHub repository", raw)
+		}
+		return "https://github.com/" + rest, nil
+	}
+	for _, scheme := range []string{"https://", "http://", "file://", "slop://"} {
+		if strings.HasPrefix(u, scheme) {
+			return u, nil
+		}
+	}
+	return "", fmt.Errorf("mirror URL %q is not recorded: use an https:// URL, or git@github.com:org/repo.git (stored as https://)", raw)
+}
+
 func LoadConfig(remoteURL string) Config {
 	tok := os.Getenv("GITHUB_TOKEN")
 	if tok == "" {
