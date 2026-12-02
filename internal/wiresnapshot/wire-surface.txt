@@ -49,6 +49,7 @@ const EventBoxRequested = "box.requested"
 const EventMergeApplied = "merge.applied"
 const EventPlacementFailed = "placement.failed"
 const EventSyncPushed = "sync.pushed"
+const FeedbackPath = "/v1/feedback"
 const MemberAdmitted = "admitted"
 const MemberHeader = "X-Club-Member"
 const MemberLeft = "left"
@@ -156,6 +157,26 @@ type Event struct
 type EventPost struct
 	Kind string `json:"kind"`
 	Payload map[string]any `json:"payload,omitempty"`
+type FeedbackDiagnostics struct
+	CLIVersion string `json:"cli_version"`
+	OS string `json:"os"`
+	Arch string `json:"arch"`
+	Telemetry string `json:"telemetry"`
+	CurrentPIN string `json:"current_pin,omitempty"`
+	RecentSessions []FeedbackSession `json:"recent_sessions,omitempty"`
+	Errors []FeedbackLogLine `json:"errors,omitempty"`
+type FeedbackLogLine struct
+	PIN string `json:"pin"`
+	Line string `json:"line"`
+type FeedbackRequest struct
+	Message string `json:"message"`
+	Email string `json:"email,omitempty"`
+	Diagnostics *FeedbackDiagnostics `json:"diagnostics,omitempty"`
+type FeedbackResponse struct
+	ID string `json:"id"`
+type FeedbackSession struct
+	PIN string `json:"pin"`
+	LastActive time.Time `json:"last_active"`
 type GenerationConflict struct
 	Error string `json:"error"`
 	CurrentGeneration int `json:"currentGeneration"`

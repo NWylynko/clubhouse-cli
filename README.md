@@ -39,6 +39,7 @@ macOS and Linux, amd64 and arm64. A single static binary with git bundled inside
 | `club access open\|closed` | let people knock, or refuse them at the door |
 | `club export <path>` | copy the work out as a plain git repository |
 | `club report` | send diagnostics when something breaks |
+| `club feedback` | tell the Clubhouse team about a bug or an idea (asks before attaching anything) |
 | `club update` | update to the latest release |
 
 `club --help` lists the rest.
