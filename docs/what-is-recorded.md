@@ -60,8 +60,9 @@ software that produced it, and — where they are known — the session's pin, t
 session's permanent id, and the member id of the machine involved.
 
 **From the control plane**, for every HTTP request it serves — with one
-exception, `/healthz`, which is the automated liveness probe its own container
-runs every two seconds and which is recorded nowhere:
+two exceptions, recorded nowhere: `/healthz`, the automated liveness probe its own
+container runs every two seconds, and everything under `/v1/operator/`, the
+operator API's routes (see below):
 
 | name | what it is |
 | --- | --- |
@@ -70,6 +71,14 @@ runs every two seconds and which is recorded nowhere:
 | `control.stream.open` / `control.stream.close` | a member holding the live session stream, and how long it lasted. No body is recorded for these |
 | `control.stream.overflow` | a member that fell too far behind and had its stream ended |
 | `control.broadcast` | one push to the members watching a session, with how many were listening |
+
+**Operator routes are excluded from recording, not redacted.** Requests carry the
+operator key in the `X-Club-Operator-Key` header, and headers are otherwise
+recorded verbatim, so recording them would put a credential that can end any
+session into the telemetry database. Their responses (every live session's
+creator address) are not recorded either. The request still appears in the
+control plane's own log, with its path and source address and without headers.
+Every operator write is also logged there, naming what it did and to what.
 
 The route is recorded as a pattern (`/v1/sessions/{pin}/members/{id}/sync`),
 never as the substituted path. The IP address is the one the control plane sees,
