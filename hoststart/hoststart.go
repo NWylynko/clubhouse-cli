@@ -184,6 +184,12 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		}
 	}
 
+	mirrorOpt, err := durability.NormalizeRemoteURL(opt.MirrorURL)
+	if err != nil {
+		return nil, err
+	}
+	opt.MirrorURL = mirrorOpt
+
 	log := logx.New("host")
 	var localGen int
 	if handed {
@@ -383,6 +389,11 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 			return nil, &ErrJoinAsClient{
 				Message: fmt.Sprintf("session %s moved while announcing — joining as a client", pin),
 			}
+		}
+		var lost *mirrorNotRecordedError
+		if errors.As(err, &lost) {
+			_ = host.Close(ctx)
+			return nil, err
 		}
 		log.Warnf("announce endpoints: %v", err)
 	}
@@ -709,11 +720,25 @@ func announceEndpoints(ctx context.Context, client *controlplane.Client, pin str
 		if err := client.PutEndpoint(ctx, pin, controlplane.EndpointMirror, controlplane.EndpointPut{
 			URL: cfg.RemoteURL, Generation: gen, Source: "host",
 		}); err != nil {
-			return err
+			if errors.Is(err, controlplane.ErrDemoted) {
+				return err
+			}
+			return &mirrorNotRecordedError{url: cfg.RemoteURL, err: err}
 		}
 	}
 	return nil
 }
+
+type mirrorNotRecordedError struct {
+	url string
+	err error
+}
+
+func (e *mirrorNotRecordedError) Error() string {
+	return fmt.Sprintf("the session mirror %s was asked for and could not be recorded: %v", e.url, e.err)
+}
+
+func (e *mirrorNotRecordedError) Unwrap() error { return e.err }
 
 func (r *Running) heartbeat(ctx context.Context, logs *devserver.LogBuffer) {
 	t := time.NewTicker(controlplane.MemberCycle)
