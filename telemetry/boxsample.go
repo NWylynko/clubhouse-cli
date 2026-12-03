@@ -52,8 +52,33 @@ type BoxSampler struct {
 	Now       func() time.Time
 	GitPushes func() int64
 	Emit      func(map[string]any)
+	Observe   func(Observation)
+
+	CgroupRoot string
 
 	prev *sampleState
+}
+
+type Observation struct {
+	Data      map[string]any
+	At        time.Time
+	Window    time.Duration
+	BoxCPUPct float64
+	Top       []ProcUse
+	ProcNames []string
+	Remotes   []Remote
+	TxBytes   uint64
+	GitPushes int64
+}
+
+type ProcUse struct {
+	Name   string
+	CPUPct float64
+}
+
+type Remote struct {
+	IP   string
+	Port int
 }
 
 type sampleState struct {
@@ -63,6 +88,8 @@ type sampleState struct {
 	procJiffy map[int]uint64
 	rx, tx    uint64
 	pushes    int64
+	cgUsage   uint64
+	cgOK      bool
 }
 
 type procSample struct {
@@ -77,6 +104,13 @@ func (s *BoxSampler) root() string {
 		return s.Root
 	}
 	return "/proc"
+}
+
+func (s *BoxSampler) cgroupRoot() string {
+	if s.CgroupRoot != "" {
+		return s.CgroupRoot
+	}
+	return "/sys/fs/cgroup"
 }
 
 func (s *BoxSampler) now() time.Time {
@@ -100,7 +134,7 @@ func (s *BoxSampler) Run(ctx context.Context) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
-		data, ok, err := s.Sample()
+		obs, ok, err := s.SampleObservation()
 		switch {
 		case err != nil:
 			if !warned {
@@ -108,7 +142,10 @@ func (s *BoxSampler) Run(ctx context.Context) {
 				warned = true
 			}
 		case ok:
-			emit(data)
+			emit(obs.Data)
+			if s.Observe != nil {
+				s.Observe(obs)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -119,10 +156,18 @@ func (s *BoxSampler) Run(ctx context.Context) {
 }
 
 func (s *BoxSampler) Sample() (data map[string]any, ok bool, err error) {
+	obs, ok, err := s.SampleObservation()
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	return obs.Data, true, nil
+}
+
+func (s *BoxSampler) SampleObservation() (Observation, bool, error) {
 	now := s.now()
 	busy, total, cpus, err := readCPUTotals(filepath.Join(s.root(), "stat"))
 	if err != nil {
-		return nil, false, err
+		return Observation{}, false, err
 	}
 	procs := readProcesses(s.root())
 	rx, tx := readNetBytes(filepath.Join(s.root(), "net", "dev"))
@@ -130,23 +175,35 @@ func (s *BoxSampler) Sample() (data map[string]any, ok bool, err error) {
 	if s.GitPushes != nil {
 		pushes = s.GitPushes()
 	}
-	cur := &sampleState{at: now, busy: busy, total: total, procJiffy: map[int]uint64{}, rx: rx, tx: tx, pushes: pushes}
+	cgUsage, cgCPUs, cgOK := readCgroupCPU(s.cgroupRoot())
+	cur := &sampleState{at: now, busy: busy, total: total, procJiffy: map[int]uint64{}, rx: rx, tx: tx, pushes: pushes, cgUsage: cgUsage, cgOK: cgOK}
 	for _, p := range procs {
 		cur.procJiffy[p.pid] = p.jiffy
 	}
 	prev := s.prev
 	s.prev = cur
 	if prev == nil {
-		return nil, false, nil
+		return Observation{}, false, nil
 	}
 
 	window := now.Sub(prev.at).Seconds()
 	if window <= 0 {
-		return nil, false, nil
+		return Observation{}, false, nil
 	}
 	overall := 0.0
 	if cur.total > prev.total {
 		overall = float64(cur.busy-prev.busy) / float64(cur.total-prev.total) * 100
+	}
+	boxCPU := overall
+	if cur.cgOK && prev.cgOK && cur.cgUsage >= prev.cgUsage {
+		allowance := cgCPUs
+		if allowance <= 0 {
+			allowance = float64(cpus)
+		}
+		boxCPU = float64(cur.cgUsage-prev.cgUsage) / (window * 1e6 * allowance) * 100
+		if boxCPU > 100 {
+			boxCPU = 100
+		}
 	}
 	for i := range procs {
 		was := prev.procJiffy[procs[i].pid]
@@ -165,8 +222,14 @@ func (s *BoxSampler) Sample() (data map[string]any, ok bool, err error) {
 		top = top[:maxSampleProcesses]
 	}
 	list := make([]map[string]any, 0, len(top))
+	uses := make([]ProcUse, 0, len(top))
 	for _, p := range top {
 		list = append(list, map[string]any{"pid": p.pid, "name": p.name, "cpuPct": round1(p.cpuPct)})
+		uses = append(uses, ProcUse{Name: p.name, CPUPct: round1(p.cpuPct)})
+	}
+	names := make([]string, 0, len(procs))
+	for _, p := range procs {
+		names = append(names, p.name)
 	}
 
 	conns := readConnections(s.root())
@@ -174,7 +237,7 @@ func (s *BoxSampler) Sample() (data map[string]any, ok bool, err error) {
 	if gitDelta < 0 {
 		gitDelta = 0
 	}
-	return map[string]any{
+	data := map[string]any{
 		"windowSeconds":     round1(window),
 		"cpus":              cpus,
 		"cpuPct":            round1(overall),
@@ -189,7 +252,42 @@ func (s *BoxSampler) Sample() (data map[string]any, ok bool, err error) {
 		"txBytes":           delta(cur.tx, prev.tx),
 		"gitActivity":       gitDelta > 0,
 		"gitPushes":         gitDelta,
+	}
+	return Observation{
+		Data: data, At: now, Window: time.Duration(window * float64(time.Second)),
+		BoxCPUPct: round1(boxCPU), Top: uses, ProcNames: names, Remotes: conns.remotes,
+		TxBytes: delta(cur.tx, prev.tx), GitPushes: gitDelta,
 	}, true, nil
+}
+
+func readCgroupCPU(root string) (usageUsec uint64, cpus float64, ok bool) {
+	stat, err := os.ReadFile(filepath.Join(root, "cpu.stat"))
+	if err != nil {
+		return 0, 0, false
+	}
+	found := false
+	for _, line := range strings.Split(string(stat), "\n") {
+		k, v, cut := strings.Cut(strings.TrimSpace(line), " ")
+		if cut && k == "usage_usec" {
+			if n, err := strconv.ParseUint(strings.TrimSpace(v), 10, 64); err == nil {
+				usageUsec, found = n, true
+			}
+		}
+	}
+	if !found {
+		return 0, 0, false
+	}
+	if max, err := os.ReadFile(filepath.Join(root, "cpu.max")); err == nil {
+		f := strings.Fields(string(max))
+		if len(f) == 2 && f[0] != "max" {
+			q, e1 := strconv.ParseFloat(f[0], 64)
+			p, e2 := strconv.ParseFloat(f[1], 64)
+			if e1 == nil && e2 == nil && q > 0 && p > 0 {
+				cpus = q / p
+			}
+		}
+	}
+	return usageUsec, cpus, true
 }
 
 func delta(cur, prev uint64) uint64 {
@@ -310,6 +408,7 @@ func readNetBytes(path string) (rx, tx uint64) {
 type connSummary struct {
 	outbound, distinct, smtp, pool int
 	badPorts                       map[string]int
+	remotes                        []Remote
 }
 
 type tcpRow struct {
@@ -332,9 +431,19 @@ func readConnections(root string) connSummary {
 	}
 	sum := connSummary{badPorts: map[string]int{}}
 	remotes := map[string]bool{}
+	seen := map[Remote]bool{}
 	for _, r := range rows {
-		if r.state != "01" || listening[r.localPort] || r.remote == nil ||
-			r.remote.IsLoopback() || r.remote.IsUnspecified() {
+		if listening[r.localPort] || r.remote == nil || r.remote.IsLoopback() || r.remote.IsUnspecified() {
+			continue
+		}
+		if r.state == "01" || r.state == "02" || r.state == "06" {
+			rm := Remote{IP: r.remote.String(), Port: r.remotePort}
+			if !seen[rm] {
+				seen[rm] = true
+				sum.remotes = append(sum.remotes, rm)
+			}
+		}
+		if r.state != "01" {
 			continue
 		}
 		sum.outbound++

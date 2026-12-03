@@ -144,3 +144,10 @@ func (c *Client) ReportBoxBootFailure(ctx context.Context, pin, memberID, reason
 	return c.do(ctx, http.MethodPost, "/v1/sessions/"+pin+"/box/boot-failed",
 		BoxBootFailure{Reason: reason}, nil)
 }
+
+func (c *Client) ReportBox(ctx context.Context, pin string, report BoxReport) error {
+	if pin == "" {
+		return fmt.Errorf("a box report needs the session's pin")
+	}
+	return c.do(ctx, http.MethodPost, "/v1/sessions/"+pin+"/box/report", report, nil)
+}

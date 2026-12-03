@@ -16,6 +16,7 @@ import (
 
 	"github.com/nwylynko/clubhouse-cli/admission"
 	"github.com/nwylynko/clubhouse-cli/boxexec"
+	"github.com/nwylynko/clubhouse-cli/boxwatch"
 	"github.com/nwylynko/clubhouse-cli/canonical"
 	"github.com/nwylynko/clubhouse-cli/conductor"
 	"github.com/nwylynko/clubhouse-cli/contracts"
@@ -498,9 +499,9 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		ControlURL: client.Base, MemberID: memberID,
 		WorkDir: workTree, Branch: branch, Machine: hostname,
 		InstallCommand: installCmd, Mirror: mirror,
-		logs:           logs,
-		log:            log,
-		stopHB:         make(chan struct{}), demoted: make(chan struct{}),
+		logs:   logs,
+		log:    log,
+		stopHB: make(chan struct{}), demoted: make(chan struct{}),
 		sessionNet: sessNet, bind: bind,
 	}
 	r.gen.Store(int64(gen))
@@ -559,12 +560,18 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	if opt.BoxBoot {
 		r.startExecHolder(ctx, log)
 		if telemetry.BoxManaged() {
-			sampler := &telemetry.BoxSampler{GitPushes: func() int64 {
-				if r.Host == nil || r.Host.Srv == nil {
-					return 0
-				}
-				return r.Host.Srv.Pushes()
+			reporter := &boxwatch.Reporter{Send: func(ctx context.Context, rep controlplane.BoxReport) error {
+				return r.Control.ReportBox(ctx, pin, rep)
 			}}
+			sampler := &telemetry.BoxSampler{
+				GitPushes: func() int64 {
+					if r.Host == nil || r.Host.Srv == nil {
+						return 0
+					}
+					return r.Host.Srv.Pushes()
+				},
+				Observe: func(o telemetry.Observation) { reporter.Observe(ctx, o) },
+			}
 			go sampler.Run(ctx)
 			log.Infof("managed box: recording what this box is doing every %s (%s=on)", telemetry.BoxSampleEvery, telemetry.EnvBoxManaged)
 		}

@@ -50,6 +50,12 @@ const EventMergeApplied = "merge.applied"
 const EventPlacementFailed = "placement.failed"
 const EventSyncPushed = "sync.pushed"
 const FeedbackPath = "/v1/feedback"
+const FlagBandwidth = "bandwidth"
+const FlagFanOut = "fan-out"
+const FlagKnownTool = "known-tool"
+const FlagMailPort = "mail-port"
+const FlagMiningPool = "mining-pool"
+const FlagSustainedCPU = "sustained-cpu"
 const MemberAdmitted = "admitted"
 const MemberHeader = "X-Club-Member"
 const MemberLeft = "left"
@@ -84,6 +90,16 @@ type BoxFacts struct
 	RequestedAt *time.Time `json:"requestedAt,omitempty"`
 	ReadyAt *time.Time `json:"readyAt,omitempty"`
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+type BoxFlag struct
+	Kind string `json:"kind"`
+	Detail string `json:"detail"`
+type BoxProcess struct
+	Name string `json:"name"`
+	CPUPct float64 `json:"cpuPct"`
+type BoxReport struct
+	Sample map[string]any `json:"sample,omitempty"`
+	Flags []BoxFlag `json:"flags,omitempty"`
+	Top []BoxProcess `json:"top,omitempty"`
 type BoxRequest struct
 	PIN string `json:"pin,omitempty"`
 	Brief string `json:"brief,omitempty"`
