@@ -46,7 +46,35 @@ func WriteLiveMarker(pin string, m LiveMarker) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(p.Live(), b, 0o644)
+	tmp, err := os.CreateTemp(p.Root, ".live-*.json")
+	if err != nil {
+		return err
+	}
+	if err := writeAndSync(tmp, b); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Rename(tmp.Name(), p.Live()); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return nil
+}
+
+func writeAndSync(f *os.File, b []byte) error {
+	if err := f.Chmod(0o644); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func ClearLive(pin string) error {
