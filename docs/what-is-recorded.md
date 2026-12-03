@@ -27,9 +27,7 @@ detail for people who want it.
    until a human runs `club telemetry on`. The default is off on every
    machine, and `club telemetry status` will tell you which it is and why.
    The one exception is deliberate and requires you to type it: `club report`
-   uploads one session, once, when you ask it to. `club feedback` is not
-   telemetry: it sends what you type, and diagnostics only if you say yes
-   (see below).
+   uploads one session, once, when you ask it to.
 
 4. **An opted-in client records the SESSION, not only itself.** Clubhouse's
    narration is session-wide — other people's branches landing, merges the
@@ -64,8 +62,7 @@ session's permanent id, and the member id of the machine involved.
 **From the control plane**, for every HTTP request it serves — with three
 exceptions, recorded nowhere: `/healthz`, the automated liveness probe its own
 container runs every two seconds, everything under `/v1/operator/`, the
-operator API's routes, and `/v1/feedback`, where `club feedback` posts (see
-below for both):
+operator API's routes, and a managed box's report about itself (both below):
 
 | name | what it is |
 | --- | --- |
@@ -126,44 +123,36 @@ started with can contain API keys and passwords, and everything recorded here is
 stored verbatim, so they are not read at all. A sample also never contains the
 remote addresses themselves, only their number.
 
+**What a managed box tells the control plane.** Every 30 seconds the box also
+sends that same sample to the control plane, together with any abuse flag it has
+raised, so the people running the service can see the latest sample next to the
+session and get a phone alert when a box looks abused. The box checks six rules
+against what it just measured: the whole box above 90% CPU for ten minutes with
+no git push in that time; 50 or more distinct remote addresses in five minutes;
+any outbound connection to port 25 (465 and 587 are not flagged); any outbound
+connection to a mining-pool port; more than 2 GB sent in an hour; and a process
+whose name is on a short list of mining and scanning tools. To apply them it
+looks at connections that are open, being opened, or closed within the last
+minute, and keeps their remote addresses in memory for five minutes; the
+addresses are never sent or recorded. The control plane keeps only the latest
+sample and the latest report of each flag for each session, deletes them with the
+session, and sends at most one phone push per flag per session every ten
+minutes. Nothing is stopped or blocked automatically; a person decides.
+
+This report does not depend on the telemetry setting: it is how the service
+protects itself against misuse of the boxes it runs. It is recorded nowhere else.
+Its route is excluded from the request recording above, because its content is
+the sample already recorded once as `client.box.sample`, and recording the
+request as well would store every sample three times.
+
 A BYO box (one you set up with `club box add` on a machine you own) records no
-samples, whatever you chose: it is your machine.
+samples and sends no report, whatever you chose: it is your machine.
 
 **When you run `club report`**:
 
 | name | what it is |
 | --- | --- |
 | `client.report` | one bundle about one session: its full state, its event history, the dev server's output, your git branch topology, the box's container log, and the tail of that session's log from your machine |
-
-## When you run `club feedback`
-
-`club feedback` sends what you type to the control plane you are using, which
-files it as an issue in the issue tracker of whoever runs that control plane —
-for the public deployment, the Clubhouse team's Linear workspace. It is not
-recorded in the telemetry database: requests to `/v1/feedback` are excluded from
-recording, like the operator routes. The control plane's own log notes that
-feedback arrived, the id it was given and the address it came from, never its
-text or your email address.
-
-What is sent:
-
-- **Always:** your message.
-- **Only if you give one:** the email address you typed, so somebody can reply.
-- **Only if you answer yes, or pass `--diagnostics`:** the fields below. They are
-  printed in full, exactly as they will be sent, before you are asked.
-
-| field | what it is |
-| --- | --- |
-| `cli_version` | which version of Clubhouse you are running |
-| `os`, `arch` | your operating system and processor architecture |
-| `telemetry` | whether telemetry is `on` or `off` on this machine |
-| `current_pin` | the PIN of the session you ran it from, if any |
-| `recent_sessions` | up to three other sessions on this machine active in the last seven days: their PINs and when each was last active, to the minute |
-| `errors` | up to the 25 most recent warning and error lines from those sessions' logs on this machine, each cut to 300 characters, with your home directory replaced by `~`, your username by `[user]`, and any `Bearer` credential, anything after a `?` in a URL, and any run of 24 or more token-like characters replaced by `[redacted]` |
-
-Never sent: member secrets, session keys, relay tickets, environment variables,
-command lines, file contents, git data and your working directory. If it cannot
-be sent, your message is kept on your machine under `~/.club/feedback/`.
 
 ## Sizes and gaps
 
@@ -198,5 +187,3 @@ quietly re-enable you.
   It accepts records and answers a health check; that is its entire interface.
 - Nothing is sold, shared or sent anywhere else. It goes to one database
   belonging to whoever runs the control plane.
-- Feedback is the one thing that reaches a third party, and only because you
-  sent it: `club feedback` becomes an issue in the operator's Linear workspace.
