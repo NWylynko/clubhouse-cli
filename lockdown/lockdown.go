@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ type Options struct {
 	PIN     string
 	Control *controlplane.Client
 	Run     Runner
+	Euid    func() int
 }
 
 func Enter(ctx context.Context, opt Options) error {
@@ -31,8 +33,12 @@ func Enter(ctx context.Context, opt Options) error {
 		return nil
 	}
 	log := logx.New("lockdown")
-	if os.Geteuid() != 0 {
-		log.Infof("managed box running as uid %d (%s)", os.Geteuid(), processStatus())
+	euid := os.Geteuid
+	if opt.Euid != nil {
+		euid = opt.Euid
+	}
+	if uid := euid(); uid != 0 {
+		log.Infof("managed box running as uid %d (%s)", uid, processStatus())
 		return nil
 	}
 	run := opt.Run
@@ -55,6 +61,11 @@ func Enter(ctx context.Context, opt Options) error {
 	}
 	if len(allow) > 0 {
 		log.Infof("egress firewall lets this box reach its own services at %v", allow)
+	}
+	if err := writePolicy(); err != nil {
+		log.Warnf("egress firewall is on, but its policy note could not be written to %s: %v", PolicyPath, err)
+	} else {
+		log.Infof("egress policy for agents: %s", PolicyPath)
 	}
 	if err := setUnprivilegedPortStart(); err != nil {
 		log.Warnf("a dev server will not be able to bind a port below 1024: %v", err)
@@ -168,4 +179,15 @@ func joinInts(v []int) string {
 		s[i] = strconv.Itoa(n)
 	}
 	return strings.Join(s, ",")
+}
+
+func writePolicy() error {
+	if err := os.MkdirAll(filepath.Dir(PolicyPath), 0o755); err != nil {
+		return err
+	}
+	tmp := PolicyPath + ".tmp"
+	if err := os.WriteFile(tmp, []byte(PolicyNote()), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, PolicyPath)
 }

@@ -77,3 +77,27 @@ func Rules(f Family, allow []netip.Addr, stateful bool) [][]string {
 	}
 	return rules
 }
+
+const PolicyPath = "/usr/local/lib/clubhouse/egress-policy"
+
+func PolicyNote() string {
+	var ranges []string
+	for _, p := range append(append([]netip.Prefix{}, privateV4...), privateV6...) {
+		ranges = append(ranges, p.String())
+	}
+	ports := make([]string, len(BlockedTCPPorts))
+	for i, p := range BlockedTCPPorts {
+		ports[i] = strconv.Itoa(p)
+	}
+	return "Outbound traffic from this Clubhouse box is filtered, and a blocked connection\n" +
+		"is refused at once (connection refused), not timed out.\n\n" +
+		"Refused:\n" +
+		"  TCP ports " + strings.Join(ports, ", ") + " to any address (25 is SMTP; the rest are\n" +
+		"  common mining-pool ports)\n" +
+		"  private and link-local ranges: " + strings.Join(ranges, ", ") + "\n\n" +
+		"Everything else is allowed, including HTTPS and the package registries.\n\n" +
+		"To send email, use an email API over HTTPS (Resend, Postmark, SendGrid, SES and\n" +
+		"the like) or SMTP submission on port 465 or 587, never port 25.\n\n" +
+		"The rules are set by the box before your code runs, and nothing on the box can\n" +
+		"change them.\n"
+}
