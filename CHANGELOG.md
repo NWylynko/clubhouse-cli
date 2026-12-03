@@ -20,6 +20,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.5.0
+
+### Additive — an already-installed client is unaffected
+
+- An old client is unaffected: the control plane gains POST /v1/feedback, which only `club feedback` calls, and it answers even clients below the version floor.
+
 ## v1.4.0
 
 ### Breaking — an already-installed client stops working
