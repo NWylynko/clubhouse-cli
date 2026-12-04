@@ -16,10 +16,18 @@ var (
 		netip.MustParsePrefix("172.16.0.0/12"),
 		netip.MustParsePrefix("192.168.0.0/16"),
 		netip.MustParsePrefix("169.254.0.0/16"),
+		netip.MustParsePrefix("100.64.0.0/10"),
+		netip.MustParsePrefix("198.18.0.0/15"),
+		netip.MustParsePrefix("0.0.0.0/8"),
+		netip.MustParsePrefix("224.0.0.0/4"),
+		netip.MustParsePrefix("240.0.0.0/4"),
 	}
 	privateV6 = []netip.Prefix{
 		netip.MustParsePrefix("fc00::/7"),
 		netip.MustParsePrefix("fe80::/10"),
+		netip.MustParsePrefix("64:ff9b::/96"),
+		netip.MustParsePrefix("64:ff9b:1::/48"),
+		netip.MustParsePrefix("ff00::/8"),
 	}
 )
 
@@ -94,7 +102,8 @@ func PolicyNote() string {
 		"Refused:\n" +
 		"  TCP ports " + strings.Join(ports, ", ") + " to any address (25 is SMTP; the rest are\n" +
 		"  common mining-pool ports)\n" +
-		"  private and link-local ranges: " + strings.Join(ranges, ", ") + "\n\n" +
+		"  private, link-local, shared (CGNAT), NAT64, benchmarking, reserved and\n" +
+		"  multicast ranges: " + strings.Join(ranges, ", ") + "\n\n" +
 		"Everything else is allowed, including HTTPS and the package registries.\n\n" +
 		"To send email, use an email API over HTTPS (Resend, Postmark, SendGrid, SES and\n" +
 		"the like) or SMTP submission on port 465 or 587, never port 25.\n\n" +
