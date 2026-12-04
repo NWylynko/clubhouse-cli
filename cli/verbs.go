@@ -25,6 +25,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/hoststart"
 	"github.com/nwylynko/clubhouse-cli/joindaemon"
+	"github.com/nwylynko/clubhouse-cli/lockdown"
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/monitor"
 	"github.com/nwylynko/clubhouse-cli/session"
@@ -134,6 +135,12 @@ func runHost(cmd *cobra.Command, _ []string) error {
 	devCmd, _ := cmd.Flags().GetString("dev")
 	installCmd, _ := cmd.Flags().GetString("install")
 	takeover, _ := cmd.Flags().GetBool("takeover")
+
+	if cmd.Name() == "_host" {
+		if err := enterLockdown(ctx, cmd, pin); err != nil {
+			return err
+		}
+	}
 
 	if err := checkSeedFlags(seed, seedURL); err != nil {
 		return err
@@ -1135,4 +1142,23 @@ func byoBoxTelemetry() string {
 		return telemetry.ModeOn
 	}
 	return telemetry.ModeOff
+}
+
+func enterLockdown(ctx context.Context, cmd *cobra.Command, pin string) error {
+	client := controlClient(cmd)
+	id := strings.TrimSpace(os.Getenv("CLUB_MEMBER_ID"))
+	client.RememberMembership(pin, id, os.Getenv("CLUB_MEMBER_SECRET"))
+	err := lockdown.Enter(ctx, lockdown.Options{PIN: pin, Control: client})
+	if err == nil {
+		return nil
+	}
+	logx.New("lockdown").Errorf("%s: %v", pin, err)
+	if id != "" && pin != "" {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		if rerr := client.ReportBoxBootFailure(rctx, pin, id, err.Error()); rerr != nil {
+			logx.New("lockdown").Warnf("%s: the control plane was not told why this box could not boot: %v", pin, rerr)
+		}
+		cancel()
+	}
+	return err
 }
