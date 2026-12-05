@@ -87,7 +87,7 @@ func NewRootCmd() *cobra.Command {
 	root.Flags().String("agent-merger", "", "agent for the merger role as harness[:model] (overrides --conductor)")
 	root.Flags().String("agent-watcher", "", "agent for the error-watcher role as harness[:model] (overrides --conductor)")
 	root.Flags().String("agent-setup", "", "agent for the setup role as harness[:model] (overrides --conductor)")
-	root.Flags().String("mirror", "", "git URL for the durability snapshot (plan 15); the token is read from $GITHUB_TOKEN/$GH_TOKEN here and never published")
+	root.Flags().String("mirror", "", "git URL for the durability snapshot; the token is read from $GITHUB_TOKEN/$GH_TOKEN here and never published")
 	root.PersistentFlags().StringVar(&controlFlag, "control", "", "control plane URL (default: "+controlplane.DefaultURL+")")
 
 	hostCmd := &cobra.Command{

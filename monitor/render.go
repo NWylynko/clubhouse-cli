@@ -65,6 +65,9 @@ func Render(w io.Writer, header string, all []Status) {
 		if s.Box != "" {
 			notes = append(notes, "box "+s.Box)
 		}
+		if s.Mirror != "" {
+			notes = append(notes, "! "+s.Mirror)
+		}
 		if s.Note != "" {
 			notes = append(notes, "! "+s.Note)
 		}

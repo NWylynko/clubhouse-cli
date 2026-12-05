@@ -96,6 +96,7 @@ type Model struct {
 	sess     controlplane.Session
 	events   []feedItem
 	lastSeq  int64
+	mirror   controlplane.MirrorState
 	logs     []devserver.Line
 	agent    map[string][]string
 	errs     map[string]error
@@ -305,6 +306,9 @@ func (m *Model) applyEvents(events []controlplane.Event) {
 			continue
 		}
 		m.lastSeq = e.Seq
+		if st, ok := controlplane.LatestMirrorState([]controlplane.Event{e}); ok {
+			m.mirror = st
+		}
 		m.events = appendCapped(m.events, []feedItem{{when: e.CreatedAt.Local(), text: describe(e)}}, 500)
 	}
 }
@@ -409,6 +413,9 @@ func (m *Model) dashboard() string {
 		}
 
 		for _, line := range m.startFailureLines() {
+			b.WriteString("  " + styleWarn.Render("! "+line) + "\n")
+		}
+		if line := m.mirror.Line(time.Now()); line != "" {
 			b.WriteString("  " + styleWarn.Render("! "+line) + "\n")
 		}
 
@@ -577,6 +584,11 @@ func (m *Model) feed() string {
 
 func describe(e controlplane.Event) string {
 	switch e.Kind {
+	case controlplane.EventMirrorFailed:
+		st, _ := controlplane.LatestMirrorState([]controlplane.Event{e})
+		return "durability mirror failing — " + st.Reason.Text()
+	case controlplane.EventMirrorRecovered:
+		return "durability mirror is pushing again"
 	case "member.joined":
 		return memberLabel(e) + " joined"
 	case "member.left":
