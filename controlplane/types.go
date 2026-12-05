@@ -297,6 +297,7 @@ type ClaimRequest struct {
 	Takeover        bool       `json:"takeover,omitempty"`
 	MemberName      string     `json:"memberName,omitempty"`
 	MemberRole      string     `json:"memberRole,omitempty"`
+	Starter         string     `json:"starter,omitempty"`
 }
 
 type ClaimResponse struct {

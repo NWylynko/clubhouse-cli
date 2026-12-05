@@ -101,6 +101,11 @@ upgrade cuts them off mid-session — and, because every request header is
 recorded, it also appears in the recorded request itself. If you turned
 telemetry on, the records your own machine sends name that same version too.
 
+If a session starts from a starter project (`club --stack nextjs`, or one picked
+from the list `club` offers), the request that creates the session names that
+starter's id, so the recorded request carries it. The id is always one of the
+fixed list `club stacks` prints. It is never text you typed.
+
 **From the session relay**, which carries your traffic between machines:
 
 | name | what it is |

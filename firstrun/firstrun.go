@@ -14,6 +14,7 @@ import (
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/session"
+	"github.com/nwylynko/clubhouse-cli/starter"
 )
 
 type Agent struct {
@@ -34,6 +35,8 @@ func (a Agent) String() string {
 type Plan struct {
 	Merger, Watcher, Setup Agent
 	Brief                  string
+	Starter                string
+	Toolchain              starter.Toolchain
 	Box                    bool
 	BoxTarget              string
 	Install                []string
@@ -55,6 +58,7 @@ func (p *Plan) SetAllAgents(a Agent) { p.Merger, p.Watcher, p.Setup = a, a, a }
 const (
 	QAgents  = "agents"
 	QBrief   = "brief"
+	QStarter = "starter"
 	QBox     = "box"
 	QInstall = "install"
 	QDev     = "dev"
@@ -128,20 +132,21 @@ func Ask(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remember
 		}
 	}
 
-	if !asked[QBrief] {
-		if p.Seeded {
-			fmt.Fprintf(out, "\n  what should we turn this repo into?  (blank = leave it as-is)\n"+
-				"  a non-blank answer lets the setup agent make ONE commit against the repo you seeded.\n")
-		} else {
-			fmt.Fprintf(out, "\n  what are we building?  (blank to skip)\n")
-		}
-		p.Brief = q.line(fmt.Sprintf("  >%s ", defaultHint(p.Brief)), p.Brief)
-	}
-
 	if !asked[QBox] {
 		fmt.Fprintf(out, "\n  run this session on a box?  (we host it; your laptop can close)\n"+
 			"  we are not your backup — the box is for liveness. `--mirror` snapshots to GitHub.\n")
 		p.Box = q.yesNo("  box?", p.Box)
+	}
+
+	switch {
+	case p.Seeded && !asked[QBrief]:
+		fmt.Fprintf(out, "\n  what should we turn this repo into?  (blank = leave it as-is)\n"+
+			"  a non-blank answer lets the setup agent make ONE commit against the repo you seeded.\n")
+		p.Brief = q.line(fmt.Sprintf("  >%s ", defaultHint(p.Brief)), p.Brief)
+	case !asked[QStarter] && !asked[QBrief]:
+		q.pickStarter(&p, ToolchainFor(p))
+	case asked[QStarter] && !asked[QBrief] && p.Starter != "":
+		q.askPrompt(&p)
 	}
 
 	if !asked[QMirror] {

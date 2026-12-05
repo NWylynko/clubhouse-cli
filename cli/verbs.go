@@ -171,7 +171,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 	work := func(ctx context.Context, out io.Writer) error {
 		r, err := hoststart.Start(ctx, hoststart.Options{
 			PIN: pin, SeedDir: seed, SeedURL: seedURL,
-			Conductor: cond, Model: modelStr, Brief: plan.Brief,
+			Conductor: cond, Model: modelStr, Brief: plan.Brief, Starter: plan.Starter,
 			ServeOnly:      serveOnly,
 			BoxBoot:        cmd.Name() == "_host",
 			Agents:         agentsOption(plan),

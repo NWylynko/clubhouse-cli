@@ -113,7 +113,21 @@ func detectStacks() []Stack {
 	if v, ok := whichVersion("rustc", "--version"); ok {
 		out = append(out, Stack{Runtime: "rust", Version: v, PkgMgr: "cargo"})
 	}
+	if v, ok := whichVersion("bun", "--version"); ok {
+		out = append(out, Stack{Runtime: "bun", Version: v, PkgMgr: "bun"})
+	}
+	if v, ok := whichVersion("php", "--version"); ok {
+		out = append(out, Stack{Runtime: "php", Version: firstLine(v), PkgMgr: "composer"})
+	}
+	if v, ok := whichVersion("ruby", "--version"); ok {
+		out = append(out, Stack{Runtime: "ruby", Version: v, PkgMgr: "bundler"})
+	}
 	return out
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return line
 }
 
 func whichVersion(bin string, args ...string) (string, bool) {

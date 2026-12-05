@@ -230,12 +230,14 @@ func NewRootCmd() *cobra.Command {
 		RunE:  runUpdate,
 	}
 
-	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), updateCmd)
+	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd)
 	return root
 }
 
 func addHostFlags(cmd *cobra.Command) {
-	cmd.Flags().String("brief", "", "one line saying what we're building (e.g. \"reactjs vite with tailwind\"); the setup role scaffolds it and every joined agent's contract quotes it")
+	cmd.Flags().String("stack", "", "start from a starter project (e.g. nextjs, fastapi, go-nethttp; `club stacks` lists them, `empty` for none)")
+	cmd.Flags().String("prompt", "", "one line saying what we're building (e.g. \"a todo app with auth\"); with --stack the setup role builds it on top of the starter, without it the setup role scaffolds from it; every joined agent's contract quotes it")
+	cmd.Flags().String("brief", "", "same as --prompt")
 	cmd.Flags().String("seed", "", "optional local directory to seed canonical from")
 	cmd.Flags().String("seed-url", "", "optional git remote URL to seed canonical from")
 	cmd.Flags().String("conductor", "", "harness CLI for the conductor fleet: claude|codex|cursor")
