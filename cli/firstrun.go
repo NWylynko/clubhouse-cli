@@ -21,6 +21,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/joindaemon"
 	"github.com/nwylynko/clubhouse-cli/runfile"
 	"github.com/nwylynko/clubhouse-cli/session"
+	"github.com/nwylynko/clubhouse-cli/starter"
 	"github.com/nwylynko/clubhouse-cli/trust"
 	"github.com/spf13/cobra"
 )
@@ -71,8 +72,24 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	if conductorFlag != "" || perRole {
 		asked[firstrun.QAgents] = true
 	}
-	if brief, _ := cmd.Flags().GetString("brief"); brief != "" {
-		plan.Brief, asked[firstrun.QBrief] = brief, true
+	for _, name := range []string{"brief", "prompt"} {
+		if brief, _ := cmd.Flags().GetString(name); brief != "" {
+			plan.Brief, asked[firstrun.QBrief] = brief, true
+		}
+	}
+	if id, _ := cmd.Flags().GetString("stack"); id != "" {
+		s, err := starter.Resolve(id)
+		switch {
+		case err != nil && cmd.Name() == "_host":
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v — starting without it\n", err)
+		case err != nil:
+			return plan, false, err
+		case s.ID != "" && seedDir != "":
+			return plan, false, fmt.Errorf("--stack %s generates a new project, and --seed already brings one — pass one, not both", s.ID)
+		default:
+			plan.Starter = s.ID
+		}
+		asked[firstrun.QStarter] = true
 	}
 	if cmd.Flags().Changed("box") {
 		plan.Box, _ = cmd.Flags().GetBool("box")
@@ -92,14 +109,46 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	}
 
 	if !interactive(cmd) {
-		return plan, false, nil
+		return withStarterBrief(plan), false, starterRunsThere(cmd, plan)
 	}
 	plan, err := firstrun.Ask(cmd.InOrStdin(), cmd.OutOrStdout(), plan, asked, firstrun.Recall())
 	if err != nil {
 		return plan, true, err
 	}
+	if err := starterRunsThere(cmd, plan); err != nil {
+		return plan, true, err
+	}
 	_ = firstrun.SaveDefaults(plan)
-	return plan, true, nil
+	return withStarterBrief(plan), true, nil
+}
+
+func withStarterBrief(plan firstrun.Plan) firstrun.Plan {
+	if s, ok := starter.Lookup(plan.Starter); ok {
+		plan.Brief = starter.Brief(s, plan.Brief)
+	}
+	return plan
+}
+
+func starterRunsThere(cmd *cobra.Command, plan firstrun.Plan) error {
+	if plan.Starter == "" || cmd.Name() == "_host" {
+		return nil
+	}
+	s, ok := starter.Lookup(plan.Starter)
+	if !ok {
+		return nil
+	}
+	reason := s.Unavailable(firstrun.ToolchainFor(plan))
+	if reason == "" {
+		return nil
+	}
+	where := "this machine"
+	switch {
+	case plan.BoxTarget != "":
+		where = "the box image (" + plan.BoxTarget + ")"
+	case plan.Box:
+		where = "the box"
+	}
+	return fmt.Errorf("--stack %s needs %s on %s — `club stacks` lists what runs here", s.ID, reason, where)
 }
 
 func parseAgent(v string) firstrun.Agent {
@@ -209,6 +258,7 @@ func standUpOnBox(ctx context.Context, cmd *cobra.Command, plan firstrun.Plan, o
 		claim, err := client.Claim(ctx, controlplane.ClaimRequest{
 			HostMachine: hostname,
 			MemberName:  clientName(), MemberRole: controlplane.RoleClient,
+			Starter: plan.Starter,
 		})
 		if err != nil {
 			return fmt.Errorf("claim the session before asking for a box: %w", err)

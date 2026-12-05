@@ -16,7 +16,7 @@ macOS and Linux, amd64 and arm64. A single static binary with git bundled inside
 
 **The host is three leases, not a machine.** `git` (the canonical repository), `dev` (the supervised dev server) and `conductor` (below) are each claimed by the best-placed member and renewed while it is alive. When a lease lapses another member claims it, and a lease is never taken from a live owner. Because `club join` keeps a fresh copy of `main` on every member, a new `git` holder can rebuild canonical from the members that are left. `club take` and `club hand-off` move a lease by hand.
 
-**The conductor is a set of agents, run through harness CLIs.** The merger integrates members' branches into `main`; a clean merge needs no AI, and a conflict is resolved by the chosen harness, leaning towards the incoming change and reading its intent note. The error-watcher reads the dev server's logs and fixes what breaks. The setup role scaffolds a new project from the host's one-line brief, and the runtime reconciler applies migrations and restarts the dev server when `main` needs it. All of them shell out to Claude Code, Codex or Cursor under a logged-in subscription. Clubhouse never uses provider API keys.
+**The conductor is a set of agents, run through harness CLIs.** The merger integrates members' branches into `main`; a clean merge needs no AI, and a conflict is resolved by the chosen harness, leaning towards the incoming change and reading its intent note. The error-watcher reads the dev server's logs and fixes what breaks. The setup role scaffolds a new project from the host's one-line brief (a starter picked from the list becomes that brief), and the runtime reconciler applies migrations and restarts the dev server when `main` needs it. All of them shell out to Claude Code, Codex or Cursor under a logged-in subscription. Clubhouse never uses provider API keys.
 
 **The session network is a relay, end-to-end encrypted.** Whoever holds a lease opens an outbound WebSocket tunnel to a relay, and other members are spliced onto it, so nothing needs an open port or NAT traversal. The two ends run a handshake keyed with the session key, which the relay never sees, so the relay forwards ciphertext. Addresses look like `club://<pin>/<service>/` and name a role rather than a machine, so they survive a lease moving. Locally it is a loopback forwarder: no root, no virtual network interface.
 
@@ -28,7 +28,9 @@ macOS and Linux, amd64 and arm64. A single static binary with git bundled inside
 
 | Command | What it does |
 |---|---|
-| `club` | host a new session and print its PIN |
+| `club` | host a new session and print its PIN; on a terminal it asks what to build: a language and framework, something you describe, or an empty project |
+| `club --stack <id> [--prompt "…"]` | have the setup agent scaffold a starter (Next.js, FastAPI, Rails and so on) with the framework's own tooling, then build the optional prompt on top |
+| `club stacks` | list the starter ids, and whether this machine has each one's toolchain |
 | `club join <pin>` | knock on a session, then stay connected and keep `main` fresh |
 | `club open` | open a shell in the session's work tree |
 | `club claude` / `club codex` | open the work tree and start that agent there |

@@ -34,6 +34,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/runtime"
 	"github.com/nwylynko/clubhouse-cli/session"
 	"github.com/nwylynko/clubhouse-cli/sessionnet"
+	"github.com/nwylynko/clubhouse-cli/starter"
 	"github.com/nwylynko/clubhouse-cli/syncengine"
 	"github.com/nwylynko/clubhouse-cli/telemetry"
 )
@@ -53,6 +54,7 @@ type Options struct {
 	Conductor      string
 	Model          string
 	Brief          string
+	Starter        string
 	Brain          *harness.Client
 	Agents         map[string]controlplane.RoleAgent
 	Brains         map[string]*harness.Client
@@ -267,6 +269,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		Stack:       &controlplane.StackInfo{Runtime: stack.Runtime, Version: stack.Version, PkgMgr: stack.PkgMgr},
 		Harness:     opt.Conductor, SeedURL: opt.SeedURL,
 		Takeover: opt.Takeover, MemberName: name, MemberRole: memberRole,
+		Starter: starter.KnownID(opt.Starter),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("control plane claim: %w", err)
