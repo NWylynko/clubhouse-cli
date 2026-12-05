@@ -2,30 +2,62 @@ package durability
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/nwylynko/clubhouse-cli/controlplane"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/logx"
 )
+
+var log = logx.New("mirror")
 
 type Config struct {
 	RemoteURL string
 	Token     string
 }
 
+const (
+	DefaultRetryMin = 30 * time.Second
+	DefaultRetryMax = 10 * time.Minute
+)
+
 type Mirror struct {
 	Bare   string
 	Config Config
+
+	OnStatus func(kind string, payload map[string]any)
+	LogPath  string
+	RetryMin time.Duration
+	RetryMax time.Duration
 
 	mu       sync.Mutex
 	lastPush time.Time
 	pushes   int
 	lastErr  error
+
+	loop      sync.Once
+	wake      chan struct{}
+	stop      chan struct{}
+	done      chan struct{}
+	closeOnce sync.Once
+
+	health struct {
+		sync.Mutex
+		failing  bool
+		reason   controlplane.MirrorReason
+		since    time.Time
+		attempts int
+	}
 }
+
+var ErrNoToken = errors.New("no mirror credential: set GITHUB_TOKEN or GH_TOKEN")
 
 func (m *Mirror) Enabled() bool { return m != nil && m.Config.RemoteURL != "" }
 
@@ -33,9 +65,194 @@ func (m *Mirror) Trigger(ctx context.Context) {
 	if !m.Enabled() {
 		return
 	}
+	m.loop.Do(m.start)
+	select {
+	case <-m.stop:
+		return
+	default:
+	}
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Mirror) Close() {
+	if m == nil {
+		return
+	}
+	m.loop.Do(func() {})
+	m.closeOnce.Do(func() {
+		if m.stop != nil {
+			close(m.stop)
+			<-m.done
+		}
+	})
+}
+
+func (m *Mirror) start() {
+	m.wake = make(chan struct{}, 1)
+	m.stop = make(chan struct{})
+	m.done = make(chan struct{})
+	go m.run()
+}
+
+func (m *Mirror) run() {
+	defer close(m.done)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	go func() {
-		_ = m.PushNow(context.Background())
+		<-m.stop
+		cancel()
 	}()
+	var retry <-chan time.Time
+	var wait time.Duration
+	for {
+		select {
+		case <-m.stop:
+			return
+		case <-m.wake:
+		case <-retry:
+		}
+		err := m.PushNow(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			m.recovered()
+			retry, wait = nil, 0
+			continue
+		}
+		reason := Classify(err)
+		m.failed(reason, err)
+		if reason == controlplane.MirrorNoToken {
+			retry = nil
+			continue
+		}
+		wait = m.nextWait(wait)
+		retry = time.After(wait)
+	}
+}
+
+func (m *Mirror) nextWait(prev time.Duration) time.Duration {
+	lo, hi := m.RetryMin, m.RetryMax
+	if lo <= 0 {
+		lo = DefaultRetryMin
+	}
+	if hi < lo {
+		hi = max(DefaultRetryMax, lo)
+	}
+	if prev <= 0 {
+		return lo
+	}
+	return min(prev*2, hi)
+}
+
+func (m *Mirror) failed(reason controlplane.MirrorReason, err error) {
+	m.writeLocalLog(reason, err)
+	m.health.Lock()
+	first := !m.health.failing
+	changed := first || m.health.reason != reason
+	if first {
+		m.health.since = time.Now()
+		m.health.attempts = 0
+	}
+	m.health.failing = true
+	m.health.reason = reason
+	m.health.attempts++
+	attempts, since := m.health.attempts, m.health.since
+	m.health.Unlock()
+	if !changed {
+		return
+	}
+	if m.LogPath != "" {
+		log.Warnf("durability mirror is failing (%s); details in %s", reason, m.LogPath)
+	} else {
+		log.Warnf("durability mirror is failing (%s)", reason)
+	}
+	payload, perr := controlplane.MirrorFailedPayload(reason, attempts, since)
+	if perr == nil {
+		m.report(controlplane.EventMirrorFailed, payload)
+	}
+}
+
+func (m *Mirror) recovered() {
+	m.health.Lock()
+	was := m.health.failing
+	attempts, since := m.health.attempts, m.health.since
+	m.health.failing = false
+	m.health.reason = ""
+	m.health.attempts = 0
+	m.health.since = time.Time{}
+	m.health.Unlock()
+	if !was {
+		return
+	}
+	log.Infof("durability mirror is pushing again after %d failed attempt(s)", attempts)
+	payload, err := controlplane.MirrorRecoveredPayload(attempts, since)
+	if err == nil {
+		m.report(controlplane.EventMirrorRecovered, payload)
+	}
+}
+
+func (m *Mirror) report(kind string, payload map[string]any) {
+	if m.OnStatus != nil {
+		m.OnStatus(kind, payload)
+	}
+}
+
+func (m *Mirror) writeLocalLog(reason controlplane.MirrorReason, err error) {
+	if m.LogPath == "" {
+		return
+	}
+	if mkErr := os.MkdirAll(filepath.Dir(m.LogPath), 0o700); mkErr != nil {
+		return
+	}
+	f, openErr := os.OpenFile(m.LogPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if openErr != nil {
+		return
+	}
+	defer f.Close()
+	line := strings.Join(strings.Fields(RedactURLs(err.Error())), " ")
+	fmt.Fprintf(f, "%s %s %s\n", time.Now().UTC().Format(time.RFC3339), reason, line)
+}
+
+var userinfoInURL = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s'"]+@`)
+
+func RedactURLs(s string) string {
+	return userinfoInURL.ReplaceAllString(s, "${1}[redacted]@")
+}
+
+func Classify(err error) controlplane.MirrorReason {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, ErrNoToken) {
+		return controlplane.MirrorNoToken
+	}
+	msg := strings.ToLower(err.Error())
+	has := func(subs ...string) bool {
+		for _, s := range subs {
+			if strings.Contains(msg, s) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("authentication failed", "could not read username", "could not read password",
+		"invalid username or password", "permission to", "returned error: 401", "returned error: 403",
+		"repository not found", "returned error: 404", "access denied"):
+		return controlplane.MirrorAuthFailed
+	case has("[rejected]", "[remote rejected]", "pre-receive hook declined", "protected branch",
+		"failed to push some refs", "non-fast-forward"):
+		return controlplane.MirrorRejected
+	case has("could not resolve host", "failed to connect", "connection refused", "timed out",
+		"network is unreachable", "connection reset", "remote end hung up", "ssl", "tls",
+		"returned error: 5", "unable to access"):
+		return controlplane.MirrorNetwork
+	}
+	return controlplane.MirrorUnknown
 }
 
 func (m *Mirror) PushNow(ctx context.Context) error {
@@ -47,9 +264,8 @@ func (m *Mirror) PushNow(ctx context.Context) error {
 
 	url := m.Config.RemoteURL
 	if httpRemote(url) && strings.TrimSpace(m.Config.Token) == "" {
-		err := fmt.Errorf("no mirror credential: set GITHUB_TOKEN or GH_TOKEN")
-		m.lastErr = err
-		return err
+		m.lastErr = ErrNoToken
+		return ErrNoToken
 	}
 
 	remote := "clubhouse-durability"
@@ -59,15 +275,7 @@ func (m *Mirror) PushNow(ctx context.Context) error {
 		return err
 	}
 
-	env := []string{"GIT_TERMINAL_PROMPT=0"}
-	args := []string{"push", "--force", remote, "main:main"}
-	if tok := strings.TrimSpace(m.Config.Token); tok != "" {
-		env = append(env, mirrorTokenEnv+"="+tok)
-		args = append([]string{
-			"-c", "credential.helper=",
-			"-c", "credential.helper=" + mirrorCredentialHelper,
-		}, args...)
-	}
+	args, env := withToken(m.Config.Token, "push", "--force", remote, "main:main")
 	c := &sbGit.Cmd{Dir: m.Bare, Env: env}
 	if err := c.Run(ctx, args...); err != nil {
 		m.lastErr = err
@@ -83,6 +291,18 @@ const mirrorTokenEnv = "CLUB_MIRROR_TOKEN"
 
 const mirrorCredentialHelper = `!f() { echo username=x-access-token; echo password=$` + mirrorTokenEnv + `; }; f`
 
+func withToken(token string, args ...string) ([]string, []string) {
+	env := []string{"GIT_TERMINAL_PROMPT=0"}
+	if tok := strings.TrimSpace(token); tok != "" {
+		env = append(env, mirrorTokenEnv+"="+tok)
+		args = append([]string{
+			"-c", "credential.helper=",
+			"-c", "credential.helper=" + mirrorCredentialHelper,
+		}, args...)
+	}
+	return args, env
+}
+
 func httpRemote(url string) bool {
 	return strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://")
 }
@@ -97,10 +317,13 @@ func SeedFrom(ctx context.Context, remoteURL, destBare string) error {
 	if err := os.MkdirAll(filepath.Dir(destBare), 0o755); err != nil {
 		return err
 	}
-	if err := sbGit.Run(ctx, "", "clone", "--bare", remoteURL, destBare); err != nil {
-		return fmt.Errorf("seed from mirror: %w", err)
+	token := ""
+	if httpRemote(remoteURL) {
+		token = LoadConfig("").Token
 	}
-	return nil
+	args, env := withToken(token, "clone", "--bare", remoteURL, destBare)
+	c := &sbGit.Cmd{Env: env}
+	return c.Run(ctx, args...)
 }
 
 // NormalizeRemoteURL turns the mirror a user typed into the URL that is

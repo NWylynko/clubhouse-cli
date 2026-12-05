@@ -106,6 +106,14 @@ from the list `club` offers), the request that creates the session names that
 starter's id, so the recorded request carries it. The id is always one of the
 fixed list `club stacks` prints. It is never text you typed.
 
+If a session has a durability mirror and the host cannot push to it, the host
+tells the control plane, and tells it again once pushes succeed, so the recorded
+request carries that report. It is one code from a fixed list (`auth_failed`,
+`no_token`, `network`, `rejected` or `unknown`), and at most how many attempts
+have failed and since when. It is never the token, never any other credential,
+never the error text and never a URL. The error itself stays on the host's own
+machine, in that session's `mirror.log`.
+
 **From the session relay**, which carries your traffic between machines:
 
 | name | what it is |

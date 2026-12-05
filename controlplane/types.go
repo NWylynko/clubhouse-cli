@@ -270,8 +270,10 @@ const (
 )
 
 var PublishableEvents = map[string]bool{
-	EventSyncPushed:   true,
-	EventMergeApplied: true,
+	EventSyncPushed:      true,
+	EventMergeApplied:    true,
+	EventMirrorFailed:    true,
+	EventMirrorRecovered: true,
 }
 
 type EventPost struct {

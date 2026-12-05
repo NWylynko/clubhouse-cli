@@ -456,7 +456,13 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	if brain != nil {
 		hName = string(brain.Name)
 	}
-	mirror := &durability.Mirror{Bare: host.Bare, Config: durability.LoadConfig(mirrorURL)}
+	mirror := &durability.Mirror{
+		Bare: host.Bare, Config: durability.LoadConfig(mirrorURL),
+		LogPath: filepath.Join(paths.Root, "mirror.log"),
+		OnStatus: func(kind string, payload map[string]any) {
+			client.PublishEventBestEffort(context.Background(), pin, kind, payload)
+		},
+	}
 	if mirror.Enabled() {
 		log.Infof("durability mirror enabled → %s", mirror.Config.RemoteURL)
 	}
@@ -942,6 +948,7 @@ func (r *Running) Close(ctx context.Context) error {
 	}
 	r.stopDevHolder()
 	r.stopExecHolder()
+	r.Mirror.Close()
 	_ = r.Dev.Stop()
 	_ = session.ClearLive(r.PIN)
 	return r.Host.Close(ctx)
@@ -1267,7 +1274,7 @@ func seedFromRemote(ctx context.Context, root, pin, url string) (*canonical.Host
 	}
 	bare := filepath.Join(abs, canonical.BareDir)
 	work := filepath.Join(abs, canonical.WorkDir)
-	if err := sbGit.Run(ctx, "", "clone", "--bare", url, bare); err != nil {
+	if err := durability.SeedFrom(ctx, url, bare); err != nil {
 		if rmErr := os.RemoveAll(bare); rmErr != nil {
 			return nil, fmt.Errorf("seed from url: %w (and the partial clone at %s could not be removed: %v)", err, bare, rmErr)
 		}

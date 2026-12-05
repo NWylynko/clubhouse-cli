@@ -34,6 +34,7 @@ type Status struct {
 	DevUp      bool
 	Note       string
 	Box        string
+	Mirror     string
 	Services   map[string]string
 	Members    []MemberLine
 }
@@ -131,6 +132,14 @@ func statusFor(ctx context.Context, home, pin string, client *controlplane.Clien
 				st.DevUp = reach.ProbeSessionService(ctx, client, sess, pin, reach.ServiceDev).Reachable
 			}
 			st.Box = boxLine(sess.Box)
+			// raw endpoint ok: presence only, so sessions with no mirror skip the events read.
+			if _, mirrored := sess.Endpoints[controlplane.EndpointMirror]; mirrored {
+				if events, err := client.EventsSince(ctx, pin, 0); err == nil {
+					if ms, ok := controlplane.LatestMirrorState(events); ok {
+						st.Mirror = ms.Line(now)
+					}
+				}
+			}
 			if sess.Convergence != nil {
 				if st.Main == "-" && sess.Convergence.MainSHA != "" {
 					st.Main = short(sess.Convergence.MainSHA)
