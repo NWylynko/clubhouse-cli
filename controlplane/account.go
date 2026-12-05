@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -119,6 +120,18 @@ func (c *Client) AccountDevices(ctx context.Context, accessToken string) ([]Acco
 	return out, err
 }
 
+// An account credential is never carried across a redirect: Go forwards custom
+// headers to another host and replays a POST body on 307/308.
+func (c *Client) httpFor(req *http.Request) *http.Client {
+	hc := c.http()
+	if req.Header.Get(AccountHeader) == "" && !strings.HasPrefix(req.URL.Path, "/v1/auth/") {
+		return hc
+	}
+	pinned := *hc
+	pinned.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &pinned
+}
+
 func (c *Client) authPost(ctx context.Context, path string, body any) (*http.Response, []byte, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -129,7 +142,7 @@ func (c *Client) authPost(ctx context.Context, path string, body any) (*http.Res
 		return nil, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := c.http().Do(req)
+	res, err := c.httpFor(req).Do(req)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
@@ -147,7 +160,7 @@ func (c *Client) accountGet(ctx context.Context, path, accessToken string, out a
 		return err
 	}
 	req.Header.Set(AccountHeader, accessToken)
-	res, err := c.http().Do(req)
+	res, err := c.httpFor(req).Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}

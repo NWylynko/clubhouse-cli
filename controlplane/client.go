@@ -390,7 +390,7 @@ func (c *Client) redeemOnce(ctx context.Context, pin string, req RedeemRequest, 
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "text/event-stream")
 	c.attachAccount(ctx, httpReq)
-	hc := c.http()
+	hc := c.httpFor(httpReq)
 	stream := *hc
 	stream.Timeout = 0
 	res, err := stream.Do(httpReq)
@@ -907,7 +907,7 @@ func (c *Client) doRequest(ctx context.Context, method, path, pinHint string, wi
 	if withAccount {
 		c.attachAccount(ctx, req)
 	}
-	res, err := c.http().Do(req)
+	res, err := c.httpFor(req).Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
