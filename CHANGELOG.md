@@ -20,6 +20,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.8.0
+
+### Additive — an already-installed client is unaffected
+
+- An old client keeps working: a host with a durability mirror now publishes `mirror.failed` (one fixed reason code: `auth_failed`, `no_token`, `network`, `rejected` or `unknown`, plus an optional attempt count and since-timestamp) and `mirror.recovered` session events, which an old client's feed shows by their raw kind and otherwise ignores.
+
 ## v1.7.0
 
 ### Additive — an already-installed client is unaffected
