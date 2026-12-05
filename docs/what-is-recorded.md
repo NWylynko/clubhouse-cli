@@ -163,6 +163,20 @@ samples and sends no report, whatever you chose: it is your machine.
 | --- | --- |
 | `client.report` | one bundle about one session: its full state, its event history, the dev server's output, your git branch topology, the box's container log, and the tail of that session's log from your machine |
 
+**From clubhouse.sh**, the site the installer and updater are downloaded from:
+
+| name | what it is |
+| --- | --- |
+| `site.request` | one request to the site: which route it asked for (`/install.sh`, `/update.sh`, `/version`, the markdown homepage, or an invite link), the status it got, how long it took, what kind of program asked (`curl`, `wget`, Clubhouse itself, a browser, or other), the country Cloudflare's network placed it in, and, for an invite link, the session pin in that link |
+
+This is recorded by the site whether or not you turned telemetry on, because
+it happens before Clubhouse is on your machine. Clubhouse asks `/version` once
+at the start of every session, so that request is recorded too. **The site
+records no IP address, no request headers and no body.** The program is reduced
+to one of those five words, never the full `User-Agent`. The site's other pages
+are not recorded. If the telemetry service does not answer within two seconds,
+that request's record is dropped and nothing counts it.
+
 ## When you run `club feedback`
 
 `club feedback` sends what you type to the control plane you are using, which
