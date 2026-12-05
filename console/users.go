@@ -39,6 +39,7 @@ func (m *Model) mergeAdmitted(members []controlplane.Member) {
 		seen[r.ID] = true
 		if mem, ok := present[r.ID]; ok {
 			r.Name, r.Machine, r.Role = mem.Name, mem.Machine, mem.Role
+			r.Verified, r.AccountName = mem.Verified, mem.AccountName
 			r.State = admittedState(mem)
 			continue
 		}
@@ -52,6 +53,7 @@ func (m *Model) mergeAdmitted(members []controlplane.Member) {
 		}
 		m.roster = append(m.roster, rosterRow{
 			ID: mem.ID, Name: mem.Name, Machine: mem.Machine, Role: mem.Role,
+			Verified: mem.Verified, AccountName: mem.AccountName,
 			State: admittedState(mem),
 		})
 	}
@@ -79,6 +81,7 @@ func (m *Model) mergePending(list []controlplane.Member) {
 		seen[r.ID] = true
 		if mem, ok := pending[r.ID]; ok {
 			r.Name, r.Machine = mem.Name, mem.Machine
+			r.Verified, r.AccountName = mem.Verified, mem.AccountName
 			r.State = rosterPending
 			continue
 		}
@@ -92,6 +95,7 @@ func (m *Model) mergePending(list []controlplane.Member) {
 		}
 		m.roster = append(m.roster, rosterRow{
 			ID: mem.ID, Name: mem.Name, Machine: mem.Machine,
+			Verified: mem.Verified, AccountName: mem.AccountName,
 			State: rosterPending,
 		})
 	}
@@ -151,13 +155,13 @@ func (m *Model) users() string {
 		if r.ID == m.selectedID {
 			cursor = "> "
 		}
-		who := r.Name
+		who := controlplane.MemberLabel(r.Name, r.Verified, r.AccountName)
 		if r.Machine != "" {
 			who += "@" + r.Machine
 		}
 		state := r.State
 		if state == rosterPending {
-			state = "pending — join request"
+			state = "pending — join request · " + controlplane.SignInNote(r.Verified)
 		}
 		line := fmt.Sprintf("%s%-28s  %s", cursor, who, state)
 		switch r.State {

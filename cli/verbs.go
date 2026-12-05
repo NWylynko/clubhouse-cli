@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/nwylynko/clubhouse-cli/account"
 	"io"
 	"os"
 	"os/signal"
@@ -487,6 +488,7 @@ func controlClient(_ *cobra.Command) *controlplane.Client {
 		return v.(*controlplane.Client)
 	}
 	c := controlplane.NewClient(url)
+	c.Account = account.Open(c).Hook()
 	actual, _ := controlClients.LoadOrStore(url, c)
 	return actual.(*controlplane.Client)
 }

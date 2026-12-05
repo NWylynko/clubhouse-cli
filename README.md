@@ -42,6 +42,8 @@ macOS and Linux, amd64 and arm64. A single static binary with git bundled inside
 | `club export <path>` | copy the work out as a plain git repository |
 | `club report` | send diagnostics when something breaks |
 | `club feedback` | tell the Clubhouse team about a bug or an idea (asks before attaching anything) |
+| `club login` / `club logout` | optionally sign this computer in to a Clubhouse account, so teammates see a ✓ beside your name; nothing needs one |
+| `club whoami` / `club auth status` | who this computer is signed in as, and where the sign-in is stored (keychain or a 0600 file) |
 | `club update` | update to the latest release |
 
 `club --help` lists the rest.

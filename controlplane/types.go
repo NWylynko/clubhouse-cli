@@ -69,6 +69,8 @@ type Member struct {
 	State            string            `json:"state,omitempty"`
 	Version          string            `json:"version,omitempty"`
 	Secret           string            `json:"secret,omitempty"`
+	Verified         bool              `json:"verified,omitempty"`
+	AccountName      string            `json:"accountName,omitempty"`
 }
 
 const (

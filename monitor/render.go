@@ -38,9 +38,9 @@ func Render(w io.Writer, header string, all []Status) {
 			continue
 		}
 		fmt.Fprintf(w, "\n  %s members\n", s.PIN)
-		fmt.Fprintf(w, "    %-12s %-8s %-12s %s\n", "NAME", "ROLE", "VERSION", "SEEN")
+		fmt.Fprintf(w, "    %-24s %-8s %-12s %s\n", "NAME", "ROLE", "VERSION", "SEEN")
 		for _, m := range s.Members {
-			fmt.Fprintf(w, "    %-12s %-8s %-12s %s\n",
+			fmt.Fprintf(w, "    %-24s %-8s %-12s %s\n",
 				dash(m.Name), dash(m.Role), dash(m.Version), seenCol(m.Online))
 		}
 	}

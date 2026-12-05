@@ -111,6 +111,7 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	if !interactive(cmd) {
 		return withStarterBrief(plan), false, starterRunsThere(cmd, plan)
 	}
+	fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", signedInLine(controlClient(cmd)))
 	plan, err := firstrun.Ask(cmd.InOrStdin(), cmd.OutOrStdout(), plan, asked, firstrun.Recall())
 	if err != nil {
 		return plan, true, err

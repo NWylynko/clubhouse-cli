@@ -117,7 +117,7 @@ func statusFor(ctx context.Context, home, pin string, client *controlplane.Clien
 			}
 			for _, m := range sess.Members {
 				st.Members = append(st.Members, MemberLine{
-					Name: m.Name, Role: m.Role, Version: m.Version, Online: m.Online,
+					Name: m.Label(), Role: m.Role, Version: m.Version, Online: m.Online,
 				})
 			}
 			// raw endpoint ok: shown as published; the probe uses Dialable.
