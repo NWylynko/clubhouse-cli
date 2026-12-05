@@ -15,7 +15,8 @@ detail for people who want it.
 1. **Credentials are recorded verbatim.** Session keys, member secrets and
    `Authorization` headers are written to the telemetry database exactly as they
    appeared on the wire, along with the full body of every request and response.
-   Nothing is redacted and there is no setting that redacts it. **Read access to
+   One value is redacted, the operator key (below), and there is no setting that
+   redacts anything else. **Read access to
    the telemetry database is read access to every session's code.**
 
 2. **There is no retention window.** Nothing deletes anything, ever. There is no
@@ -82,6 +83,11 @@ session into the telemetry database. Their responses (every live session's
 creator address) are not recorded either. The request still appears in the
 control plane's own log, with its path and source address and without headers.
 Every operator write is also logged there, naming what it did and to what.
+
+A request to any other route that carries an `X-Club-Operator-Key` header is
+recorded as normal, but the header's value is written as `[redacted]`. Its
+presence stays visible; the value is never stored. It is the only header
+treated this way.
 
 The route is recorded as a pattern (`/v1/sessions/{pin}/members/{id}/sync`),
 never as the substituted path. The IP address is the one the control plane sees,
@@ -214,7 +220,8 @@ quietly re-enable you.
 
 ## What we do not do
 
-- There is no redaction mode, no `LOG_BODIES` switch and no sampling. What is
+- There is no redaction mode, no `LOG_BODIES` switch and no sampling. The one
+  fixed redaction, the operator key header's value, is described above. What is
   described above is what happens.
 - There is no way to read records back out of the telemetry service over HTTP.
   It accepts records and answers a health check; that is its entire interface.
