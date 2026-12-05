@@ -20,6 +20,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.7.0
+
+### Additive — an already-installed client is unaffected
+
+- An old client keeps working: a claim may carry the id of the starter the session began from, which an old client never sends.
+
 ## v1.6.0
 
 ### Additive — an already-installed client is unaffected
