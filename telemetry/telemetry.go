@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"sync"
@@ -21,6 +22,8 @@ const (
 	DefaultQueueDepth = 1000
 	DefaultBatchSize  = 100
 	DefaultTimeout    = 2 * time.Second
+	DefaultRetryMin   = 500 * time.Millisecond
+	DefaultRetryMax   = 30 * time.Second
 )
 
 type Event struct {
@@ -89,6 +92,9 @@ type Config struct {
 	BatchSize  int
 	Timeout    time.Duration
 
+	RetryMin time.Duration
+	RetryMax time.Duration
+
 	HTTP *http.Client
 	Now  func() time.Time
 }
@@ -107,6 +113,7 @@ type Emitter struct {
 
 	dropped atomic.Int64
 	wake    chan struct{}
+	stop    chan struct{}
 	done    chan struct{}
 }
 
@@ -120,6 +127,12 @@ func New(cfg Config) *Emitter {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = DefaultTimeout
 	}
+	if cfg.RetryMin <= 0 {
+		cfg.RetryMin = DefaultRetryMin
+	}
+	if cfg.RetryMax < cfg.RetryMin {
+		cfg.RetryMax = max(DefaultRetryMax, cfg.RetryMin)
+	}
 	if cfg.Service == "" {
 		cfg.Service = "unknown"
 	}
@@ -129,6 +142,7 @@ func New(cfg Config) *Emitter {
 		http: cfg.HTTP,
 		now:  cfg.Now,
 		wake: make(chan struct{}, 1),
+		stop: make(chan struct{}),
 		done: make(chan struct{}),
 	}
 	if e.now == nil {
@@ -208,6 +222,7 @@ func (e *Emitter) Shutdown(ctx context.Context) {
 	pending := e.count
 	e.mu.Unlock()
 	if !already {
+		close(e.stop)
 		select {
 		case e.wake <- struct{}{}:
 		default:
@@ -232,19 +247,57 @@ func (e *Emitter) Shutdown(ctx context.Context) {
 
 func (e *Emitter) deliver() {
 	defer close(e.done)
+	failures := 0
 	for {
 		batch := e.take()
 		if len(batch) > 0 {
-			e.send(batch)
+			ok, retry, why := e.send(batch)
+			switch {
+			case ok:
+				if failures > 0 {
+					e.log.Infof("ingest is back after %d failed attempt(s)", failures)
+				}
+				failures = 0
+			case !retry:
+				e.discard(batch, why)
+			case e.isClosed():
+				e.abandon(batch, why)
+				return
+			default:
+				failures++
+				e.requeue(batch)
+				if failures == 1 {
+					e.log.Warnf("ingest refused a batch of %d, keeping it queued and retrying: %s", len(batch), why)
+				}
+				e.backoff(failures)
+			}
 			continue
 		}
-		e.mu.Lock()
-		closed := e.closed
-		e.mu.Unlock()
-		if closed {
+		if e.isClosed() {
 			return
 		}
 		<-e.wake
+	}
+}
+
+func (e *Emitter) isClosed() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.closed
+}
+
+func (e *Emitter) backoff(failures int) {
+	d := e.cfg.RetryMin
+	for i := 1; i < failures && d < e.cfg.RetryMax; i++ {
+		d *= 2
+	}
+	d = min(d, e.cfg.RetryMax)
+	d = d/2 + rand.N(d/2+1)
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-e.stop:
 	}
 }
 
@@ -267,24 +320,55 @@ func (e *Emitter) take() []Envelope {
 	e.mu.Unlock()
 
 	if d := e.dropped.Swap(0); d > 0 {
-		batch[0].Dropped = d
+		batch[0].Dropped += d
 		e.log.Warnf("dropped %d envelope(s) — the ingest is not keeping up (queue depth %d)", d, e.cfg.QueueDepth)
 	}
 	return batch
 }
 
-func (e *Emitter) send(batch []Envelope) {
+func (e *Emitter) requeue(batch []Envelope) {
+	carried := batch[0].Dropped
+	batch[0].Dropped = 0
+	e.mu.Lock()
+	room := len(e.ring) - e.count
+	lost := 0
+	if len(batch) > room {
+		lost = len(batch) - room
+		batch = batch[lost:]
+	}
+	for i := len(batch) - 1; i >= 0; i-- {
+		e.head = (e.head - 1 + len(e.ring)) % len(e.ring)
+		e.ring[e.head] = batch[i]
+		e.count++
+	}
+	e.mu.Unlock()
+	e.dropped.Add(carried + int64(lost))
+}
+
+func (e *Emitter) discard(batch []Envelope, why string) {
+	e.dropped.Add(int64(len(batch)) + batch[0].Dropped)
+	e.log.Warnf("ingest refused a batch of %d, dropping it: %s", len(batch), why)
+}
+
+func (e *Emitter) abandon(batch []Envelope, why string) {
+	e.mu.Lock()
+	left := e.count
+	e.count = 0
+	e.mu.Unlock()
+	e.dropped.Add(int64(len(batch)+left) + batch[0].Dropped)
+	e.log.Warnf("stopping with the ingest refusing (%s) — %d envelope(s) undelivered", why, len(batch)+left)
+}
+
+func (e *Emitter) send(batch []Envelope) (ok, retry bool, why string) {
 	body, err := json.Marshal(batch)
 	if err != nil {
-		e.log.Warnf("encoding a batch of %d failed, dropping it: %v", len(batch), err)
-		return
+		return false, false, "encoding failed: " + err.Error()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), e.cfg.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.cfg.URL, bytes.NewReader(body))
 	if err != nil {
-		e.log.Warnf("building the ingest request failed, dropping %d: %v", len(batch), err)
-		return
+		return false, false, "building the request failed: " + err.Error()
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if e.cfg.Key != "" {
@@ -295,20 +379,18 @@ func (e *Emitter) send(batch []Envelope) {
 	}
 	resp, err := e.http.Do(req)
 	if err != nil {
-		e.fail(batch, err.Error())
-		return
+		return false, true, err.Error()
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode >= 300 {
-		e.fail(batch, resp.Status)
-		return
+		return false, retryable(resp.StatusCode), resp.Status
 	}
+	return true, false, ""
 }
 
-func (e *Emitter) fail(batch []Envelope, why string) {
-	e.dropped.Add(int64(len(batch)) + batch[0].Dropped)
-	e.log.Warnf("ingest refused a batch of %d, dropping it: %s", len(batch), why)
+func retryable(status int) bool {
+	return status >= 500 || status == http.StatusTooManyRequests || status == http.StatusRequestTimeout
 }
 
 const KeyHeader = "X-Club-Telemetry-Key"

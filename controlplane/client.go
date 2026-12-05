@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -319,7 +321,63 @@ var ErrDeclined = errors.New("join request declined")
 
 var ErrKnockSpent = errors.New("this join request was already decided and its secret is gone")
 
+var (
+	redeemRetryMin     = 500 * time.Millisecond
+	redeemRetryMax     = 10 * time.Second
+	redeemReconnectFor = 5 * time.Minute
+)
+
+type redeemInterrupted struct {
+	err   error
+	after time.Duration
+}
+
+func (e *redeemInterrupted) Error() string { return e.err.Error() }
+func (e *redeemInterrupted) Unwrap() error { return e.err }
+
 func (c *Client) Redeem(ctx context.Context, pin string, req RedeemRequest, onPending func(RedeemPending)) (RedeemResult, error) {
+	heardAt := time.Now()
+	backoff := redeemRetryMin
+	for {
+		heard := false
+		res, err := c.redeemOnce(ctx, pin, req, func(p RedeemPending) {
+			heard = true
+			if onPending != nil {
+				onPending(p)
+			}
+		})
+		var cut *redeemInterrupted
+		if err == nil || !errors.As(err, &cut) {
+			return res, err
+		}
+		if ctx.Err() != nil {
+			return RedeemResult{}, ctx.Err()
+		}
+		if heard {
+			heardAt = time.Now()
+			backoff = redeemRetryMin
+		}
+		if time.Since(heardAt) >= redeemReconnectFor {
+			return RedeemResult{}, fmt.Errorf("gave up waiting for a decision on %s after %v without reaching the control plane: %w",
+				pin, redeemReconnectFor.Round(time.Second), cut.err)
+		}
+		sleep := backoff/2 + time.Duration(rand.Int63n(int64(backoff/2)+1))
+		sleep = max(sleep, cut.after)
+		if heard {
+			controlClientLog.Infof("%s: the wait for approval was cut off (%v) — reconnecting, still waiting", pin, cut.err)
+		}
+		t := time.NewTimer(sleep)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return RedeemResult{}, ctx.Err()
+		case <-t.C:
+		}
+		backoff = min(backoff*2, redeemRetryMax)
+	}
+}
+
+func (c *Client) redeemOnce(ctx context.Context, pin string, req RedeemRequest, onPending func(RedeemPending)) (RedeemResult, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return RedeemResult{}, err
@@ -335,9 +393,21 @@ func (c *Client) Redeem(ctx context.Context, pin string, req RedeemRequest, onPe
 	stream.Timeout = 0
 	res, err := stream.Do(httpReq)
 	if err != nil {
-		return RedeemResult{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return RedeemResult{}, &redeemInterrupted{err: fmt.Errorf("%w: %v", ErrUnavailable, err)}
 	}
 	defer res.Body.Close()
+	if res.StatusCode >= 500 || res.StatusCode == http.StatusTooManyRequests {
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 4<<10))
+		msg := stringsTrim(string(b))
+		if msg == "" {
+			msg = res.Status
+		}
+		var after time.Duration
+		if secs, err := strconv.Atoi(strings.TrimSpace(res.Header.Get("Retry-After"))); err == nil && secs > 0 {
+			after = time.Duration(secs) * time.Second
+		}
+		return RedeemResult{}, &redeemInterrupted{err: fmt.Errorf("%w: redeem: %s", ErrUnavailable, msg), after: after}
+	}
 	if res.StatusCode == http.StatusUpgradeRequired {
 		b, _ := io.ReadAll(res.Body)
 		return RedeemResult{}, upgradeRequired("redeem", b)
@@ -370,6 +440,9 @@ func (c *Client) Redeem(ctx context.Context, pin string, req RedeemRequest, onPe
 	result, err := readRedeemSSE(res.Body, onPending)
 	if err != nil {
 		return RedeemResult{}, err
+	}
+	if result.Decision == "" {
+		return RedeemResult{}, &redeemInterrupted{err: fmt.Errorf("%w: redeem: stream ended without a decision", ErrUnavailable)}
 	}
 	switch result.Decision {
 	case "accepted":
@@ -443,12 +516,12 @@ func readRedeemSSE(r io.Reader, onPending func(RedeemPending)) (RedeemResult, er
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return RedeemResult{}, err
+		return RedeemResult{}, &redeemInterrupted{err: fmt.Errorf("%w: redeem: %v", ErrUnavailable, err)}
 	}
 	if out, ok, err := flush(); ok || err != nil {
 		return out, err
 	}
-	return RedeemResult{}, fmt.Errorf("redeem: stream ended without a decision")
+	return RedeemResult{}, nil
 }
 
 func (c *Client) JoinMember(ctx context.Context, pin string, req MemberJoinRequest) (string, error) {
