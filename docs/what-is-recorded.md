@@ -17,11 +17,7 @@ detail for people who want it.
    appeared on the wire, along with the full body of every request and response.
    One value is redacted, the operator key (below), and there is no setting that
    redacts anything else. **Read access to
-   the telemetry database is read access to every session's code.** The one
-   exception is signing in to a Clubhouse account: sign-in requests are recorded
-   without their bodies and without their `Authorization` header, and the account
-   token header is left out of every recorded request (below). Those tokens last
-   for months, and nothing deletes this database.
+   the telemetry database is read access to every session's code.**
 
 2. **There is no retention window.** Nothing deletes anything, ever. There is no
    TTL, no rotation and no pruning job. That is a decision, not an omission: the
@@ -92,14 +88,6 @@ A request to any other route that carries an `X-Club-Operator-Key` header is
 recorded as normal, but the header's value is written as `[redacted]`. Its
 presence stays visible; the value is never stored. It is the only header
 treated this way.
-
-**Sign-in requests are recorded without their credentials.** Requests under
-`/v1/auth/`, where a Clubhouse account signs in, refreshes its token, signs out
-and lists its machines, are recorded with their route, status, timing and
-headers, but with no request body, no response body, and no `Authorization` or
-`Cookie` header. The `X-Club-Account` header, which carries an account's token,
-is left out of every recorded request on every route, not written as
-`[redacted]`: its presence is not recorded either.
 
 The route is recorded as a pattern (`/v1/sessions/{pin}/members/{id}/sync`),
 never as the substituted path. The IP address is the one the control plane sees,
@@ -246,40 +234,6 @@ Clubhouse writes each session's own log to `~/.club/sessions/<pin>/client.log`
 whether or not telemetry is on. That file never leaves your machine on its own;
 it exists so that `club report` has something to send if you later decide to
 send one. Deleting it, or the session directory, removes it.
-
-## If you sign in to a Clubhouse account
-
-A Clubhouse account is optional. Nothing needs one: not joining a session, not
-starting one, and not a managed box. Signing in is not telemetry and is not
-affected by the telemetry setting. Sign-in itself happens on clubhouse.sh
-through Clerk, the identity provider; your email address and password stay
-with Clerk.
-
-The control plane keeps, in its own database rather than the telemetry one:
-
-- the account id Clerk gave you, and the display name your Clerk profile
-  carries, refreshed each time you approve a sign-in or open your account
-  page on clubhouse.sh. Never your email: a name
-  that looks like an email address is stored as no name at all;
-- each machine you signed in from, by the name and operating system it
-  reported, and when it was last used;
-- the account's tokens, stored only as a SHA-256 hash, never the token itself;
-- a short record of account events: a sign-in approved, a sign-in refused
-  with only the class of reason (`expired`, `issuer`, `audience`, `alg`,
-  `signature`, `malformed`, `missing`, `stale` or `suspended`), a token reused, a machine signed
-  out, every machine signed out at once, an account suspended or deleted, and
-  every token revoked. Deleting your account removes everything above except
-  these events, which keep only an id that no longer leads to you. These never include a
-  token, an email address or a name.
-
-If your copy of Clubhouse sends its account token when it creates a session,
-knocks to join one, or rejoins one as itself, the control plane links that
-membership to your account, in its own database. The link never decides
-anything: the same requests succeed or fail the same way without it. A
-machine someone invites and a managed box are never linked. Deleting or
-suspending the account removes the link's effect from every session. The
-account id itself is never sent to anyone else and is not recorded in the
-telemetry database; the token header is left out as described above.
 
 ## Turning it off
 
