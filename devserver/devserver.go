@@ -7,12 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nwylynko/clubhouse-cli/logx"
 )
 
 type Stream string
@@ -314,6 +318,7 @@ type Supervisor struct {
 
 	mu        sync.Mutex
 	cmd       *exec.Cmd
+	guard     *guarded
 	cancel    context.CancelFunc
 	running   bool
 	stopping  bool
@@ -324,6 +329,8 @@ type Supervisor struct {
 
 	shortExits int
 	gaveUp     bool
+
+	waitingForPort bool
 }
 
 func (s *Supervisor) Start(ctx context.Context) error {
@@ -335,16 +342,31 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	if s.Logs == nil {
 		s.Logs = &LogBuffer{}
 	}
+	port, _ := ResolveLocalPort()
+	if portAnswers(port) {
+		if !s.waitingForPort {
+			msg := fmt.Sprintf("port %d is already in use on this machine, so the dev server cannot start — "+
+				"often a dev server left behind by a club that was killed. It starts here as soon as the port is free.", port)
+			s.Logs.WriteLine(StreamClub, PhaseDev, msg)
+			devLog.Warnf("%s", msg)
+		}
+		s.waitingForPort = true
+		s.stopping = false
+		return nil
+	}
+	if s.waitingForPort {
+		devLog.Infof("port %d is free again — starting the dev server", port)
+	}
+	s.waitingForPort = false
 	cctx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
 	cmd := exec.CommandContext(cctx, s.Command[0], s.Command[1:]...)
 	cmd.Dir = s.WorkDir
-	port, _ := ResolveLocalPort()
 	cmd.Env = WithPortEnv(os.Environ(), port)
 	cmd.Stdout = s.Logs.Writer(StreamStdout, PhaseDev)
 	cmd.Stderr = s.Logs.Writer(StreamStderr, PhaseDev)
 	s.startedAt = time.Now()
-	if err := cmd.Start(); err != nil {
+	fail := func(err error) error {
 		cancel()
 		s.cancel = nil
 		s.exitErr = err
@@ -352,19 +374,38 @@ func (s *Supervisor) Start(ctx context.Context) error {
 		s.done = closedChan()
 		return err
 	}
+	if cmd.Err != nil {
+		return fail(cmd.Err)
+	}
+	g, err := guardCommand(cmd)
+	if err != nil {
+		return fail(err)
+	}
+	cmd.Cancel = func() error {
+		stopGroup(cmd.Process)
+		return nil
+	}
+	cmd.WaitDelay = killGrace
+	if err := cmd.Start(); err != nil {
+		g.release()
+		return fail(err)
+	}
+	g.started(cmd.Stdin)
 	s.cmd = cmd
+	s.guard = g
 	s.running = true
 	s.stopping = false
 	s.exitErr = nil
 	s.exitedAt = time.Time{}
 	done := make(chan struct{})
 	s.done = done
-	go s.reap(cmd, done)
+	go s.reap(cmd, g, done)
 	return nil
 }
 
-func (s *Supervisor) reap(cmd *exec.Cmd, done chan struct{}) {
+func (s *Supervisor) reap(cmd *exec.Cmd, g *guarded, done chan struct{}) {
 	err := cmd.Wait()
+	g.release()
 	s.mu.Lock()
 	s.running = false
 	s.exitedAt = time.Now()
@@ -415,11 +456,20 @@ func (s *Supervisor) Stop() error {
 		s.cancel()
 		s.cancel = nil
 	}
-	cmd := s.cmd
+	cmd, g, done := s.cmd, s.guard, s.done
 	s.mu.Unlock()
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
+	if cmd == nil || cmd.Process == nil {
+		return nil
 	}
+	g.release()
+	stopGroup(cmd.Process)
+	go func() {
+		select {
+		case <-done:
+		case <-time.After(killGrace):
+		}
+		killGroup(cmd.Process)
+	}()
 	return nil
 }
 
@@ -434,6 +484,20 @@ func (s *Supervisor) Reload(ctx context.Context) error {
 	return s.Start(ctx)
 }
 
+var devLog = logx.New("dev")
+
+func portAnswers(port int) bool {
+	if port <= 0 {
+		return false
+	}
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 200*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
 const (
 	maxShortExits = 3
 	shortRun      = 5 * time.Second
@@ -444,7 +508,16 @@ var ErrGaveUp = errors.New("dev server exited immediately too many times in a ro
 func (s *Supervisor) NeedsRestart() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.Command) > 0 && !s.startedAt.IsZero() && !s.running && !s.stopping && !s.gaveUp
+	if len(s.Command) == 0 || s.running || s.stopping || s.gaveUp {
+		return false
+	}
+	return s.waitingForPort || !s.startedAt.IsZero()
+}
+
+func (s *Supervisor) WaitingForPort() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waitingForPort
 }
 
 func (s *Supervisor) Restart(ctx context.Context) error {
@@ -452,6 +525,10 @@ func (s *Supervisor) Restart(ctx context.Context) error {
 	if s.gaveUp {
 		s.mu.Unlock()
 		return ErrGaveUp
+	}
+	if s.waitingForPort {
+		s.mu.Unlock()
+		return s.Start(ctx)
 	}
 	if s.startedAt.IsZero() || s.exitedAt.IsZero() {
 		s.mu.Unlock()
