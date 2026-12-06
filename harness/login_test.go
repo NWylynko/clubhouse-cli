@@ -155,3 +155,68 @@ func TestAnAgentRunThatFailsForAnotherReasonIsNotALoginError(t *testing.T) {
 		t.Fatalf("err = %v is a LoginError, but claude is logged in", err)
 	}
 }
+
+func clearAuthEnv(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{
+		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+		"CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY",
+	} {
+		t.Setenv(k, "")
+	}
+}
+
+func TestEnvironmentAuthIsNeverRefused(t *testing.T) {
+	cases := []struct {
+		name   harness.Name
+		bin    string
+		script string
+		env    []string
+	}{
+		{harness.Claude, "claude", claudeLoggedOut, []string{
+			"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_TOKEN",
+		}},
+		{harness.Codex, "codex", `echo "Not logged in"; exit 1`, []string{"OPENAI_API_KEY", "CODEX_API_KEY"}},
+		{harness.Cursor, "cursor-agent", `echo "Not logged in"; exit 1`, []string{"CURSOR_API_KEY"}},
+	}
+	for _, c := range cases {
+		for _, env := range c.env {
+			t.Run(string(c.name)+"/"+env, func(t *testing.T) {
+				dir := onlyPath(t)
+				clearAuthEnv(t)
+				fakeBin(t, dir, c.bin, c.script)
+				if l := harness.CheckLogin(context.Background(), c.name); l.State != harness.LoggedOut {
+					t.Fatalf("without %s: state = %v, want LoggedOut", env, l.State)
+				}
+				t.Setenv(env, "dummy")
+				if l := harness.CheckLogin(context.Background(), c.name); l.State == harness.LoggedOut {
+					t.Fatalf("%s is set but %s was refused as logged out — env auth must fail open", env, c.name)
+				}
+			})
+		}
+	}
+}
+
+func TestTheLoginCheckSeesTheSameEnvironmentTheAgentRunsWith(t *testing.T) {
+	dir := onlyPath(t)
+	clearAuthEnv(t)
+	home, cfg := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	fakeBin(t, dir, "claude", `echo "HOME=$HOME CFG=$CLAUDE_CONFIG_DIR" >> "`+filepath.Join(dir, "env.seen")+`"
+if [ "$1 $2" = "auth status" ]; then echo '{"loggedIn": true}'; exit 0; fi
+exit 0
+`)
+	if l := harness.CheckLogin(context.Background(), harness.Claude); l.State != harness.LoggedIn {
+		t.Fatalf("state = %v", l.State)
+	}
+	if err := harness.Lookup("claude", "").Agent(context.Background(), t.TempDir(), "x", nil); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "env.seen"))
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	want := "HOME=" + home + " CFG=" + cfg
+	if len(lines) != 2 || lines[0] != want || lines[1] != want {
+		t.Fatalf("login check and agent saw different environments, want both %q:\n%s", want, data)
+	}
+}

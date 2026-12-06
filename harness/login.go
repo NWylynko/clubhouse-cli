@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -139,7 +140,25 @@ func checkLogin(ctx context.Context, n Name, bin string) Login {
 	default:
 		l.State = textLoginState(stdout.String()+"\n"+stderr.String(), runErr == nil)
 	}
+	if l.State == LoggedOut && envAuth(n) {
+		l.State = LoginUnknown
+	}
 	return l
+}
+
+var authEnv = map[Name][]string{
+	Claude: {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"},
+	Codex:  {"OPENAI_API_KEY", "CODEX_API_KEY"},
+	Cursor: {"CURSOR_API_KEY"},
+}
+
+func envAuth(n Name) bool {
+	for _, k := range authEnv[n] {
+		if os.Getenv(k) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func claudeLoginState(out string) LoginState {
