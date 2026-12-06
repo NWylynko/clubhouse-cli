@@ -36,6 +36,8 @@ type Loop struct {
 	held     map[string]bool
 	unplaced map[string]string
 	failed   map[string]startFailure
+	lost     map[string]string
+	gen      int
 }
 
 type startFailure struct {
@@ -68,6 +70,7 @@ func (l *Loop) Tick(ctx context.Context) error {
 		return err
 	}
 	now := time.Now()
+	l.noteTakeover(sess)
 	var firstErr error
 	for _, service := range controlplane.Services {
 		if err := l.reconcile(ctx, sess, service, now); err != nil && firstErr == nil {
@@ -83,6 +86,9 @@ func (l *Loop) reconcile(ctx context.Context, sess controlplane.Session, service
 	}
 	if l.Serves != nil && !l.Serves(service) {
 		l.noteUnplaced(sess, service, now)
+		return nil
+	}
+	if l.awaitingNewHost(sess, service) {
 		return nil
 	}
 	mine := Holds(sess, service, l.MemberID, now)
@@ -102,6 +108,47 @@ func (l *Loop) reconcile(ctx context.Context, sess controlplane.Session, service
 		return l.take(ctx, service, fp, "resuming a lease this machine still holds")
 	}
 	return l.take(ctx, service, fp, l.claimReason(sess, service, now))
+}
+
+func (l *Loop) noteTakeover(sess controlplane.Session) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	prev := l.gen
+	l.gen = sess.Generation
+	if prev == 0 || sess.Generation <= prev || len(sess.Leases) != 0 {
+		return
+	}
+	if l.lost == nil {
+		l.lost = map[string]string{}
+	}
+	for _, service := range controlplane.Services {
+		if !l.held[service] {
+			l.lost[service] = ""
+		}
+	}
+}
+
+func (l *Loop) awaitingNewHost(sess controlplane.Session, service string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	seen, ok := l.lost[service]
+	if !ok {
+		return false
+	}
+	if lease, has := sess.Leases[service]; has && lease.Owner != "" && lease.Owner != l.MemberID {
+		delete(l.lost, service)
+		return false
+	}
+	fp := StateFingerprint(sess)
+	if seen == "" {
+		l.lost[service] = fp
+		return true
+	}
+	if seen == fp {
+		return true
+	}
+	delete(l.lost, service)
+	return false
 }
 
 func (l *Loop) stillFailing(service, fingerprint string) (string, bool) {
@@ -210,6 +257,7 @@ func (l *Loop) take(ctx context.Context, service, fingerprint, why string) error
 	}
 	l.held[service] = true
 	delete(l.unplaced, service)
+	delete(l.lost, service)
 	l.mu.Unlock()
 	log.Infof("took %s (%s)", service, why)
 	l.changed(service, "now served here — "+why)
@@ -257,6 +305,10 @@ func (l *Loop) standDown(ctx context.Context, service string) {
 	}
 	l.mu.Lock()
 	delete(l.held, service)
+	if l.lost == nil {
+		l.lost = map[string]string{}
+	}
+	l.lost[service] = ""
 	l.mu.Unlock()
 }
 
@@ -331,6 +383,7 @@ func (l *Loop) Adopt(ctx context.Context, service string) error {
 		l.held = map[string]bool{}
 	}
 	l.held[service] = true
+	delete(l.lost, service)
 	l.mu.Unlock()
 	return nil
 }
