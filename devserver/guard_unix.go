@@ -3,6 +3,8 @@
 package devserver
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -14,15 +16,42 @@ import (
 
 const guardEnv = "CLUB_DEVSERVER_GUARD"
 
+const keepAliveFD = 3
+
 func init() {
-	if os.Getenv(guardEnv) == "" {
+	if !isGuardLaunch() {
 		return
 	}
 	os.Exit(runGuard(os.Args[1:]))
 }
 
+func isGuardLaunch() bool {
+	token := os.Getenv(guardEnv)
+	if len(token) != 64 {
+		return false
+	}
+	if _, err := hex.DecodeString(token); err != nil {
+		return false
+	}
+	var st syscall.Stat_t
+	if err := syscall.Fstat(keepAliveFD, &st); err != nil {
+		return false
+	}
+	return st.Mode&syscall.S_IFMT == syscall.S_IFIFO
+}
+
+func newGuardToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
 func runGuard(args []string) int {
 	_ = os.Unsetenv(guardEnv)
+	syscall.CloseOnExec(keepAliveFD)
+	keepAlive := os.NewFile(keepAliveFD, "club-keepalive")
 	if len(args) == 0 {
 		return 2
 	}
@@ -47,7 +76,7 @@ func runGuard(args []string) int {
 
 	parentGone := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(io.Discard, os.Stdin)
+		_, _ = io.Copy(io.Discard, keepAlive)
 		close(parentGone)
 	}()
 	sigs := make(chan os.Signal, 1)
@@ -87,6 +116,7 @@ func exitCode(err error) int {
 
 type guarded struct {
 	keepAlive *os.File
+	readEnd   *os.File
 }
 
 func guardCommand(cmd *exec.Cmd) (*guarded, error) {
@@ -95,26 +125,35 @@ func guardCommand(cmd *exec.Cmd) (*guarded, error) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		return &guarded{}, nil
 	}
+	token, err := newGuardToken()
+	if err != nil {
+		return nil, err
+	}
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
 	cmd.Args = append([]string{self}, cmd.Args...)
 	cmd.Path = self
-	cmd.Env = append(cmd.Env, guardEnv+"=1")
-	cmd.Stdin = pr
+	cmd.Env = append(cmd.Env, guardEnv+"="+token)
+	cmd.ExtraFiles = []*os.File{pr}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	return &guarded{keepAlive: pw}, nil
+	return &guarded{keepAlive: pw, readEnd: pr}, nil
 }
 
-func (g *guarded) started(readEnd io.Reader) {
-	if f, ok := readEnd.(*os.File); ok {
-		_ = f.Close()
+func (g *guarded) started() {
+	if g != nil && g.readEnd != nil {
+		_ = g.readEnd.Close()
+		g.readEnd = nil
 	}
 }
 
 func (g *guarded) release() {
-	if g != nil && g.keepAlive != nil {
+	if g == nil {
+		return
+	}
+	g.started()
+	if g.keepAlive != nil {
 		_ = g.keepAlive.Close()
 		g.keepAlive = nil
 	}

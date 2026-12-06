@@ -390,7 +390,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 		g.release()
 		return fail(err)
 	}
-	g.started(cmd.Stdin)
+	g.started()
 	s.cmd = cmd
 	s.guard = g
 	s.running = true
