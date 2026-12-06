@@ -23,6 +23,7 @@ const (
 
 var (
 	ErrNotSignedIn          = errors.New("not signed in")
+	ErrAccountsUnavailable  = errors.New("accounts are not available on this control plane")
 	ErrAuthorizationPending = errors.New("authorization_pending")
 	ErrSlowDown             = errors.New("slow_down")
 	ErrLoginExpired         = errors.New("expired_token")
@@ -151,6 +152,9 @@ func (c *Client) authPost(ctx context.Context, path string, body any) (*http.Res
 	if res.StatusCode == http.StatusUpgradeRequired {
 		return res, b, upgradeRequired(path, b)
 	}
+	if res.StatusCode == http.StatusServiceUnavailable {
+		return res, b, ErrAccountsUnavailable
+	}
 	return res, b, nil
 }
 
@@ -171,6 +175,8 @@ func (c *Client) accountGet(ctx context.Context, path, accessToken string, out a
 		return upgradeRequired(path, b)
 	case res.StatusCode == http.StatusUnauthorized:
 		return ErrNotSignedIn
+	case res.StatusCode == http.StatusServiceUnavailable:
+		return ErrAccountsUnavailable
 	case res.StatusCode != http.StatusOK:
 		return fmt.Errorf("%s: %s", path, stringsTrim(string(b)))
 	}

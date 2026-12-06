@@ -916,6 +916,9 @@ func (c *Client) doRequest(ctx context.Context, method, path, pinHint string, wi
 	if res.StatusCode == http.StatusUpgradeRequired {
 		return upgradeRequired(path, b)
 	}
+	if res.StatusCode == http.StatusServiceUnavailable && strings.HasPrefix(path, "/v1/auth/") {
+		return ErrAccountsUnavailable
+	}
 	if res.StatusCode == 409 {
 		return ErrDemoted
 	}

@@ -29,6 +29,10 @@ func newLoginCmd() *cobra.Command {
 			}
 			client := controlClient(cmd)
 			res, err := account.Open(client).Login(cmd.Context(), account.LoginOptions{Out: cmd.OutOrStdout(), CodeOnly: codeOnly, BrowserOnly: browserOnly})
+			if errors.Is(err, controlplane.ErrAccountsUnavailable) {
+				fmt.Fprintln(cmd.OutOrStdout(), "accounts are not available on this control plane; nothing else is affected")
+				return nil
+			}
 			if err != nil {
 				return fmt.Errorf("sign in: %w", err)
 			}
@@ -68,7 +72,7 @@ func newWhoAmICmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			who, err := account.Open(controlClient(cmd)).WhoAmI(cmd.Context())
-			if errors.Is(err, account.ErrNotSignedIn) {
+			if errors.Is(err, account.ErrNotSignedIn) || errors.Is(err, controlplane.ErrAccountsUnavailable) {
 				fmt.Fprintln(cmd.OutOrStdout(), "not signed in")
 				return nil
 			}
