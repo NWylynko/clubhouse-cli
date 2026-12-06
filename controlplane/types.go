@@ -36,6 +36,8 @@ const RosterLimit = 10
 
 const MemberHeader = "X-Club-Member"
 
+const WithdrawTokenHeader = "X-Club-Withdraw-Token"
+
 type Endpoint struct {
 	URL       string     `json:"url"`
 	Host      string     `json:"host,omitempty"`
@@ -263,6 +265,8 @@ const (
 
 const EventPlacementFailed = "placement.failed"
 
+const EventMemberWithdrawn = "member.withdrawn"
+
 const (
 	EventBoxRequested  = "box.requested"
 	EventBoxFailed     = "box.failed"
@@ -364,9 +368,10 @@ type RedeemResult struct {
 }
 
 type RedeemPending struct {
-	MemberID  string   `json:"memberId"`
-	RequestID string   `json:"requestId"`
-	Acceptors []string `json:"acceptors,omitempty"`
+	MemberID      string   `json:"memberId"`
+	RequestID     string   `json:"requestId"`
+	Acceptors     []string `json:"acceptors,omitempty"`
+	WithdrawToken string   `json:"withdrawToken,omitempty"`
 }
 
 type MemberUpdate struct {

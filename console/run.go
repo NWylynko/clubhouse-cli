@@ -241,8 +241,7 @@ func pump(ctx context.Context, p *tea.Program, feed Feed) {
 						}
 						p.Send(EventsMsg(u.Events))
 						for _, e := range u.Events {
-							switch e.Kind {
-							case "member.knock", "member.declined", "member.joined", "member.left":
+							if refreshesPending(e.Kind) {
 								wantPending = true
 							}
 						}
@@ -276,4 +275,12 @@ func pump(ctx context.Context, p *tea.Program, feed Feed) {
 			p.Send(ErrorMsg{Source: "logs", Err: err})
 		}
 	}
+}
+
+func refreshesPending(kind string) bool {
+	switch kind {
+	case "member.knock", "member.declined", controlplane.EventMemberWithdrawn, "member.joined", "member.left":
+		return true
+	}
+	return false
 }

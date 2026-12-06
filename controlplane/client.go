@@ -10,6 +10,7 @@ import (
 	"io"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -318,6 +319,37 @@ func (c *Client) DecideMember(ctx context.Context, pin, memberID, decision strin
 }
 
 var ErrDeclined = errors.New("join request declined")
+
+var ErrAlreadyDecided = errors.New("this join request was already decided")
+
+func (c *Client) WithdrawKnock(ctx context.Context, pin, requestID, token string) error {
+	req, err := newVersionedRequest(ctx, http.MethodDelete,
+		c.Base+"/v1/sessions/"+pin+"/redeem/"+url.PathEscape(requestID), nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set(WithdrawTokenHeader, token)
+	res, err := c.http().Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 4<<10))
+	switch {
+	case res.StatusCode == http.StatusNoContent:
+		return nil
+	case res.StatusCode == http.StatusConflict:
+		return ErrAlreadyDecided
+	case res.StatusCode == http.StatusUpgradeRequired:
+		return upgradeRequired("withdraw", b)
+	default:
+		msg := stringsTrim(string(b))
+		if msg == "" {
+			msg = res.Status
+		}
+		return fmt.Errorf("withdraw: %s", msg)
+	}
+}
 
 var ErrKnockSpent = errors.New("this join request was already decided and its secret is gone")
 
