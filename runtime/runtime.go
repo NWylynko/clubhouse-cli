@@ -194,7 +194,7 @@ func (r *Reconciler) announceDev(ctx context.Context) {
 		host = "127.0.0.1"
 	}
 	u := fmt.Sprintf("http://%s:%d", host, port)
-	if !LocalPortListening(port) {
+	if (r.Dev != nil && r.Dev.WaitingForPort()) || !LocalPortListening(port) {
 		r.diagnoseWrongBind(log, port)
 		if r.lastDev != "" {
 			_ = r.Control.ClearEndpoint(ctx, r.PIN, controlplane.EndpointDev, r.Generation)

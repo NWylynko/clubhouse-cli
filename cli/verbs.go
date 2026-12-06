@@ -151,6 +151,11 @@ func runHost(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	if cmd.Name() != "_host" && testHooks().SetupAgent == nil {
+		if err := preflightHarnessLogin(ctx, plan); err != nil {
+			return err
+		}
+	}
 	if plan.BoxTarget != "" {
 		if err := preflightBox(ctx, cmd, plan.BoxTarget, cmd.OutOrStdout()); err != nil {
 			return err

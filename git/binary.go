@@ -48,8 +48,10 @@ func resolveBin() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if bin := findLauncher(prefix); bin != "" {
-		return bin, nil
+	if complete(prefix) {
+		if bin := findLauncher(prefix); bin != "" {
+			return bin, nil
+		}
 	}
 	if len(embeddedArchive) == 0 {
 		return "", fmt.Errorf("no bundled git %s is built for %s/%s", Version, runtime.GOOS, runtime.GOARCH)

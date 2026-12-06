@@ -471,7 +471,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	watcher := &conductor.ErrorWatcher{Host: host, Logs: logs, ID: id, Fix: conductor.HarnessFixer(brains[roleWatcher]), Harness: harnessName(brains[roleWatcher]), Control: client, PIN: pin,
 		Health: conductor.HTTPHealthDynamic(rt.DevURL)}
 	setup := &conductor.Setup{
-		Host: host, ID: id, Agent: conductor.HarnessScaffolder(brains[roleSetup]),
+		Host: host, ID: id, Agent: conductor.HarnessScaffolder(brains[roleSetup]), Login: conductor.HarnessLogin(brains[roleSetup]),
 		Harness: harnessName(brains[roleSetup]), Control: client, PIN: pin,
 	}
 	publishAgents(ctx, client, pin, opt)
@@ -635,8 +635,10 @@ func (r *Running) StartDev(ctx context.Context, install, dev []string) error {
 		log.Warnf("dev server did not start (continuing): %v", err)
 		return nil
 	}
-	log.Infof("dev server started: %s (in %s)", strings.Join(dev, " "), r.Host.Work)
-	go watchDevStartup(ctx, r.Dev, dev, r.logs, log)
+	if !r.Dev.WaitingForPort() {
+		log.Infof("dev server started: %s (in %s)", strings.Join(dev, " "), r.Host.Work)
+		go watchDevStartup(ctx, r.Dev, dev, r.logs, log)
+	}
 	r.startDevHolder(ctx, log)
 	devPort, _ := runtime.LocalDevPort(r.Host.Work)
 	if err := session.PublishDevURL(r.PIN, fmt.Sprintf("http://127.0.0.1:%d", devPort)); err != nil {
@@ -667,8 +669,16 @@ func (r *Running) KeepDevAlive(ctx context.Context, mainAdvanced bool) {
 	}
 	command := strings.Join(r.Dev.Command, " ")
 	lasted := r.Dev.RanFor().Round(time.Millisecond)
+	waited := r.Dev.WaitingForPort()
 	err := r.Dev.Restart(ctx)
 	switch {
+	case err == nil && waited:
+		if r.Dev.Running() {
+			if r.Runtime != nil {
+				r.Runtime.AnnounceDev(ctx)
+			}
+			go watchDevStartup(ctx, r.Dev, r.Dev.Command, r.devLogs(), log)
+		}
 	case errors.Is(err, devserver.ErrGaveUp):
 		msg := fmt.Sprintf("dev server %q exited immediately %d times in a row — not restarting it again. "+
 			"Fix the command (or the project) and merge; the next commit on main gives it another go. Its last output:\n%s",

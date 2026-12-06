@@ -107,6 +107,11 @@ func statusFor(ctx context.Context, home, pin string, client *controlplane.Clien
 		st.Remote = "remote canonical (replica present)"
 	}
 
+	if m, live := session.LiveAt(paths.Root); live && m.DevURL != "" {
+		st.DevURL = m.DevURL
+		st.DevUp = reach.ProbeHTTP(ctx, m.DevURL)
+	}
+
 	if client != nil {
 		if sess, err := client.Session(ctx, pin); err == nil {
 			st.Registered = true
@@ -127,9 +132,11 @@ func statusFor(ctx context.Context, home, pin string, client *controlplane.Clien
 				st.GitUp = git.Reachable
 				st.GitPath = git.Via
 			}
-			if devURL, err := client.EndpointURL(ctx, pin, controlplane.EndpointDev); err == nil && devURL != "" {
-				st.DevURL = devURL
-				st.DevUp = reach.ProbeSessionService(ctx, client, sess, pin, reach.ServiceDev).Reachable
+			if st.DevURL == "" {
+				if devURL, err := client.EndpointURL(ctx, pin, controlplane.EndpointDev); err == nil && devURL != "" {
+					st.DevURL = devURL
+					st.DevUp = reach.ProbeSessionService(ctx, client, sess, pin, reach.ServiceDev).Reachable
+				}
 			}
 			st.Box = boxLine(sess.Box)
 			// raw endpoint ok: presence only, so sessions with no mirror skip the events read.
