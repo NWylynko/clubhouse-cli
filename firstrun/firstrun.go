@@ -67,8 +67,10 @@ const (
 
 func Detect(seedDir string) Plan {
 	var p Plan
-	for _, a := range harness.Available() {
-		if a.Present {
+	avail := harness.Available()
+	logins := harness.CheckLogins(context.Background(), avail)
+	for _, a := range avail {
+		if a.Present && logins[a.Name].State != harness.LoggedOut {
 			p.SetAllAgents(Agent{Harness: string(a.Name)})
 			break
 		}
@@ -105,21 +107,35 @@ func Ask(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remember
 		}
 	}
 
-	avail := harness.Available()
-	installed := make([]harness.Name, 0, len(avail))
-	var names []string
-	for _, a := range avail {
-		mark := "✗"
-		if a.Present {
-			mark = "✓"
-			installed = append(installed, a.Name)
-		}
-		names = append(names, fmt.Sprintf("%s %s", a.Name, mark))
-	}
-
 	if !asked[QAgents] {
-		fmt.Fprintf(out, "\n  agents on PATH: %s\n\n", strings.Join(names, "  "))
-		if len(installed) == 0 {
+		avail := harness.Available()
+		logins := harness.CheckLogins(context.Background(), avail)
+		installed := make([]harness.Name, 0, len(avail))
+		q.loggedOut = map[harness.Name]harness.Login{}
+		var names []string
+		for _, a := range avail {
+			mark := "✗"
+			switch {
+			case a.Present && logins[a.Name].State == harness.LoggedOut:
+				mark = "✗ not logged in"
+				q.loggedOut[a.Name] = logins[a.Name]
+			case a.Present:
+				mark = "✓"
+				installed = append(installed, a.Name)
+			}
+			names = append(names, fmt.Sprintf("%s %s", a.Name, mark))
+		}
+		fmt.Fprintf(out, "\n  agents on PATH: %s\n", strings.Join(names, "  "))
+		for _, a := range avail {
+			if l, ok := q.loggedOut[a.Name]; ok {
+				fmt.Fprintf(out, "    %s is not logged in — %s, then restart club to use it\n", a.Name, l.Fix())
+			}
+		}
+		fmt.Fprintln(out)
+		if len(installed) == 0 && len(q.loggedOut) > 0 {
+			fmt.Fprintf(out, "  no logged-in agent CLI — the fleet will merge mechanically and cannot scaffold.\n"+
+				"  log in (above) and restart to get the full fleet.\n\n")
+		} else if len(installed) == 0 {
 			fmt.Fprintf(out, "  no agent CLI installed — the fleet will merge mechanically and cannot scaffold.\n"+
 				"  install Claude Code / Codex / Cursor and restart to get the full fleet.\n\n")
 		} else if q.yesNo("use one agent for the whole fleet?", true) {
@@ -181,6 +197,8 @@ func MirrorCredential() (string, string) {
 type prompter struct {
 	in  *bufio.Scanner
 	out io.Writer
+
+	loggedOut map[harness.Name]harness.Login
 }
 
 func (q *prompter) line(prompt, def string) string {
@@ -235,6 +253,10 @@ func (q *prompter) agent(role string, installed []harness.Name, def Agent) Agent
 		if chosen != "" {
 			pick.Harness = chosen
 			break
+		}
+		if l, ok := q.loggedOut[harness.Name(strings.ToLower(ans))]; ok {
+			fmt.Fprintf(q.out, "    %s is not logged in — %s; pick one of: %s\n", l.Harness, l.Fix(), strings.Join(menu, " "))
+			continue
 		}
 		fmt.Fprintf(q.out, "    %q is not installed on this machine — pick one of: %s\n",
 			ans, strings.Join(menu, " "))

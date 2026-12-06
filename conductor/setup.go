@@ -2,6 +2,7 @@ package conductor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/contracts"
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/runtime"
 )
@@ -22,6 +24,12 @@ var setupLog = logx.New("setup")
 const MarkerFile = ".club/setup.done"
 
 const setupTimeout = 10 * time.Minute
+
+const (
+	setupFirstBackoff = 10 * time.Second
+	setupMaxBackoff   = 5 * time.Minute
+	loginRecheck      = 30 * time.Second
+)
 
 type Scaffolder func(ctx context.Context, dir, prompt string, onActivity func(string)) error
 
@@ -34,8 +42,14 @@ type Setup struct {
 	PIN     string
 	States  *StateBoard
 
+	Login func(ctx context.Context) harness.Login
+	Now   func() time.Time
+
 	mu           sync.Mutex
 	saidDisabled bool
+	failures     int
+	nextTry      time.Time
+	loggedOut    *harness.LoginError
 }
 
 func (s *Setup) Name() string { return "setup" }
@@ -45,6 +59,49 @@ func (s *Setup) harnessName() string {
 		return "harness"
 	}
 	return s.Harness
+}
+
+func (s *Setup) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Setup) waiting(ctx context.Context) bool {
+	now := s.now()
+	if now.Before(s.nextTry) {
+		return true
+	}
+	if s.loggedOut == nil || s.Login == nil {
+		return false
+	}
+	if s.Login(ctx).State == harness.LoggedOut {
+		s.nextTry = now.Add(loginRecheck)
+		return true
+	}
+	setupLog.Infof("%s is logged in again — setup resuming", s.harnessName())
+	s.loggedOut = nil
+	return false
+}
+
+func (s *Setup) failed(mode string, err error) {
+	var le *harness.LoginError
+	if errors.As(err, &le) {
+		if s.loggedOut == nil {
+			setupLog.Warnf("%s — setup is paused until it is; main untouched", le.Error())
+		}
+		s.loggedOut = le
+		s.nextTry = s.now().Add(loginRecheck)
+		return
+	}
+	s.failures++
+	delay := setupFirstBackoff << min(s.failures-1, 8)
+	if delay > setupMaxBackoff {
+		delay = setupMaxBackoff
+	}
+	s.nextTry = s.now().Add(delay)
+	setupLog.Warnf("%s could not %s the project: %v — main untouched, retrying in %s", s.harnessName(), mode, err, delay)
 }
 
 func (s *Setup) Tick(ctx context.Context) error {
@@ -66,6 +123,10 @@ func (s *Setup) Tick(ctx context.Context) error {
 			s.saidDisabled = true
 			setupLog.Infof("setup disabled: no harness CLI — the brief stays on main, so every joined agent's contract still carries it")
 		}
+		return nil
+	}
+
+	if s.waiting(ctx) {
 		return nil
 	}
 
@@ -111,9 +172,10 @@ func (s *Setup) Tick(ctx context.Context) error {
 		run = func() error { return s.scaffoldHandover(runCtx, tmp, prompt, onActivity) }
 	}
 	if err := run(); err != nil {
-		setupLog.Warnf("%s could not %s the project: %v — main untouched, retrying next tick", s.harnessName(), mode, err)
+		s.failed(mode, err)
 		return err
 	}
+	s.failures, s.nextTry, s.loggedOut = 0, time.Time{}, nil
 
 	if err := ensureIgnore(tmp); err != nil {
 		return err

@@ -142,7 +142,7 @@ func (c *Client) Complete(ctx context.Context, system, user string) (string, err
 	}
 	out, err := run(ctx, c.Bin, args, c.Dir, stdin)
 	if err != nil {
-		return "", err
+		return "", c.explainFailure(ctx, err)
 	}
 	return strings.TrimSpace(out), nil
 }
@@ -212,7 +212,7 @@ func (c *Client) Agent(ctx context.Context, dir, prompt string, out io.Writer) e
 	})
 	err = run(ctx, c.Bin, args, dir, dec)
 	dec.Close()
-	return err
+	return c.explainFailure(ctx, err)
 }
 
 func (c *Client) agentArgs(prompt string) ([]string, error) {
