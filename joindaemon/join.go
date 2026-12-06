@@ -502,7 +502,7 @@ func resolveJoinSession(ctx context.Context, client *controlplane.Client, pin, n
 		if withdrawToken != "" {
 			withdrawKnock(client, pin, reqID, withdrawToken, log)
 		}
-		return controlplane.Session{}, "", fmt.Errorf("stopped waiting to be let into %s: %w", pin, ctx.Err())
+		return controlplane.Session{}, "", &stoppedWaiting{pin: pin, err: ctx.Err()}
 	}
 	if err != nil {
 		if errors.Is(err, controlplane.ErrUpgradeRequired) {
@@ -526,6 +526,14 @@ func resolveJoinSession(ctx context.Context, client *controlplane.Client, pin, n
 }
 
 const withdrawTimeout = 2 * time.Second
+
+type stoppedWaiting struct {
+	pin string
+	err error
+}
+
+func (e *stoppedWaiting) Error() string { return "stopped waiting to be let into " + e.pin }
+func (e *stoppedWaiting) Unwrap() error { return e.err }
 
 func withdrawKnock(client *controlplane.Client, pin, reqID, token string, log *logx.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), withdrawTimeout)

@@ -354,7 +354,9 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 	})
 	stopKnock()
 	if err != nil {
-		log.Errorf("join failed: %v", err)
+		if !errors.Is(err, context.Canceled) {
+			log.Errorf("join failed: %v", err)
+		}
 		return err
 	}
 	log.Infof("joined %s as %s", pin, j.Session.Branch)
