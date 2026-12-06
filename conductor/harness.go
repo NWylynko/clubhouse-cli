@@ -96,6 +96,13 @@ func HarnessScaffolder(c *harness.Client) Scaffolder {
 	}
 }
 
+func HarnessLogin(c *harness.Client) func(context.Context) harness.Login {
+	if c == nil {
+		return nil
+	}
+	return c.CheckLogin
+}
+
 type logWriter struct{ partial string }
 
 func (w *logWriter) Write(p []byte) (int, error) {

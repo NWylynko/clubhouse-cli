@@ -75,7 +75,7 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 	setupBrain := brainFor(RoleSetup)
 	mechanical(RoleSetup, setupBrain)
 	setup := &Setup{
-		Host: spec.Host, ID: spec.ID, Agent: HarnessScaffolder(setupBrain),
+		Host: spec.Host, ID: spec.ID, Agent: HarnessScaffolder(setupBrain), Login: HarnessLogin(setupBrain),
 		Harness: HarnessNameOf(setupBrain), Control: spec.Control, PIN: spec.PIN,
 		States: built.States,
 	}
