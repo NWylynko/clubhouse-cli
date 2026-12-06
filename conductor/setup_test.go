@@ -138,9 +138,9 @@ func TestASetupAgentThatIsNotLoggedInWarnsPlainlyAndWaitsForTheLogin(t *testing.
 
 	loggedIn = true
 	clk.Advance(time.Minute)
-	_ = s.Tick(ctx)
+	err := s.Tick(ctx)
 	if runs != 2 {
-		t.Fatalf("once claude is logged in again the agent should run; runs = %d", runs)
+		t.Fatalf("once claude is logged in again the agent should run; runs = %d, tick returned %v", runs, err)
 	}
 	if !strings.Contains(logs.String(), "resuming") {
 		t.Fatalf("no line says setup is resuming:\n%s", logs.String())

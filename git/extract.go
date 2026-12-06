@@ -11,15 +11,22 @@ import (
 	"github.com/ulikunitz/xz"
 )
 
+const completeMarker = ".clubhouse-git-ok"
+
+func complete(dest string) bool {
+	_, err := os.Stat(filepath.Join(dest, completeMarker))
+	return err == nil
+}
+
 func ExtractArchive(archive []byte, dest string) error {
-	marker := filepath.Join(dest, ".clubhouse-git-ok")
-	if _, err := os.Stat(marker); err == nil {
+	if complete(dest) {
 		return nil
 	}
-	if err := os.MkdirAll(dest, 0o755); err != nil {
+	parent := filepath.Dir(dest)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp(filepath.Dir(dest), "git-extract-*")
+	tmp, err := os.MkdirTemp(parent, "git-extract-*")
 	if err != nil {
 		return err
 	}
@@ -32,19 +39,30 @@ func ExtractArchive(archive []byte, dest string) error {
 	if err := untarStripRoot(xr, tmp); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(tmp)
+	if err := os.WriteFile(filepath.Join(tmp, completeMarker), []byte(Version+"\n"), 0o644); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, dest); err == nil || complete(dest) {
+		return nil
+	}
+	stale, err := os.MkdirTemp(parent, "git-stale-*")
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		src := filepath.Join(tmp, e.Name())
-		dst := filepath.Join(dest, e.Name())
-		_ = os.RemoveAll(dst)
-		if err := os.Rename(src, dst); err != nil {
-			return err
+	defer os.RemoveAll(stale)
+	if err := os.Rename(dest, filepath.Join(stale, "old")); err != nil && !os.IsNotExist(err) {
+		if complete(dest) {
+			return nil
 		}
+		return err
 	}
-	return os.WriteFile(marker, []byte(Version+"\n"), 0o644)
+	if err := os.Rename(tmp, dest); err != nil && !complete(dest) {
+		return err
+	}
+	return nil
 }
 
 func untarStripRoot(r io.Reader, dest string) error {
