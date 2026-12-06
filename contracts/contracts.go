@@ -197,7 +197,9 @@ this file is shared by every agent in the session.
 
 ## Other commands
 
-- `+"`"+`club run -- <cmd>`+"`"+` — run a command on the host (where the dev server lives).
+- `+"`"+`club box run -- <cmd>`+"`"+` — box sessions only: run a command (a migration, a seed) in
+  the box's work tree, which runs `+"`"+`main`+"`"+`. Anything else you run yourself, here in
+  your own work tree.
 - `+"`"+`club elect`+"`"+` — cloud-box sessions only, and only if asked: it makes this
   machine the one that runs the session's conductor agent under your harness
   login. Nothing secret leaves this machine; `+"`"+`--revoke`+"`"+` undoes it.

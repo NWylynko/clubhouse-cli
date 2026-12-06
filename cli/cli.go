@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -142,12 +143,13 @@ func NewRootCmd() *cobra.Command {
 	addPinFlag(repoint)
 
 	runCmd := &cobra.Command{
-		Use:   "run <cmd>...",
-		Short: "Run a command against the host terminal (dev / migrate / seed / …)",
-		Args:  cobra.MinimumNArgs(1),
-		RunE:  runRun,
+		Use:                "run",
+		Hidden:             true,
+		DisableFlagParsing: true,
+		RunE: func(*cobra.Command, []string) error {
+			return errors.New("`club run` was removed. To run a command in your own work tree, `club open` and run it there. To run it on the session's box, use `club box run <cmd>`.")
+		},
 	}
-	addPinFlag(runCmd)
 
 	conductorCmd := &cobra.Command{
 		Use:    "conductor",
