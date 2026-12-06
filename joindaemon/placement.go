@@ -232,11 +232,14 @@ func (j *Joined) keepDevPublished(ctx context.Context) {
 	if !sup.NeedsRestart() {
 		return
 	}
+	waited := sup.WaitingForPort()
 	if err := sup.Restart(context.WithoutCancel(ctx)); err != nil {
 		j.log.Warnf("dev server %q could not be restarted: %v", strings.Join(sup.Command, " "), err)
 		return
 	}
-	j.log.Infof("dev server %q had exited — restarted it", strings.Join(sup.Command, " "))
+	if !waited {
+		j.log.Infof("dev server %q had exited — restarted it", strings.Join(sup.Command, " "))
+	}
 	rt.AnnounceDev(ctx)
 }
 

@@ -106,7 +106,11 @@ func PublishDevURL(pin, url string) error {
 }
 
 func LiveHere(pin string) (LiveMarker, bool) {
-	path := ForPin(pin).Live()
+	return LiveAt(ForPin(pin).Root)
+}
+
+func LiveAt(root string) (LiveMarker, bool) {
+	path := Paths{Root: root}.Live()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return LiveMarker{}, false
