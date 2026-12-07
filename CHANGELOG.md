@@ -20,6 +20,13 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.9.0
+
+### Additive — an already-installed client is unaffected
+
+- An old client keeps working: its pending frame now carries a withdrawToken it ignores, it never calls the new DELETE /v1/sessions/{pin}/redeem/{requestId} withdraw route, a knock it abandons still lapses after StreamSilentAfter and can no longer be accepted once it has, and its feed shows the new member.withdrawn session event by its raw kind.
+- An old client keeps working unchanged: it never calls the new /v1/auth/* routes, never sends X-Club-Account, and ignores the new verified and accountName fields on a member.
+
 ## v1.8.0
 
 ### Additive — an already-installed client is unaffected
