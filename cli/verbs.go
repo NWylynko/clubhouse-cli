@@ -348,11 +348,15 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 	if err := checkOrphanedCanonical(ctx, client, pin); err != nil {
 		return err
 	}
-	j, err := joindaemon.Join(ctx, joindaemon.Options{
+	knockCtx, stopKnock := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	j, err := joindaemon.Join(knockCtx, joindaemon.Options{
 		PIN: pin, Name: name, Control: client,
 	})
+	stopKnock()
 	if err != nil {
-		log.Errorf("join failed: %v", err)
+		if !errors.Is(err, context.Canceled) {
+			log.Errorf("join failed: %v", err)
+		}
 		return err
 	}
 	log.Infof("joined %s as %s", pin, j.Session.Branch)

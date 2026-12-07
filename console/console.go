@@ -601,6 +601,8 @@ func describe(e controlplane.Event) string {
 		return who + " — join request"
 	case "member.declined":
 		return payloadString(e, "name") + " — join request declined"
+	case controlplane.EventMemberWithdrawn:
+		return payloadString(e, "name") + " — join request withdrawn"
 	case controlplane.EventSyncPushed:
 		return fmt.Sprintf("%s synced %s — %s",
 			payloadString(e, "member"), payloadString(e, "branch"), payloadString(e, "intent"))
