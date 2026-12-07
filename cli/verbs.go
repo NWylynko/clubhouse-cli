@@ -530,15 +530,6 @@ func runRepoint(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-func runRun(cmd *cobra.Command, args []string) error {
-	s, p, err := sessionCtx(cmd)
-	if err != nil {
-		return err
-	}
-	_ = s
-	return devserver.Run(context.Background(), workDir(p), args, cmd.OutOrStdout())
-}
-
 func runConductor(cmd *cobra.Command, _ []string) error {
 	s, p, err := sessionCtx(cmd)
 	if err != nil {

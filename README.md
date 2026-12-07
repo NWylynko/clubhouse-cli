@@ -37,7 +37,7 @@ macOS and Linux, amd64 and arm64. A single static binary with git bundled inside
 | `club pull` / `club sync` | the agent's verbs: before and after each task |
 | `club site` | print the URL of the live dev server |
 | `club monitor` | watch who's in and what's merged |
-| `club run <cmd>` | run a command on the session's host |
+| `club box run <cmd>` | run a command on the session's box (box sessions only) |
 | `club access open\|closed` | let people knock, or refuse them at the door |
 | `club export <path>` | copy the work out as a plain git repository |
 | `club report` | send diagnostics when something breaks |
