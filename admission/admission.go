@@ -17,11 +17,12 @@ func LogEvents(events []controlplane.Event) {
 	for _, e := range events {
 		switch e.Kind {
 		case "member.knock":
-			who := payload(e, "name")
+			verified, _ := e.Payload["verified"].(bool)
+			who := controlplane.MemberLabel(payload(e, "name"), verified, payload(e, "accountName"))
 			if m := payload(e, "machine"); m != "" {
 				who += "@" + m
 			}
-			log.Infof("join request from %s — `club members accept %s`", who, payload(e, "id"))
+			log.Infof("join request from %s (%s) — `club members accept %s`", who, controlplane.SignInNote(verified), payload(e, "id"))
 		case "member.declined":
 			log.Infof("join request from %s declined", payload(e, "name"))
 		case controlplane.EventMemberWithdrawn:

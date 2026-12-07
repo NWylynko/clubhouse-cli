@@ -57,10 +57,10 @@ func runMembersList(cmd *cobra.Command, _ []string) error {
 	w := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
 	fmt.Fprintf(w, "ID\tNAME\tSTATE\tMACHINE\tSEEN\n")
 	for _, m := range sess.Members {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", m.ID, m.Name, orMemberState(m), m.Machine, ago(m.LastSeenAt))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", m.ID, m.Label(), orMemberState(m), m.Machine, ago(m.LastSeenAt))
 	}
 	for _, m := range pending {
-		fmt.Fprintf(w, "%s\t%s\tpending\t%s\t%s\n", m.ID, m.Name, m.Machine, ago(m.LastSeenAt))
+		fmt.Fprintf(w, "%s\t%s\tpending (%s)\t%s\t%s\n", m.ID, m.Label(), controlplane.SignInNote(m.Verified), m.Machine, ago(m.LastSeenAt))
 	}
 	_ = w.Flush()
 	if len(pending) > 0 {

@@ -82,6 +82,8 @@ const (
 
 type rosterRow struct {
 	ID, Name, Machine, State, Role string
+	Verified                       bool
+	AccountName                    string
 }
 
 var defaultRoles = []string{"merger", "error-watcher", "setup"}

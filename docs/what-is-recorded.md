@@ -281,6 +281,13 @@ suspending the account removes the link's effect from every session. The
 account id itself is never sent to anyone else and is not recorded in the
 telemetry database; the token header is left out as described above.
 
+What a linked membership does show: everyone in that session sees your
+account's display name and a ✓ beside your member name, and a join request
+says whether the person knocking is signed in. Those two facts travel in the
+same session state and events as member names do, so the telemetry database
+records them the same way it records names, in the response bodies and event
+payloads described above. Never your email, and never the account id.
+
 ## Turning it off
 
 ```

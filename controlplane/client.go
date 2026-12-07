@@ -55,6 +55,7 @@ type Client struct {
 	secrets           map[string]membership
 	tickets           map[string]map[string]string
 	StreamSilentAfter time.Duration
+	Account           func(context.Context) (string, error)
 }
 
 type bufferedWrite struct {
@@ -186,7 +187,7 @@ func (c *Client) Cached(pin string) (Session, bool) {
 
 func (c *Client) Claim(ctx context.Context, req ClaimRequest) (ClaimResponse, error) {
 	var res ClaimResponse
-	err := c.doWithPin(ctx, http.MethodPost, "/v1/sessions", req.PIN, req, &res)
+	err := c.doWithAccount(ctx, http.MethodPost, "/v1/sessions", req.PIN, req, &res)
 	if err == nil {
 		c.mu.Lock()
 		c.cache[res.Session.PIN] = res.Session
@@ -281,7 +282,7 @@ func (c *Client) Invite(ctx context.Context, pin string, req MemberJoinRequest) 
 		Secret       string            `json:"secret"`
 		RelayTickets map[string]string `json:"relayTickets"`
 	}
-	err := c.do(ctx, http.MethodPost, "/v1/sessions/"+pin+"/members", req, &out)
+	err := c.doWithAccount(ctx, http.MethodPost, "/v1/sessions/"+pin+"/members", "", req, &out)
 	if err == nil {
 		c.invalidate(pin)
 	}
@@ -420,7 +421,8 @@ func (c *Client) redeemOnce(ctx context.Context, pin string, req RedeemRequest, 
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "text/event-stream")
-	hc := c.http()
+	c.attachAccount(ctx, httpReq)
+	hc := c.httpFor(httpReq)
 	stream := *hc
 	stream.Timeout = 0
 	res, err := stream.Do(httpReq)
@@ -895,6 +897,25 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 }
 
 func (c *Client) doWithPin(ctx context.Context, method, path, pinHint string, body, out any) error {
+	return c.doRequest(ctx, method, path, pinHint, false, body, out)
+}
+
+func (c *Client) doWithAccount(ctx context.Context, method, path, pinHint string, body, out any) error {
+	return c.doRequest(ctx, method, path, pinHint, true, body, out)
+}
+
+func (c *Client) attachAccount(ctx context.Context, req *http.Request) {
+	if c.Account == nil {
+		return
+	}
+	tok, err := c.Account(ctx)
+	if err != nil || tok == "" {
+		return
+	}
+	req.Header.Set(AccountHeader, tok)
+}
+
+func (c *Client) doRequest(ctx context.Context, method, path, pinHint string, withAccount bool, body, out any) error {
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -915,7 +936,10 @@ func (c *Client) doWithPin(ctx context.Context, method, path, pinHint string, bo
 		pin = pinFromAPIPath(path)
 	}
 	c.attachBearerForPin(req, pin)
-	res, err := c.http().Do(req)
+	if withAccount {
+		c.attachAccount(ctx, req)
+	}
+	res, err := c.httpFor(req).Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
@@ -923,6 +947,9 @@ func (c *Client) doWithPin(ctx context.Context, method, path, pinHint string, bo
 	b, _ := io.ReadAll(res.Body)
 	if res.StatusCode == http.StatusUpgradeRequired {
 		return upgradeRequired(path, b)
+	}
+	if res.StatusCode == http.StatusServiceUnavailable && strings.HasPrefix(path, "/v1/auth/") {
+		return ErrAccountsUnavailable
 	}
 	if res.StatusCode == 409 {
 		return ErrDemoted

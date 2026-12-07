@@ -26,6 +26,7 @@
 const AccessClosed = "closed"
 const AccessFull = "full"
 const AccessOpen = "open"
+const AccountHeader = "X-Club-Account"
 const BoxFailed = "failed"
 const BoxProviderBYO = "byo"
 const BoxProviderCloudflare = "cloudflare"
@@ -59,6 +60,9 @@ const FlagKnownTool = "known-tool"
 const FlagMailPort = "mail-port"
 const FlagMiningPool = "mining-pool"
 const FlagSustainedCPU = "sustained-cpu"
+const GrantAuthorizationCode = "authorization_code"
+const GrantDeviceCode = "urn:ietf:params:oauth:grant-type:device_code"
+const GrantRefreshToken = "refresh_token"
 const MemberAdmitted = "admitted"
 const MemberHeader = "X-Club-Member"
 const MemberLeft = "left"
@@ -83,6 +87,13 @@ const VersionHeader = "X-Club-Version"
 const WithdrawTokenHeader = "X-Club-Withdraw-Token"
 type AccessPut struct
 	Access string `json:"access"`
+type AccountDevice struct
+	ID string `json:"id"`
+	Name string `json:"name"`
+	OS string `json:"os"`
+	CreatedAt time.Time `json:"created_at"`
+	LastUsedAt time.Time `json:"last_used_at"`
+	ThisDevice bool `json:"this_device"`
 type BoxBootFailure struct
 	Reason string `json:"reason"`
 type BoxFacts struct
@@ -229,6 +240,19 @@ type LeaseRequest struct
 	To string `json:"to,omitempty"`
 	StartFailReason string `json:"startFailReason,omitempty"`
 	Force bool `json:"force,omitempty"`
+type LoginStart struct
+	DeviceName string `json:"device_name"`
+	DeviceOS string `json:"device_os"`
+	PKCEChallenge string `json:"pkce_challenge,omitempty"`
+	CallbackPort int `json:"callback_port,omitempty"`
+type LoginStarted struct
+	RequestID string `json:"request_id"`
+	DeviceCode string `json:"device_code,omitempty"`
+	UserCode string `json:"user_code,omitempty"`
+	VerifyURL string `json:"verify_url"`
+	BrowserURL string `json:"browser_url,omitempty"`
+	Interval int `json:"interval"`
+	ExpiresIn int `json:"expires_in"`
 type Member struct
 	ID string `json:"id"`
 	Name string `json:"name"`
@@ -246,6 +270,8 @@ type Member struct
 	State string `json:"state,omitempty"`
 	Version string `json:"version,omitempty"`
 	Secret string `json:"secret,omitempty"`
+	Verified bool `json:"verified,omitempty"`
+	AccountName string `json:"accountName,omitempty"`
 type MemberCapability struct
 	Runtime string `json:"runtime,omitempty"`
 	Version string `json:"version,omitempty"`
@@ -341,6 +367,24 @@ type StartFailure struct
 	Machine string `json:"machine,omitempty"`
 	Reason string `json:"reason"`
 	At time.Time `json:"at,omitzero"`
+type TokenRequest struct
+	GrantType string `json:"grant_type"`
+	DeviceCode string `json:"device_code,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
+	Code string `json:"code,omitempty"`
+	Verifier string `json:"code_verifier,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+type TokenResponse struct
+	AccessToken string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn int `json:"expires_in"`
+	AccountID string `json:"account_id"`
+	DeviceID string `json:"device_id"`
+type WhoAmI struct
+	AccountID string `json:"account_id"`
+	DisplayName string `json:"display_name"`
+	DeviceID string `json:"device_id"`
+	DeviceName string `json:"device_name"`
 
 ## session network framing — sessionnet
 # Two clients, spliced through a relay that carries ciphertext only. No
