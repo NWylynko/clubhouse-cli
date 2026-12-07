@@ -25,6 +25,8 @@ func LogEvents(events []controlplane.Event) {
 			log.Infof("join request from %s (%s) — `club members accept %s`", who, controlplane.SignInNote(verified), payload(e, "id"))
 		case "member.declined":
 			log.Infof("join request from %s declined", payload(e, "name"))
+		case controlplane.EventMemberWithdrawn:
+			log.Infof("join request from %s withdrawn", payload(e, "name"))
 		case "member.joined":
 			if payload(e, "acceptedBy") == "" {
 				continue

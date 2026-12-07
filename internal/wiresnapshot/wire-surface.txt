@@ -47,6 +47,7 @@ const EndpointPublic = "public"
 const EventBoxBootFailed = "box.boot-failed"
 const EventBoxFailed = "box.failed"
 const EventBoxRequested = "box.requested"
+const EventMemberWithdrawn = "member.withdrawn"
 const EventMergeApplied = "merge.applied"
 const EventMirrorFailed = "mirror.failed"
 const EventMirrorRecovered = "mirror.recovered"
@@ -83,6 +84,7 @@ const StatusDegraded = "degraded"
 const StatusEnded = "ended"
 const StatusLive = "live"
 const VersionHeader = "X-Club-Version"
+const WithdrawTokenHeader = "X-Club-Withdraw-Token"
 type AccessPut struct
 	Access string `json:"access"`
 type AccountDevice struct
@@ -311,6 +313,7 @@ type RedeemPending struct
 	MemberID string `json:"memberId"`
 	RequestID string `json:"requestId"`
 	Acceptors []string `json:"acceptors,omitempty"`
+	WithdrawToken string `json:"withdrawToken,omitempty"`
 type RedeemRequest struct
 	Name string `json:"name"`
 	Machine string `json:"machine,omitempty"`

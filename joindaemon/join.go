@@ -474,11 +474,16 @@ func resolveJoinSession(ctx context.Context, client *controlplane.Client, pin, n
 		return controlplane.Session{}, "", err
 	}
 	log.Infof("knocking on %s as %s@%s", pin, name, machine)
+	var withdrawToken string
+	onPending := func(p controlplane.RedeemPending) {
+		if p.WithdrawToken != "" {
+			withdrawToken = p.WithdrawToken
+		}
+		log.Infof("%s", admission.WaitLine(pin, p.Acceptors))
+	}
 	res, err := client.Redeem(ctx, pin, controlplane.RedeemRequest{
 		Name: name, Machine: machine, RequestID: reqID,
-	}, func(p controlplane.RedeemPending) {
-		log.Infof("%s", admission.WaitLine(pin, p.Acceptors))
-	})
+	}, onPending)
 	if errors.Is(err, controlplane.ErrKnockSpent) {
 		log.Warnf("the earlier join request for %s was accepted while this machine was disconnected, "+
 			"and its secret was not delivered — knocking again, which needs one more accept", pin)
@@ -488,11 +493,16 @@ func resolveJoinSession(ctx context.Context, client *controlplane.Client, pin, n
 		if reqID, err = knockID(pin); err != nil {
 			return controlplane.Session{}, "", err
 		}
+		withdrawToken = ""
 		res, err = client.Redeem(ctx, pin, controlplane.RedeemRequest{
 			Name: name, Machine: machine, RequestID: reqID,
-		}, func(p controlplane.RedeemPending) {
-			log.Infof("%s", admission.WaitLine(pin, p.Acceptors))
-		})
+		}, onPending)
+	}
+	if err != nil && ctx.Err() != nil {
+		if withdrawToken != "" {
+			withdrawKnock(client, pin, reqID, withdrawToken, log)
+		}
+		return controlplane.Session{}, "", &stoppedWaiting{pin: pin, err: ctx.Err()}
 	}
 	if err != nil {
 		if errors.Is(err, controlplane.ErrUpgradeRequired) {
@@ -513,6 +523,30 @@ func resolveJoinSession(ctx context.Context, client *controlplane.Client, pin, n
 		return controlplane.Session{}, "", fmt.Errorf("resolve pin %s via control plane %s: %w", pin, client.Base, err)
 	}
 	return res.Session, res.MemberID, nil
+}
+
+const withdrawTimeout = 2 * time.Second
+
+type stoppedWaiting struct {
+	pin string
+	err error
+}
+
+func (e *stoppedWaiting) Error() string { return "stopped waiting to be let into " + e.pin }
+func (e *stoppedWaiting) Unwrap() error { return e.err }
+
+func withdrawKnock(client *controlplane.Client, pin, reqID, token string, log *logx.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), withdrawTimeout)
+	defer cancel()
+	if err := client.WithdrawKnock(ctx, pin, reqID, token); err != nil {
+		log.Warnf("could not withdraw the join request for %s (%v) — it lapses on its own within %v",
+			pin, err, controlplane.StreamSilentAfter)
+	} else {
+		log.Infof("withdrew the join request for %s", pin)
+	}
+	if err := session.ClearRequestID(pin); err != nil {
+		log.Warnf("could not forget the join request id for %s: %v", pin, err)
+	}
 }
 
 func knockID(pin string) (string, error) {
