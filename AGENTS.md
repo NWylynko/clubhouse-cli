@@ -102,9 +102,11 @@ other way round. `make test` here is a build, a vet and the guard set — it is
 green on trees the product does not work on, and it is not the gate.
 
 The same tag fires both workflows, so the CLI release and the box image are one
-release rather than two things that can drift. **Publishing is gated on a GitHub
-environment approval** — a tag build produces the binaries and the image and then
-waits for a human. Fix-forward is for code, not for artifacts strangers install.
+release rather than two things that can drift. **Publishing is not gated** — the
+release approval gate (`environment: release`) was removed on 2026-12-08, so a tag
+publishes the binaries and the image without waiting for a human. To bring it back,
+re-add `environment: release` to both `publish` jobs and flip
+`TestNoWorkflowWaitsOnTheReleaseApprovalGate`.
 
 ## Comments
 

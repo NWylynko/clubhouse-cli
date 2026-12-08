@@ -118,23 +118,25 @@ func TestTheReleaseWorkflowPublishesTheMatrixOnATag(t *testing.T) {
 	}
 }
 
-func TestPublishingWaitsForAHuman(t *testing.T) {
+// Nick removed the release approval gate 2026-12-08; to restore, re-add `environment: release` and flip this test.
+func TestNoWorkflowWaitsOnTheReleaseApprovalGate(t *testing.T) {
 	for _, wf := range []string{"release-cli.yml", "box-image.yml"} {
 		body := readRepoFile(t, ".github/workflows/"+wf)
-		if !strings.Contains(body, "environment: release") {
-			t.Errorf("%s publishes without `environment: release` — a tag would put artifacts in front of "+
-				"strangers with nobody asked. The required reviewer itself is a repository setting "+
-				"(Settings → Environments → release); this line is what routes the job through it.\n%s", wf, body)
+		if strings.Contains(body, "environment: release") {
+			t.Errorf("%s uses `environment: release`, but the release approval gate was removed on 2026-12-08. "+
+				"If it is coming back on purpose, flip this test.\n%s", wf, body)
 		}
 	}
+}
+
+func TestTheReleaseWorkflowPublishesWhatTheMatrixBuilt(t *testing.T) {
 	wf := readRepoFile(t, ".github/workflows/release-cli.yml")
-	env := strings.Index(wf, "environment: release")
 	upload := strings.Index(wf, "actions/upload-artifact")
 	download := strings.Index(wf, "actions/download-artifact")
 	publish := strings.Index(wf, "softprops/action-gh-release")
-	if env < 0 || upload < 0 || download < 0 || publish < 0 || !(upload < env && env < download && download < publish) {
-		t.Fatalf("release-cli.yml must build and upload the matrix BEFORE the gated job downloads and publishes it — "+
-			"otherwise the approver is blessing a build that has not run yet:\n%s", wf)
+	if upload < 0 || download < 0 || publish < 0 || !(upload < download && download < publish) {
+		t.Fatalf("release-cli.yml must build and upload the matrix BEFORE the publish job downloads and publishes it, "+
+			"so what is published is what the matrix built and checked:\n%s", wf)
 	}
 }
 
