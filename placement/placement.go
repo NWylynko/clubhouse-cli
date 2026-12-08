@@ -65,7 +65,7 @@ func eligible(sess controlplane.Session, m controlplane.Member, service string) 
 			return false, "box (harness login never lands on a box)"
 		}
 		if m.Harness == "" {
-			return false, "no harness CLI"
+			return false, "no logged-in harness"
 		}
 		return true, ""
 	default:
@@ -113,7 +113,7 @@ func unplacedReason(sess controlplane.Session, service string, skipped []string)
 		}
 		return fmt.Sprintf("no online member has %s%s", want, detail(skipped))
 	case controlplane.ServiceConductor:
-		return "no online member has a harness CLI logged in" + detail(skipped)
+		return NoHarnessReason + detail(skipped)
 	default:
 		return "no online members" + detail(skipped)
 	}
@@ -185,5 +185,18 @@ func Describe(sess controlplane.Session, service string, now time.Time) string {
 	if best, ok := r.Best(); ok {
 		return fmt.Sprintf("unheld — %s next", best.Name)
 	}
+	if service == controlplane.ServiceConductor {
+		return "off — " + r.Reason
+	}
 	return "unplaced — " + r.Reason
+}
+
+const NoHarnessReason = "no member has a logged-in harness (Claude Code, Codex or Grok)"
+
+func ConductorOff(sess controlplane.Session, now time.Time) bool {
+	if l, ok := sess.Leases[controlplane.ServiceConductor]; ok && l.Live(now) {
+		return false
+	}
+	_, ok := Rank(sess, controlplane.ServiceConductor).Best()
+	return !ok
 }

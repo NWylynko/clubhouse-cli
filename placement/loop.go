@@ -279,8 +279,12 @@ func (l *Loop) noteUnplaced(sess controlplane.Session, service string, now time.
 	l.unplaced[service] = r.Reason
 	l.mu.Unlock()
 	if was != r.Reason {
-		log.Infof("%s unplaced: %s", service, r.Reason)
-		l.changed(service, "unplaced — "+r.Reason)
+		state := "unplaced"
+		if service == controlplane.ServiceConductor {
+			state = "off"
+		}
+		log.Infof("%s %s: %s", service, state, r.Reason)
+		l.changed(service, state+" — "+r.Reason)
 	}
 }
 

@@ -147,6 +147,7 @@ type Running struct {
 	InstallCommand    []string
 	Placement         *placement.Loop
 	sessionNet        *gitserver.SessionNet
+	conducts          bool
 	bind              string
 	devHolder         *devserver.Holder
 	devHolderM        sync.Mutex
@@ -452,10 +453,16 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 
 	id := sbGit.SessionIdentity("host", pin)
 	brains := resolveBrains(opt, log)
-	brain := brains[roleMerger]
 	var hName string
-	if brain != nil {
-		hName = string(brain.Name)
+	for _, role := range fleetRoles {
+		if b := brains[role]; b != nil {
+			hName = string(b.Name)
+			break
+		}
+	}
+	conducts := !opt.ServeOnly && memberRole != controlplane.RoleBox && hName != ""
+	if !conducts && !opt.ServeOnly {
+		log.Warnf("%s", NoConductorWarning)
 	}
 	mirror := &durability.Mirror{
 		Bare: host.Bare, Config: durability.LoadConfig(mirrorURL),
@@ -512,7 +519,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		logs:   logs,
 		log:    log,
 		stopHB: make(chan struct{}), demoted: make(chan struct{}),
-		sessionNet: sessNet, bind: bind,
+		sessionNet: sessNet, bind: bind, conducts: conducts,
 	}
 	r.gen.Store(int64(gen))
 
@@ -545,7 +552,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 			case controlplane.ServiceDev:
 				return r.Dev != nil && len(r.Dev.Command) > 0
 			case controlplane.ServiceConductor:
-				return !opt.ServeOnly
+				return r.conducts
 			}
 			return false
 		},
@@ -910,6 +917,27 @@ func sameURL(a, b string) bool {
 
 func (r *Running) Demoted() <-chan struct{} { return r.demoted }
 
+const NoConductorWarning = "No Claude Code, Codex or Grok is logged in on this machine, so it will not run the conductor: " +
+	"no setup agent, no AI merges, no error-watcher. If a member with a logged-in harness joins, the conductor moves to them. " +
+	"Until then clean merges still land, and a conflicting sync is refused until its member syncs again and resolves it."
+
+func (r *Running) Conducts() bool { return r.conducts }
+
+func (r *Running) FleetRunsHere(ctx context.Context) bool {
+	if r.Placement != nil && r.Placement.HoldsService(controlplane.ServiceConductor) {
+		return true
+	}
+	if r.Control == nil {
+		return true
+	}
+	sess, err := r.Control.Session(ctx, r.PIN)
+	if err != nil && sess.PIN == "" {
+		return true
+	}
+	l, ok := sess.Leases[controlplane.ServiceConductor]
+	return !ok || !l.Live(time.Now()) || l.Owner == r.MemberID
+}
+
 func ensureClientTree(ctx context.Context, host *canonical.Host, gitURL string, paths session.Paths, branch, name, pin string, gen int) error {
 	id := sbGit.SessionIdentity(name, pin)
 	if _, err := os.Stat(filepath.Join(paths.Work, ".git")); err == nil {
@@ -931,7 +959,7 @@ func (r *Running) claimServedLeases(ctx context.Context, opt Options) {
 	if len(r.Dev.Command) > 0 {
 		services = append(services, controlplane.ServiceDev)
 	}
-	if !opt.ServeOnly {
+	if r.conducts {
 		services = append(services, controlplane.ServiceConductor)
 	}
 	for _, svc := range services {

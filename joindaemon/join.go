@@ -195,7 +195,7 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	})
 	if mid, err := client.JoinMember(ctx, opt.PIN, controlplane.MemberJoinRequest{
 		Name: name, Role: controlplane.RoleClient, Branch: branch, Machine: hostname,
-		Capability: controlplane.CapFromProfile(detect.Probe()),
+		Harness: localHarness(), Capability: controlplane.CapFromProfile(detect.Probe()),
 	}); err != nil {
 		log.Warnf("member join: %v", err)
 	} else if mid != "" {
@@ -668,9 +668,46 @@ func mirrorHeight(ctx context.Context, mirror string) int {
 	return n
 }
 
-func localHarness() string {
-	if c := harness.FirstAvailable(); c != nil {
+func localHarness() string { return usable.get() }
+
+func UsableHarness(ctx context.Context) string {
+	if c := harness.FirstUsable(ctx); c != nil {
 		return string(c.Name)
 	}
 	return ""
+}
+
+const usableRecheck = time.Minute
+
+type usableCache struct {
+	mu         sync.Mutex
+	name       string
+	at         time.Time
+	refreshing bool
+}
+
+var usable = &usableCache{}
+
+func (c *usableCache) get() string {
+	c.mu.Lock()
+	if c.at.IsZero() {
+		c.mu.Unlock()
+		name := UsableHarness(context.Background())
+		c.mu.Lock()
+		c.name, c.at = name, time.Now()
+		c.mu.Unlock()
+		return name
+	}
+	if time.Since(c.at) > usableRecheck && !c.refreshing {
+		c.refreshing = true
+		go func() {
+			name := UsableHarness(context.Background())
+			c.mu.Lock()
+			c.name, c.at, c.refreshing = name, time.Now(), false
+			c.mu.Unlock()
+		}()
+	}
+	name := c.name
+	c.mu.Unlock()
+	return name
 }

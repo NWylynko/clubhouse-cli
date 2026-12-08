@@ -55,6 +55,10 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 			log.Warnf("the session runs %s with %s, which is not installed here — that role runs mechanically", role, a.Harness)
 			return nil
 		}
+		if harness.CheckLogin(ctx, harness.Name(a.Harness)).State == harness.LoggedOut {
+			log.Warnf("the session runs %s with %s, which is not logged in here — that role runs mechanically", role, a.Harness)
+			return nil
+		}
 		return withDir(harness.Lookup(a.Harness, a.Model), spec.Host.Work)
 	}
 

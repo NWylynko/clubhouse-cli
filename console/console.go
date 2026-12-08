@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/devserver"
+	"github.com/nwylynko/clubhouse-cli/placement"
 	"github.com/nwylynko/clubhouse-cli/reach"
 	"github.com/nwylynko/clubhouse-cli/update"
 )
@@ -418,6 +419,9 @@ func (m *Model) dashboard() string {
 
 		for _, line := range m.startFailureLines() {
 			b.WriteString("  " + styleWarn.Render("! "+line) + "\n")
+		}
+		if placement.ConductorOff(m.sess, time.Now()) {
+			b.WriteString("  " + styleWarn.Render("! conductor off — "+placement.NoHarnessReason) + "\n")
 		}
 		if line := m.mirror.Line(time.Now()); line != "" {
 			b.WriteString("  " + styleWarn.Render("! "+line) + "\n")
