@@ -193,8 +193,8 @@ lists your branch as refused, it did not land: `+"`"+`club sync`+"`"+`, resolve,
 - **`+"`"+`club dev-setup`+"`"+`** prints how to install and run *this branch*. Nothing serves
   your branch until you do, so it is the only way to see unsynced work.
 
-Both are commands rather than URLs, because the answers differ per machine and
-this file is shared by every agent in the session.
+Both are commands rather than URLs, because the answers differ per machine. Scripts
+(Node fetch, Python, Go) use `+"`"+`club site --plain`+"`"+`, which needs no `+"`"+`*.localhost`+"`"+` DNS.
 
 ## Other commands
 

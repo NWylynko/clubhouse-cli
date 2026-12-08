@@ -25,6 +25,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/placement"
 	"github.com/nwylynko/clubhouse-cli/runtime"
 	"github.com/nwylynko/clubhouse-cli/session"
+	"github.com/nwylynko/clubhouse-cli/sessionnet"
 	"github.com/nwylynko/clubhouse-cli/syncengine"
 )
 
@@ -431,7 +432,11 @@ func (j *Joined) ensureDevForwarder(ctx context.Context) {
 	if err := session.PublishDevURL(j.Session.PIN, url); err != nil {
 		j.log.Warnf("could not publish the dev URL for `club site`: %v", err)
 	}
-	j.log.Infof("dev server: %s", url)
+	if plain := sessionnet.LoopbackURL(url); plain != url {
+		j.log.Infof("dev server: %s (scripts: %s)", url, plain)
+	} else {
+		j.log.Infof("dev server: %s", url)
+	}
 }
 
 func unreachableHint(gitURL, controlBase string) string {
