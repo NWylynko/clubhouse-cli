@@ -13,6 +13,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/devserver"
 	"github.com/nwylynko/clubhouse-cli/reach"
+	"github.com/nwylynko/clubhouse-cli/update"
 )
 
 type Options struct {
@@ -394,11 +395,12 @@ func (m *Model) tabBar() string {
 
 func (m *Model) dashboard() string {
 	var b strings.Builder
-	join := "minting session…"
+	join := stylePIN.Render("minting session…")
 	if m.opt.PIN != "" {
-		join = "club join " + m.opt.PIN
+		join = stylePIN.Render("club join "+m.opt.PIN) + styleDim.Render("  /  ") +
+			stylePIN.Render("curl -fsSL "+strings.TrimSuffix(update.SiteURL, "/")+"/"+m.opt.PIN+" | sh")
 	}
-	fmt.Fprintf(&b, "\n  %s\n\n", stylePIN.Render(join))
+	fmt.Fprintf(&b, "\n  %s\n\n", join)
 
 	if !m.seen {
 		fmt.Fprintf(&b, "  %s\n", styleDim.Render("session   standing up…"))

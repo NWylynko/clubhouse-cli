@@ -34,6 +34,9 @@ const BoxProviderDocker = "docker"
 const BoxProvisioning = "provisioning"
 const BoxReady = "ready"
 const BoxRequested = "requested"
+const BoxesAvailable = "available"
+const BoxesFull = "full"
+const BoxesOff = "off"
 const BudgetEnv = "CLUB_BUDGET_CEILING"
 const BudgetUnit = "concurrent boxes"
 const DecisionAccept = "accept"
@@ -222,6 +225,8 @@ type Health struct
 	OK bool `json:"ok"`
 	Version string `json:"version,omitempty"`
 	DB string `json:"db"`
+	Boxes string `json:"boxes,omitempty"`
+	BoxesReason string `json:"boxesReason,omitempty"`
 type Lease struct
 	Service string `json:"service"`
 	Owner string `json:"owner,omitempty"`

@@ -473,7 +473,7 @@ func resolveJoinSession(ctx context.Context, client *controlplane.Client, pin, n
 	if err != nil {
 		return controlplane.Session{}, "", err
 	}
-	log.Infof("knocking on %s as %s@%s", pin, name, machine)
+	log.Debugf("knocking on %s as %s@%s", pin, name, machine)
 	var withdrawToken string
 	onPending := func(p controlplane.RedeemPending) {
 		if p.WithdrawToken != "" {

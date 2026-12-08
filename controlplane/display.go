@@ -20,5 +20,5 @@ func SignInNote(verified bool) string {
 	if verified {
 		return "signed in"
 	}
-	return "not signed in"
+	return ""
 }

@@ -14,7 +14,7 @@ type Name string
 const (
 	Claude Name = "claude"
 	Codex  Name = "codex"
-	Cursor Name = "cursor"
+	Grok   Name = "grok"
 )
 
 type Client struct {
@@ -70,7 +70,7 @@ type Availability struct {
 	Present bool
 }
 
-var All = []Name{Claude, Codex, Cursor}
+var All = []Name{Claude, Codex, Grok}
 
 func Available() []Availability {
 	out := make([]Availability, 0, len(All))
@@ -99,14 +99,26 @@ func IsAvailable(name string) bool {
 func SuggestedModels(n Name) []string {
 	switch Name(strings.ToLower(string(n))) {
 	case Claude:
-		return []string{"opus", "sonnet", "haiku"}
+		return []string{"opus", "fable", "sonnet", "haiku"}
 	case Codex:
-		return []string{"gpt-5-codex", "gpt-5"}
-	case Cursor:
-		return []string{"auto", "sonnet-4.5", "gpt-5"}
+		return []string{"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"}
+	case Grok:
+		return []string{"grok-4.7", "composer-2.5", "claude-opus-5-5", "claude-sonnet-5-5", "gpt-6.2-sol", "gpt-6.2-astra", "gemini-4-carbon"}
 	default:
 		return nil
 	}
+}
+
+func CheapModel(n Name) string {
+	switch n {
+	case Claude:
+		return "sonnet"
+	case Codex:
+		return "gpt-6-luna"
+	case Grok:
+		return "grok-4.7"
+	}
+	return ""
 }
 
 func defaultBin(n Name) string {
@@ -115,11 +127,8 @@ func defaultBin(n Name) string {
 		return "claude"
 	case Codex:
 		return "codex"
-	case Cursor:
-		if _, err := exec.LookPath("agent"); err == nil {
-			return "agent"
-		}
-		return "cursor-agent"
+	case Grok:
+		return "grok"
 	default:
 		return ""
 	}
@@ -161,16 +170,16 @@ func (c *Client) buildArgs(system, user string) (args []string, stdin string, er
 		}
 		args = append(args, user)
 		return args, "", nil
-	case Cursor:
-		args = []string{"-p", "--mode", "ask", "--force", "--output-format", "text"}
+	case Grok:
+		args = []string{"--no-auto-update", "--output-format", "plain", "--always-approve"}
 		if c.Model != "" {
 			args = append(args, "--model", c.Model)
 		}
-		args = append(args, user)
+		prompt := user
 		if system != "" {
-			args[len(args)-1] = system + "\n\n" + user
+			prompt = system + "\n\n" + user
 		}
-		return args, "", nil
+		return append(args, "-p", prompt), "", nil
 	case Codex:
 		args = []string{"exec", "--skip-git-repo-check"}
 		if c.Model != "" {
@@ -222,8 +231,12 @@ func (c *Client) agentArgs(prompt string) ([]string, error) {
 		args = []string{"-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"}
 	case Codex:
 		args = []string{"exec", "--sandbox", "workspace-write", "-c", `approval_policy="never"`, "--skip-git-repo-check"}
-	case Cursor:
-		args = []string{"-p", "--output-format", "stream-json", "--force"}
+	case Grok:
+		args = []string{"--no-auto-update", "--output-format", "stream-json", "--always-approve"}
+		if c.Model != "" {
+			args = append(args, "--model", c.Model)
+		}
+		return append(args, "-p", prompt), nil
 	case "fake":
 		return nil, fmt.Errorf("harness fake client requires AgentFn")
 	default:

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/nwylynko/clubhouse-cli/account"
+	"github.com/nwylynko/clubhouse-cli/update"
 	"io"
 	"os"
 	"os/signal"
@@ -22,6 +23,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/cutover"
 	"github.com/nwylynko/clubhouse-cli/devserver"
+	"github.com/nwylynko/clubhouse-cli/firstrun"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/hoststart"
@@ -148,8 +150,18 @@ func runHost(cmd *cobra.Command, _ []string) error {
 	}
 
 	plan, wizard, err := resolveFirstRun(cmd, seedOrURL(seed, seedURL))
+	if errors.Is(err, firstrun.ErrCancelled) {
+		return nil
+	}
 	if err != nil {
 		return err
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	if plan.JoinPIN != "" {
+		stop()
+		return runJoinAs(cmd, plan.JoinPIN, "")
 	}
 	if cmd.Name() != "_host" && testHooks().SetupAgent == nil {
 		if err := preflightHarnessLogin(ctx, plan); err != nil {
@@ -333,9 +345,36 @@ func short(sha string) string {
 }
 
 func runJoin(cmd *cobra.Command, args []string) error {
-	pin := args[0]
 	name, _ := cmd.Flags().GetString("name")
-	return runJoinAs(cmd, pin, name)
+	tty := isCharDevice(os.Stdin) && isCharDevice(os.Stdout)
+	raw := ""
+	if len(args) == 1 {
+		raw = args[0]
+	}
+	pin, problem := firstrun.ParsePIN(raw)
+	if problem == "" {
+		return runJoinAs(cmd, pin, name)
+	}
+	if !tty {
+		if raw == "" {
+			return plainError("  club join needs the PIN your teammate got when they ran `club`, like:\n\n" +
+				"      club join kx7m2p\n\n" +
+				"  starting your own session instead? just run `club`.")
+		}
+		return plainError(fmt.Sprintf("  %q isn't a session PIN — a PIN is 6 lowercase letters and numbers, like kx7m2p.\n"+
+			"  ask whoever started the session to send it again.", raw))
+	}
+	if raw == "" {
+		problem = ""
+	}
+	typed, err := firstrun.JoinForm(os.Stdin, cmd.OutOrStdout(), problem)
+	if errors.Is(err, firstrun.ErrCancelled) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return runJoinAs(cmd, typed, name)
 }
 
 func runJoinAs(cmd *cobra.Command, pin, name string) error {
@@ -344,7 +383,7 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 	}
 	client := controlClient(cmd)
 	log := logx.New("join")
-	log.Infof("joining %s via control plane %s", pin, client.Base)
+	log.Debugf("joining %s via control plane %s", pin, client.Base)
 	ctx := context.Background()
 	if err := checkOrphanedCanonical(ctx, client, pin); err != nil {
 		return err
@@ -354,6 +393,11 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 		PIN: pin, Name: name, Control: client,
 	})
 	stopKnock()
+	if errors.Is(err, controlplane.ErrNoSession) {
+		return plainError(fmt.Sprintf("  there's no session with PIN %s.\n"+
+			"  double-check it with whoever shared it — a PIN stops working once its session ends.\n"+
+			"  starting your own session instead? just run `club`.", pin))
+	}
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			log.Errorf("join failed: %v", err)
@@ -948,7 +992,8 @@ func runBoxAdd(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "new joins:\n\n    club join %s\n\n", b.JoinPIN)
+	fmt.Fprintf(out, "new joins:\n\n    club join %s\n    curl -fsSL %s/%s | sh    # for anyone without club yet\n\n",
+		b.JoinPIN, strings.TrimSuffix(update.SiteURL, "/"), b.JoinPIN)
 	fmt.Fprintf(out, "git:     %s\ncontrol: %s\n\n", b.GitURL, controlClient(cmd).Base)
 	printDevTail(cmd, args, pin, opt.Dev, b)
 	return nil
