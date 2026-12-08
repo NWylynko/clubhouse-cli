@@ -58,6 +58,19 @@ func join(args []string) string {
 
 var Version = "0.0.0-dev"
 
+const agentHelp = `For coding agents (no terminal): start host and join in the background, with
+--no-console and a log file. Both keep running for the whole session, so never
+start them in the foreground of a tool call.
+
+  Host:  nohup club --no-console --prompt "what we're building" > club-host.log 2>&1 &
+         The PIN is on the log line "session minted as <PIN>"; the session is
+         ready at "session <PIN> live".
+  Admit: club members --pin <PIN>               lists who is waiting to join
+         club members accept <id> --pin <PIN>   lets one in (any member can)
+  Join:  nohup club join <PIN> --no-console --name <name> > club-join.log 2>&1 &
+         You're in once the log shows "cloning work tree"; the work tree is
+         ~/.club/sessions/<PIN>/work. Read its AGENTS.md and follow it.`
+
 var controlFlag string
 
 func stub(plan string) func(*cobra.Command, []string) error {
@@ -74,7 +87,8 @@ func NewRootCmd() *cobra.Command {
 		Long: "Clubhouse lets multiple AI agents dump code into one project at once and keeps the\n" +
 			"result coherent and runnable. Run with no arguments to host a session, or\n" +
 			"`club join <pin>` to join one. Most verbs are invoked by your agent (via the\n" +
-			"contract club installs into the repo), not by you.",
+			"contract club installs into the repo), not by you.\n\n" +
+			agentHelp,
 		Version:       Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
