@@ -64,6 +64,17 @@ func FirstAvailable() *Client {
 	return nil
 }
 
+func FirstUsable(ctx context.Context) *Client {
+	avail := Available()
+	logins := CheckLogins(ctx, avail)
+	for _, a := range avail {
+		if a.Present && logins[a.Name].State != LoggedOut {
+			return Lookup(string(a.Name), "")
+		}
+	}
+	return nil
+}
+
 type Availability struct {
 	Name    Name
 	Bin     string

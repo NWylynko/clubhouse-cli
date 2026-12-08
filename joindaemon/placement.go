@@ -262,10 +262,10 @@ func (j *Joined) startConductor(ctx context.Context) error {
 	}
 	built := conductor.BuildSessionFleet(ctx, conductor.SessionFleetSpec{
 		Host: host, ID: sbGit.SessionIdentity("conductor", j.Session.PIN),
-		Control: j.Control, PIN: j.Session.PIN, Fallback: harness.FirstAvailable(),
+		Control: j.Control, PIN: j.Session.PIN, Fallback: harness.FirstUsable(ctx),
 	})
 	if !built.HasIntelligence() {
-		return fmt.Errorf("no harness CLI on this machine for any role the session named")
+		return fmt.Errorf("no logged-in harness CLI on this machine for any role the session named")
 	}
 	j.mu.Lock()
 	j.fleet, j.fleetHost, j.publisher, j.fleetLogs = built.Fleet, host, built.Publisher, built.Logs

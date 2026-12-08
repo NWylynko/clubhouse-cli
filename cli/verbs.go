@@ -207,6 +207,9 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		lv.holds(func() { _ = r.Close(context.Background()) })
 		ann.Announce(console.MemberMsg{PIN: r.PIN, MemberID: r.MemberID, Branch: r.Branch, WorkPath: r.WorkDir})
 		fmt.Fprint(out, r.PrintJoin())
+		if !serveOnly && !r.Conducts() {
+			fmt.Fprintf(out, "\n  conductor off: %s\n", hoststart.NoConductorWarning)
+		}
 
 		if wizard {
 			scaffoldNow(ctx, cmd, out, r.Host, r.PIN, plan)
@@ -221,6 +224,8 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		mode := "conductor"
 		if serveOnly {
 			mode = "serve-only (elected conductor merges off-box)"
+		} else if !r.Conducts() {
+			mode = "conductor off (no logged-in harness here)"
 		}
 		log.Infof("session %s live — mode=%s", r.PIN, mode)
 		log.Infof("git=%s  control=%s", r.GitURL, r.ControlURL)
@@ -235,6 +240,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		t := time.NewTicker(2 * time.Second)
 		defer t.Stop()
 		tick := 0
+		fleetHere := true
 		lastAhead := ""
 		for {
 			select {
@@ -259,7 +265,16 @@ func runHost(cmd *cobra.Command, _ []string) error {
 				}
 				old = strings.TrimSpace(old)
 
-				if !serveOnly {
+				runsFleet := !serveOnly && r.FleetRunsHere(ctx)
+				if !serveOnly && runsFleet != fleetHere {
+					fleetHere = runsFleet
+					if runsFleet {
+						log.Infof("no other member is conducting — this machine merges again")
+					} else {
+						log.Infof("another member holds the conductor — this machine stops merging")
+					}
+				}
+				if runsFleet {
 					if ahead, err := r.Host.BranchesAheadOfMain(ctx); err != nil {
 						log.Warnf("tick %d: list branches ahead: %v", tick, err)
 					} else if now := strings.Join(ahead, ", "); now != lastAhead {
@@ -274,7 +289,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 						log.Warnf("tick %d: fleet tick: %v", tick, err)
 					}
 				} else {
-					log.Debugf("tick %d: serve-only, skipping fleet", tick)
+					log.Debugf("tick %d: not running the fleet here", tick)
 				}
 
 				if err := r.Host.SyncWorkToMain(ctx); err != nil {
