@@ -256,6 +256,10 @@ func (j *Joined) mirrorLoop() {
 				if e.Kind == "host.takeover" {
 					j.standDownWhatWasTaken()
 				}
+				if r, ok := controlplane.MergeRefusalOf(e); ok &&
+					(r.Branch == j.Session.Branch || r.Reason == controlplane.RefusedMarkersOnMain) {
+					j.log.Warnf("%s", r.Line())
+				}
 				if e.Kind == "host.cutover" {
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 					j.log.Infof("host.cutover — following new canonical")

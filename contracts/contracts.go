@@ -184,6 +184,10 @@ machine instead of reaching the team.
 The intent note is not paperwork: when your change does collide, it is what the
 merger reads to resolve it well. Say what you changed and why.
 
+If the merger has no agent to resolve a collision, it refuses the merge: `+"`"+`main`+"`"+`
+stays as it was and your work has **not** landed. `+"`"+`club services`+"`"+` lists it as
+refused. Run `+"`"+`club sync`+"`"+` again, resolve the conflict it brings in, and sync once more.
+
 ## Seeing it run
 
 - **`+"`"+`club site`+"`"+`** prints the URL the session's site is on from this machine. It

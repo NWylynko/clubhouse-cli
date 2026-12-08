@@ -810,6 +810,25 @@ func (c *Client) EventsSince(ctx context.Context, pin string, since int64) ([]Ev
 	return events, err
 }
 
+const allEventsPagesMax = 64
+
+func (c *Client) AllEvents(ctx context.Context, pin string) ([]Event, error) {
+	var all []Event
+	var since int64
+	for range allEventsPagesMax {
+		page, err := c.EventsSince(ctx, pin, since)
+		if err != nil {
+			return all, err
+		}
+		if len(page) == 0 {
+			break
+		}
+		all = append(all, page...)
+		since = page[len(page)-1].Seq
+	}
+	return all, nil
+}
+
 func (c *Client) Health(ctx context.Context) (Health, error) {
 	var h Health
 	err := c.do(ctx, http.MethodGet, "/healthz", nil, &h)
