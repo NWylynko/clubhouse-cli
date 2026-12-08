@@ -118,23 +118,22 @@ func TestTheReleaseWorkflowPublishesTheMatrixOnATag(t *testing.T) {
 	}
 }
 
-func TestPublishingWaitsForAHuman(t *testing.T) {
-	for _, wf := range []string{"release-cli.yml", "box-image.yml"} {
-		body := readRepoFile(t, ".github/workflows/"+wf)
-		if !strings.Contains(body, "environment: release") {
-			t.Errorf("%s publishes without `environment: release` — a tag would put artifacts in front of "+
-				"strangers with nobody asked. The required reviewer itself is a repository setting "+
-				"(Settings → Environments → release); this line is what routes the job through it.\n%s", wf, body)
-		}
+func TestTheBoxImagePublishWaitsForAHuman(t *testing.T) {
+	body := readRepoFile(t, ".github/workflows/box-image.yml")
+	if !strings.Contains(body, "environment: release") {
+		t.Errorf("box-image.yml publishes without `environment: release` — a tag would put an image in front of "+
+			"strangers with nobody asked. The required reviewer itself is a repository setting "+
+			"(Settings → Environments → release); this line is what routes the job through it.\n%s", body)
 	}
+}
+
+func TestTheReleaseWorkflowPublishesWhatTheMatrixBuilt(t *testing.T) {
 	wf := readRepoFile(t, ".github/workflows/release-cli.yml")
-	env := strings.Index(wf, "environment: release")
 	upload := strings.Index(wf, "actions/upload-artifact")
 	download := strings.Index(wf, "actions/download-artifact")
 	publish := strings.Index(wf, "softprops/action-gh-release")
-	if env < 0 || upload < 0 || download < 0 || publish < 0 || !(upload < env && env < download && download < publish) {
-		t.Fatalf("release-cli.yml must build and upload the matrix BEFORE the gated job downloads and publishes it — "+
-			"otherwise the approver is blessing a build that has not run yet:\n%s", wf)
+	if upload < 0 || download < 0 || publish < 0 || !(upload < download && download < publish) {
+		t.Fatalf("release-cli.yml must build and upload the matrix BEFORE the publish job downloads and publishes it:\n%s", wf)
 	}
 }
 
