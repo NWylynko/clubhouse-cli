@@ -20,6 +20,13 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.10.0
+
+### Additive — an already-installed client is unaffected
+
+- An old client keeps working: a session can name `grok` as an agent harness, and an old client that reads one runs that role mechanically, as it does for any harness it does not have.
+- An old client keeps working: `/healthz` also answers `boxes` (`available`, `full` or `off`) and a `boxesReason`, which it ignores.
+
 ## v1.9.0
 
 ### Additive — an already-installed client is unaffected
