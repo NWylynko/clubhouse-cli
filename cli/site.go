@@ -9,6 +9,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/runfile"
 	"github.com/nwylynko/clubhouse-cli/runtime"
 	"github.com/nwylynko/clubhouse-cli/session"
+	"github.com/nwylynko/clubhouse-cli/sessionnet"
 	"github.com/spf13/cobra"
 )
 
@@ -24,6 +25,7 @@ func newSiteCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: runSiteURL,
 	}
+	cmd.Flags().Bool("plain", false, "print http://localhost:<port> instead, which needs no *.localhost DNS (for scripts: Node fetch, Python, Go)")
 	addPinFlag(cmd)
 	return cmd
 }
@@ -40,7 +42,11 @@ func runSiteURL(cmd *cobra.Command, _ []string) error {
 	if marker.DevURL == "" {
 		return fmt.Errorf("session %s has no dev server yet — nothing is serving the project. `club monitor` shows what the session is doing", pin)
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), marker.DevURL)
+	url := marker.DevURL
+	if plain, _ := cmd.Flags().GetBool("plain"); plain {
+		url = sessionnet.LoopbackURL(url)
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), url)
 	return nil
 }
 

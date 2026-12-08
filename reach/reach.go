@@ -61,6 +61,8 @@ func gitInfoRefs(dial string) string {
 	return strings.TrimRight(dial, "/") + "/info/refs?service=git-upload-pack"
 }
 
+var probeClient = sessionnet.LocalhostAwareClient()
+
 func ProbeHTTP(ctx context.Context, url string) bool {
 	return probeHTTP(ctx, url)
 }
@@ -75,7 +77,7 @@ func probeHTTP(ctx context.Context, url string) bool {
 	if err != nil {
 		return false
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := probeClient.Do(req)
 	if err != nil {
 		return false
 	}
