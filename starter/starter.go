@@ -84,7 +84,7 @@ func Brief(s Starter, prompt string) string {
 	}
 	b += "."
 	b += " Scaffold it with the framework's current official tooling, non-interactively." +
-		" The dev server must listen on 0.0.0.0:3000."
+		" The dev server must listen on 0.0.0.0, on the port in PORT, defaulting to 3000 when PORT is unset."
 	if prompt != "" {
 		b += " Then: " + prompt
 	}

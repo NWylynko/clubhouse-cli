@@ -18,8 +18,9 @@ func newSiteCmd() *cobra.Command {
 		Short: "Print the URL this machine opens the session's dev server on",
 		Long: "Prints the session's site URL and nothing else, so it can be piped.\n\n" +
 			"That site serves main — everyone's merged work, from whichever member\n" +
-			"holds the dev lease. It is NOT your branch: run `club dev-setup` for\n" +
-			"that.",
+			"holds the dev lease. The URL stays the same for the whole session on\n" +
+			"this machine, even when the dev lease moves. It is NOT your branch:\n" +
+			"run `club dev-setup` for that.",
 		Args: cobra.NoArgs,
 		RunE: runSiteURL,
 	}
@@ -48,8 +49,8 @@ func newDevSetupCmd() *cobra.Command {
 		Use:   "dev-setup",
 		Short: "Print how to run this branch's dev server on this machine",
 		Long: "Running the project here shows YOUR work, including changes you have not\n" +
-			"synced yet. The session's own site (`club site`) serves main, so it\n" +
-			"cannot show you anything you have not published.",
+			"synced yet, on the standard port 3000. The session's own site (`club site`)\n" +
+			"serves main, so it cannot show you anything you have not published.",
 		Args: cobra.NoArgs,
 		RunE: runDevSetup,
 	}
@@ -58,7 +59,7 @@ func newDevSetupCmd() *cobra.Command {
 }
 
 func runDevSetup(cmd *cobra.Command, _ []string) error {
-	_, paths, err := sessionCtx(cmd)
+	sess, paths, err := sessionCtx(cmd)
 	if err != nil {
 		return err
 	}
@@ -74,7 +75,7 @@ func runDevSetup(cmd *cobra.Command, _ []string) error {
 	fmt.Fprintf(out, "  work tree  %s\n", work)
 	fmt.Fprintf(out, "  install    %s%s\n", devSetupValue(install), devFromLabel(installFrom))
 	fmt.Fprintf(out, "  dev        %s%s\n", devSetupValue(dev), devFromLabel(devFrom))
-	fmt.Fprintf(out, "\nRun them in the work tree. %s\n", devSetupPortAdvice())
+	fmt.Fprintf(out, "\nRun them in the work tree. %s\n", devSetupPortAdvice(sess.PIN))
 	if installFrom == "" && devFrom == "" {
 		fmt.Fprintf(out, "\nNothing is declared in %s and nothing recognizable is checked out yet —\n"+
 			"use whatever the project's own README or package manifest says.\n", filepath.ToSlash(runfile.Path))
@@ -106,16 +107,19 @@ func devFromLabel(from string) string {
 	return "   (" + from + ")"
 }
 
-func devSetupPortAdvice() string {
-	port, _ := runtime.LocalDevPort("")
-	if !runtime.LocalPortListening(port) {
-		return fmt.Sprintf("Port %d is free on this machine, so the dev command's\n"+
-			"default binding works and your branch is on http://localhost:%d.",
-			port, port)
+func devSetupPortAdvice(pin string) string {
+	port := devserver.DefaultPort
+	var b strings.Builder
+	fmt.Fprintf(&b, "Your branch uses the standard port %d:\n"+
+		"the dev command reads PORT and defaults to %d, so http://localhost:%d is yours.", port, port, port)
+	if marker, live := session.LiveHere(pin); live && marker.DevPort > 0 && marker.DevPort != port {
+		fmt.Fprintf(&b, "\nThe session's copy of main also runs on this machine, on port %d, so the two\n"+
+			"do not collide. Open main with `club site`, not that port.", marker.DevPort)
 	}
-	return fmt.Sprintf("Port %d is already taken here — the session's own dev\n"+
-		"server runs on this machine. Start yours on a different port. The rule that the\n"+
-		"dev server binds %d governs the SESSION's dev server, which the network splice\n"+
-		"dials; it does not govern a private run of your own. Do not commit the change.",
-		port, port)
+	if runtime.LocalPortListening(port) {
+		fmt.Fprintf(&b, "\nPort %d already answers here. If that is your branch's dev server, it is\n"+
+			"already running. If it is something else, start yours with PORT set to another\n"+
+			"port for this run, and do not commit that change.", port)
+	}
+	return b.String()
 }

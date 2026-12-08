@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -16,6 +17,8 @@ type LiveMarker struct {
 	Branch    string    `json:"branch,omitempty"`
 	StartedAt time.Time `json:"startedAt"`
 	DevURL    string    `json:"devUrl,omitempty"`
+	DevPort   int       `json:"devPort,omitempty"`
+	DevNote   string    `json:"devNote,omitempty"`
 	ReadyAt   time.Time `json:"readyAt,omitempty"`
 }
 
@@ -85,7 +88,11 @@ func ClearLive(pin string) error {
 	return nil
 }
 
-func PublishDevURL(pin, url string) error {
+var liveMu sync.Mutex
+
+func UpdateLive(pin string, edit func(*LiveMarker)) error {
+	liveMu.Lock()
+	defer liveMu.Unlock()
 	path := ForPin(pin).Live()
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -98,11 +105,20 @@ func PublishDevURL(pin, url string) error {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return err
 	}
-	if m.DevURL == url {
+	before := m
+	edit(&m)
+	if m == before {
 		return nil
 	}
-	m.DevURL = url
 	return WriteLiveMarker(pin, m)
+}
+
+func PublishDevURL(pin, url string) error {
+	return UpdateLive(pin, func(m *LiveMarker) { m.DevURL = url })
+}
+
+func PublishSessionDev(pin string, port int, note string) error {
+	return UpdateLive(pin, func(m *LiveMarker) { m.DevPort, m.DevNote = port, note })
 }
 
 func LiveHere(pin string) (LiveMarker, bool) {
