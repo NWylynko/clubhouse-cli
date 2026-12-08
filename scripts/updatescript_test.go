@@ -55,13 +55,24 @@ func (e *updateEnv) run(extraEnv ...string) (string, error) {
 	cmd := exec.Command("sh", filepath.Join(repoRoot(e.t), "scripts", "update.sh"))
 	cmd.Env = append(os.Environ(),
 		"PATH="+filepath.Join(e.dir, "stub")+string(os.PathListSeparator)+
-			filepath.Join(e.dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+			filepath.Join(e.dir, "bin")+string(os.PathListSeparator)+pathWithoutClub(),
 		"CLUB_SITE="+e.site.URL,
 		"HOME="+filepath.Join(e.dir, "home"),
 	)
 	cmd.Env = append(cmd.Env, extraEnv...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+func pathWithoutClub() string {
+	var keep []string
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if _, err := os.Stat(filepath.Join(dir, "club")); err == nil {
+			continue
+		}
+		keep = append(keep, dir)
+	}
+	return strings.Join(keep, string(os.PathListSeparator))
 }
 
 func (e *updateEnv) installedBytes() string {

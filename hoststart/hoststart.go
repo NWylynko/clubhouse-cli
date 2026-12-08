@@ -37,6 +37,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/starter"
 	"github.com/nwylynko/clubhouse-cli/syncengine"
 	"github.com/nwylynko/clubhouse-cli/telemetry"
+	"github.com/nwylynko/clubhouse-cli/update"
 )
 
 type ErrJoinAsClient struct {
@@ -1088,10 +1089,17 @@ func (r *Running) stopExecHolder() {
 	}
 }
 
+func ShareBlock(pin string) string {
+	return fmt.Sprintf("session live. share with your team:\n\n"+
+		"    club join %s\n"+
+		"    curl -fsSL %s/%s | sh    # for anyone without club yet\n\n",
+		pin, strings.TrimSuffix(update.SiteURL, "/"), pin)
+}
+
 func (r *Running) PrintJoin() string {
 	stack := detect.Probe().DefaultStack()
-	return fmt.Sprintf("detected %s %s + %s — starting session (change?)\n\nsession live. share with your team:\n\n    club join %s\n\ndemo url:  %s\ngit:       %s\ncontrol:   %s\n",
-		stack.Runtime, stack.Version, stack.PkgMgr, r.PIN, r.DemoURL, r.GitURL, r.ControlURL)
+	return fmt.Sprintf("detected %s %s + %s — starting session (change?)\n\n%sdemo url:  %s\ngit:       %s\ncontrol:   %s\n",
+		stack.Runtime, stack.Version, stack.PkgMgr, ShareBlock(r.PIN), r.DemoURL, r.GitURL, r.ControlURL)
 }
 
 func NewPIN() (string, error) { return controlplane.MintPIN() }

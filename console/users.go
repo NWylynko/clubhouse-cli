@@ -161,7 +161,10 @@ func (m *Model) users() string {
 		}
 		state := r.State
 		if state == rosterPending {
-			state = "pending — join request · " + controlplane.SignInNote(r.Verified)
+			state = "pending — join request"
+			if note := controlplane.SignInNote(r.Verified); note != "" {
+				state += " · " + note
+			}
 		}
 		line := fmt.Sprintf("%s%-28s  %s", cursor, who, state)
 		switch r.State {

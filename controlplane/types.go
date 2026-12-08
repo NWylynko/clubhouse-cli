@@ -422,9 +422,17 @@ type GenerationConflict struct {
 }
 
 type Health struct {
-	OK      bool   `json:"ok"`
-	Version string `json:"version,omitempty"`
-	DB      string `json:"db"`
+	OK          bool   `json:"ok"`
+	Version     string `json:"version,omitempty"`
+	DB          string `json:"db"`
+	Boxes       string `json:"boxes,omitempty"`
+	BoxesReason string `json:"boxesReason,omitempty"`
 }
+
+const (
+	BoxesAvailable = "available"
+	BoxesFull      = "full"
+	BoxesOff       = "off"
+)
 
 var ErrLeaseHeld = errors.New("lease held")

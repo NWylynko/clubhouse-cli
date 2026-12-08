@@ -98,19 +98,19 @@ func TestCodexLoginIsReadFromLoginStatus(t *testing.T) {
 	}
 }
 
-func TestCursorLoginIsReadFromStatus(t *testing.T) {
+func TestGrokLoginIsReadFromWhoami(t *testing.T) {
 	dir := onlyPath(t)
-	fakeBin(t, dir, "cursor-agent", `[ "$1" = "status" ] && { echo "Not logged in"; exit 0; }; exit 2`)
-	l := harness.CheckLogin(context.Background(), harness.Cursor)
+	fakeBin(t, dir, "grok", `[ "$1" = "whoami" ] && { echo "Not logged in"; exit 0; }; exit 2`)
+	l := harness.CheckLogin(context.Background(), harness.Grok)
 	if l.State != harness.LoggedOut {
 		t.Fatalf("state = %v, want LoggedOut", l.State)
 	}
-	if !strings.Contains(l.Fix(), "cursor-agent login") {
-		t.Fatalf("fix %q does not name `cursor-agent login`", l.Fix())
+	if !strings.Contains(l.Fix(), "grok login") {
+		t.Fatalf("fix %q does not name `grok login`", l.Fix())
 	}
 
-	fakeBin(t, dir, "cursor-agent", `[ "$1" = "status" ] && { echo " ✓ Logged in as a@b.c"; exit 0; }; exit 2`)
-	if l := harness.CheckLogin(context.Background(), harness.Cursor); l.State != harness.LoggedIn {
+	fakeBin(t, dir, "grok", `[ "$1" = "whoami" ] && { echo "✓ Logged in as a@b.c"; exit 0; }; exit 2`)
+	if l := harness.CheckLogin(context.Background(), harness.Grok); l.State != harness.LoggedIn {
 		t.Fatalf("state = %v, want LoggedIn", l.State)
 	}
 }
@@ -160,7 +160,7 @@ func clearAuthEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
 		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
-		"CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY",
+		"CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "XAI_API_KEY",
 	} {
 		t.Setenv(k, "")
 	}
@@ -177,7 +177,7 @@ func TestEnvironmentAuthIsNeverRefused(t *testing.T) {
 			"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_TOKEN",
 		}},
 		{harness.Codex, "codex", `echo "Not logged in"; exit 1`, []string{"OPENAI_API_KEY", "CODEX_API_KEY"}},
-		{harness.Cursor, "cursor-agent", `echo "Not logged in"; exit 1`, []string{"CURSOR_API_KEY"}},
+		{harness.Grok, "grok", `echo "Not logged in"; exit 1`, []string{"XAI_API_KEY"}},
 	}
 	for _, c := range cases {
 		for _, env := range c.env {

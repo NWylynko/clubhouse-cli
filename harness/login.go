@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -46,12 +45,8 @@ func LoginFix(n Name, bin string) string {
 		return "run `claude` and type /login (or `claude auth login`)"
 	case Codex:
 		return "run `codex login`"
-	case Cursor:
-		b := filepath.Base(bin)
-		if bin == "" {
-			b = "cursor-agent"
-		}
-		return "run `" + b + " login`"
+	case Grok:
+		return "run `grok login` (`grok login --device-auth` over ssh)"
 	default:
 		return "log in to " + string(n)
 	}
@@ -120,8 +115,8 @@ func checkLogin(ctx context.Context, n Name, bin string) Login {
 		args = []string{"auth", "status"}
 	case Codex:
 		args = []string{"login", "status"}
-	case Cursor:
-		args = []string{"status"}
+	case Grok:
+		args = []string{"whoami"}
 	default:
 		return l
 	}
@@ -149,7 +144,7 @@ func checkLogin(ctx context.Context, n Name, bin string) Login {
 var authEnv = map[Name][]string{
 	Claude: {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"},
 	Codex:  {"OPENAI_API_KEY", "CODEX_API_KEY"},
-	Cursor: {"CURSOR_API_KEY"},
+	Grok:   {"XAI_API_KEY"},
 }
 
 func envAuth(n Name) bool {

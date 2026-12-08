@@ -103,8 +103,8 @@ func (d *streamDecoder) line(raw string) {
 		return
 	}
 	switch d.name {
-	case Cursor:
-		d.cursorFrame(frame)
+	case Grok:
+		d.grokFrame(frame)
 	default:
 		d.claudeFrame(frame)
 	}
@@ -188,7 +188,7 @@ func truncate(s string, n int) string {
 	return s[:n-1] + "…"
 }
 
-func (d *streamDecoder) cursorFrame(frame map[string]json.RawMessage) {
+func (d *streamDecoder) grokFrame(frame map[string]json.RawMessage) {
 	typ, sub := str(frame["type"]), str(frame["subtype"])
 	switch typ {
 	case "system":
@@ -211,6 +211,18 @@ func (d *streamDecoder) cursorFrame(frame map[string]json.RawMessage) {
 		if err := json.Unmarshal(frame["tool_call"], &call); err != nil {
 			return
 		}
+		if fn, ok := call["function"]; ok {
+			var f struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			}
+			if json.Unmarshal(fn, &f) == nil && f.Name != "" {
+				var args map[string]json.RawMessage
+				_ = json.Unmarshal([]byte(f.Arguments), &args)
+				d.tool(str(frame["call_id"]), grokVerb(f.Name), d.detail(args))
+			}
+			return
+		}
 		for key, body := range call {
 			verb := strings.TrimSuffix(key, "ToolCall")
 			if verb == key {
@@ -222,13 +234,13 @@ func (d *streamDecoder) cursorFrame(frame map[string]json.RawMessage) {
 			if err := json.Unmarshal(body, &wrap); err != nil {
 				continue
 			}
-			d.tool(str(frame["call_id"]), cursorVerb(verb), d.detail(wrap.Args))
+			d.tool(str(frame["call_id"]), grokVerb(verb), d.detail(wrap.Args))
 			return
 		}
 	}
 }
 
-func cursorVerb(v string) string {
+func grokVerb(v string) string {
 	switch v {
 	case "shell":
 		return "shell"

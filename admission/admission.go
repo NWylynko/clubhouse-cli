@@ -22,7 +22,10 @@ func LogEvents(events []controlplane.Event) {
 			if m := payload(e, "machine"); m != "" {
 				who += "@" + m
 			}
-			log.Infof("join request from %s (%s) — `club members accept %s`", who, controlplane.SignInNote(verified), payload(e, "id"))
+			if note := controlplane.SignInNote(verified); note != "" {
+				who += " (" + note + ")"
+			}
+			log.Infof("join request from %s — `club members accept %s`", who, payload(e, "id"))
 		case "member.declined":
 			log.Infof("join request from %s declined", payload(e, "name"))
 		case controlplane.EventMemberWithdrawn:

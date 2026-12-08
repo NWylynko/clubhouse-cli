@@ -43,6 +43,8 @@ type Plan struct {
 	Dev                    []string
 	MirrorURL              string
 	Seeded                 bool
+	JoinPIN                string
+	BoxesOff               string
 }
 
 func (p Plan) Agents() map[string]Agent {
@@ -137,7 +139,7 @@ func Ask(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remember
 				"  log in (above) and restart to get the full fleet.\n\n")
 		} else if len(installed) == 0 {
 			fmt.Fprintf(out, "  no agent CLI installed — the fleet will merge mechanically and cannot scaffold.\n"+
-				"  install Claude Code / Codex / Cursor and restart to get the full fleet.\n\n")
+				"  install Claude Code / Codex / Grok and restart to get the full fleet.\n\n")
 		} else if q.yesNo("use one agent for the whole fleet?", true) {
 			a := q.agent("agent", installed, p.Merger)
 			p.SetAllAgents(a)
@@ -148,7 +150,10 @@ func Ask(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remember
 		}
 	}
 
-	if !asked[QBox] {
+	if !asked[QBox] && p.BoxesOff != "" {
+		fmt.Fprintf(out, "\n  boxes aren't available right now (%s) — this session runs on your laptops\n", p.BoxesOff)
+		p.Box = false
+	} else if !asked[QBox] {
 		fmt.Fprintf(out, "\n  run this session on a box?  (we host it; your laptop can close)\n"+
 			"  we are not your backup — the box is for liveness. `--mirror` snapshots to GitHub.\n")
 		p.Box = q.yesNo("  box?", p.Box)
@@ -314,7 +319,7 @@ func Recall() Remembered {
 		return Remembered{}
 	}
 	return Remembered{
-		Exists:  true,
+		Exists:  d.choseSomething(),
 		UsedBox: d.UsedBox,
 		Plan: Plan{
 			Merger: d.Merger, Watcher: d.Watcher, Setup: d.Setup,
@@ -365,6 +370,11 @@ func withAll(asked map[string]bool, keys ...string) map[string]bool {
 		out[k] = true
 	}
 	return out
+}
+
+func (d machineDefaults) choseSomething() bool {
+	return d.Merger.Harness != "" || d.Watcher.Harness != "" || d.Setup.Harness != "" ||
+		d.UsedBox || d.MirrorURL != ""
 }
 
 func loadDefaults() (machineDefaults, error) {

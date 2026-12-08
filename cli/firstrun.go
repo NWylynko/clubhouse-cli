@@ -111,10 +111,31 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	if !interactive(cmd) {
 		return withStarterBrief(plan), false, starterRunsThere(cmd, plan)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", signedInLine(controlClient(cmd)))
-	plan, err := firstrun.Ask(cmd.InOrStdin(), cmd.OutOrStdout(), plan, asked, firstrun.Recall())
+	if line := signedInLine(controlClient(cmd)); line != "" {
+		fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", line)
+	}
+	client := controlClient(cmd)
+	hctx, cancel := context.WithTimeout(cmd.Context(), 8*time.Second)
+	h, herr := client.Health(hctx)
+	cancel()
+	if herr != nil {
+		return plan, true, plainError(fmt.Sprintf("  can't reach Clubhouse right now (%s).\n"+
+			"  check your internet connection and try again in a moment.", client.Base))
+	}
+	if h.Boxes == controlplane.BoxesOff || h.Boxes == controlplane.BoxesFull {
+		plan.BoxesOff = h.BoxesReason
+	}
+	var err error
+	if isCharDevice(os.Stdin) && isCharDevice(os.Stdout) {
+		plan, err = firstrun.Form(os.Stdin, cmd.OutOrStdout(), plan, asked, firstrun.Recall())
+	} else {
+		plan, err = firstrun.Ask(cmd.InOrStdin(), cmd.OutOrStdout(), plan, asked, firstrun.Recall())
+	}
 	if err != nil {
 		return plan, true, err
+	}
+	if plan.JoinPIN != "" {
+		return plan, true, nil
 	}
 	if err := starterRunsThere(cmd, plan); err != nil {
 		return plan, true, err
@@ -288,7 +309,7 @@ func standUpOnBox(ctx context.Context, cmd *cobra.Command, plan firstrun.Plan, o
 			fmt.Fprintf(out, "seeded canonical from %s\n", seedDir)
 		}
 
-		fmt.Fprintf(out, "session live. share with your team:\n\n    club join %s\n\n", pin)
+		fmt.Fprint(out, hoststart.ShareBlock(pin))
 		fmt.Fprintf(out, "git:     %s\ncontrol: %s\n\n", b.GitURL, client.Base)
 
 		j, err := joinSelf(ctx, cmd, pin, out)

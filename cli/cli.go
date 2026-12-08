@@ -105,7 +105,7 @@ func NewRootCmd() *cobra.Command {
 	join := &cobra.Command{
 		Use:   "join <pin>",
 		Short: "Join a session by PIN and bootstrap this laptop's agent into the game",
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.MaximumNArgs(1),
 		RunE:  runJoin,
 	}
 	join.Flags().String("name", "", "client name used for the branch (default: agent)")
@@ -178,7 +178,7 @@ func NewRootCmd() *cobra.Command {
 		RunE: runElect,
 	}
 	elect.Flags().String("name", "", "elector name (default: session branch or $USER)")
-	elect.Flags().String("harness", "", "harness CLI: claude|codex|cursor (default: first installed)")
+	elect.Flags().String("harness", "", "harness CLI: claude|codex|grok (default: first installed)")
 	elect.Flags().String("model", "", "optional model override")
 	elect.Flags().Bool("revoke", false, "revoke the current harness-runner election")
 	elect.Flags().Bool("self", false, "self-elect as local conductor (no remote box; host-leave path)")
@@ -242,7 +242,7 @@ func addHostFlags(cmd *cobra.Command) {
 	cmd.Flags().String("brief", "", "same as --prompt")
 	cmd.Flags().String("seed", "", "optional local directory to seed canonical from")
 	cmd.Flags().String("seed-url", "", "optional git remote URL to seed canonical from")
-	cmd.Flags().String("conductor", "", "harness CLI for the conductor fleet: claude|codex|cursor")
+	cmd.Flags().String("conductor", "", "harness CLI for the conductor fleet: claude|codex|grok")
 	cmd.Flags().String("model", "", "optional model override for the harness CLI")
 	cmd.Flags().Bool("once", false, "start session, print join info, and exit (tests / scripting)")
 	cmd.Flags().Bool("serve-only", false, "cloud-box mode: serve canonical + track main, but defer merging to the elected conductor (no local harness)")
@@ -344,6 +344,10 @@ func rootPinGuidance(root *cobra.Command, args []string) string {
 	return ""
 }
 
+type plainError string
+
+func (e plainError) Error() string { return string(e) }
+
 func Run(args []string, out, errW io.Writer) int {
 	setupTracing()
 	root := NewRootCmd()
@@ -355,6 +359,11 @@ func Run(args []string, out, errW io.Writer) int {
 	root.SetOut(out)
 	root.SetErr(errW)
 	if err := root.Execute(); err != nil {
+		var plain plainError
+		if errors.As(err, &plain) {
+			fmt.Fprintf(errW, "\n%s\n\n", plain)
+			return 1
+		}
 		fmt.Fprintln(errW, "error:", err)
 		return 1
 	}

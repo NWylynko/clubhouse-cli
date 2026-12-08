@@ -139,7 +139,7 @@ func nameOr(name string) string {
 func signedInLine(client *controlplane.Client) string {
 	saved, _, ok := account.Open(client).Status()
 	if !ok {
-		return "not signed in · `club login` (optional)"
+		return ""
 	}
 	return "signed in as " + nameOr(saved.DisplayName)
 }
