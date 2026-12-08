@@ -20,5 +20,12 @@ if ! command -v curl >/dev/null 2>&1; then
 	exit 1
 fi
 
+installer="$(mktemp)"
+trap 'rm -f "$installer"' EXIT
+if ! curl -fsSL -o "$installer" "$SITE/install.sh"; then
+	echo "club: could not fetch the installer from $SITE/install.sh" >&2
+	exit 1
+fi
+
 echo "club: updating the $BIN in $DEST"
-curl -fsSL "$SITE/install.sh" | CLUB_INSTALL_DIR="$DEST" sh
+CLUB_INSTALL_DIR="$DEST" sh "$installer"

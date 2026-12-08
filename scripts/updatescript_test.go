@@ -149,6 +149,37 @@ func TestUpdateShFetchesTheInstallerRatherThanCopyingIt(t *testing.T) {
 	}
 }
 
+func TestUpdateShFailsWhenTheInstallerCannotBeFetched(t *testing.T) {
+	requireSh(t)
+	requireCurl(t)
+	env := newUpdateEnv(t, "#!/bin/sh\necho the old one\n")
+	env.site.Close()
+	out, err := env.run()
+	if err == nil {
+		t.Fatalf("update.sh exited 0 though it never fetched the installer:\n%s", out)
+	}
+	if got := env.installedBytes(); !strings.Contains(got, "the old one") {
+		t.Fatalf("the club on PATH changed: %q", got)
+	}
+}
+
+func TestUpdateShRefusesABinaryThatFailsTheChecksum(t *testing.T) {
+	requireSh(t)
+	requireCurl(t)
+	env := newUpdateEnv(t, "#!/bin/sh\necho the old one\n")
+	sums := strings.Repeat("0", 64) + "  club-linux-amd64\n"
+	if err := os.WriteFile(filepath.Join(env.dir, "stub", "SHA256SUMS"), []byte(sums), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := env.run()
+	if err == nil {
+		t.Fatalf("update.sh installed a binary SHA256SUMS does not vouch for:\n%s", out)
+	}
+	if got := env.installedBytes(); !strings.Contains(got, "the old one") {
+		t.Fatalf("the club on PATH was replaced by an unverified binary: %q", got)
+	}
+}
+
 func requireCurl(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("curl"); err != nil {
