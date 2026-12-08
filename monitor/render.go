@@ -77,6 +77,9 @@ func Render(w io.Writer, header string, all []Status) {
 		if s.Note != "" {
 			notes = append(notes, "! "+s.Note)
 		}
+		for _, r := range s.Refused {
+			notes = append(notes, "! "+r)
+		}
 		if len(notes) > 0 {
 			fmt.Fprintf(w, "  %-6s %s\n", s.PIN, strings.Join(notes, "  |  "))
 		}

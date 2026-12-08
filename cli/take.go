@@ -146,7 +146,8 @@ func runServices(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	sess, err := controlClient(cmd).Session(context.Background(), s.PIN)
+	client := controlClient(cmd)
+	sess, err := client.Session(context.Background(), s.PIN)
 	if err != nil {
 		return err
 	}
@@ -154,6 +155,15 @@ func runServices(cmd *cobra.Command, _ []string) error {
 	now := time.Now()
 	for _, svc := range controlplane.Services {
 		fmt.Fprintf(out, "%-10s %s\n", svc, placement.Describe(sess, svc, now))
+	}
+	var ahead []string
+	if sess.Convergence != nil {
+		ahead = sess.Convergence.BranchesAhead
+	}
+	if events, err := client.AllEvents(context.Background(), s.PIN); err == nil {
+		for _, r := range controlplane.OpenRefusals(events, ahead) {
+			fmt.Fprintf(out, "%-10s %s\n", "refused", r.Line())
+		}
 	}
 	return nil
 }

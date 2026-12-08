@@ -33,6 +33,7 @@ type Status struct {
 	DevHere    int
 	DevNote    string
 	Note       string
+	Refused    []string
 	Box        string
 	Mirror     string
 	Services   map[string]string
@@ -142,20 +143,23 @@ func statusFor(ctx context.Context, home, pin string, client *controlplane.Clien
 				}
 			}
 			st.Box = boxLine(sess.Box)
-			// raw endpoint ok: presence only, so sessions with no mirror skip the events read.
-			if _, mirrored := sess.Endpoints[controlplane.EndpointMirror]; mirrored {
-				if events, err := client.EventsSince(ctx, pin, 0); err == nil {
-					if ms, ok := controlplane.LatestMirrorState(events); ok {
-						st.Mirror = ms.Line(now)
-					}
-				}
-			}
 			if sess.Convergence != nil {
 				if st.Main == "-" && sess.Convergence.MainSHA != "" {
 					st.Main = short(sess.Convergence.MainSHA)
 				}
 				st.AheadNames = sess.Convergence.BranchesAhead
 				st.Ahead = len(st.AheadNames)
+			}
+			if events, err := client.AllEvents(ctx, pin); err == nil {
+				// raw endpoint ok: presence only, so sessions with no mirror show no mirror line.
+				if _, mirrored := sess.Endpoints[controlplane.EndpointMirror]; mirrored {
+					if ms, ok := controlplane.LatestMirrorState(events); ok {
+						st.Mirror = ms.Line(now)
+					}
+				}
+				for _, r := range controlplane.OpenRefusals(events, st.AheadNames) {
+					st.Refused = append(st.Refused, r.Line())
+				}
 			}
 		} else if st.Note == "" {
 			st.Note = "control: " + err.Error()
