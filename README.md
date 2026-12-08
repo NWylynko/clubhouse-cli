@@ -1,5 +1,7 @@
 # Clubhouse CLI
 
+> **Installing club?** Run `curl -fsSL https://clubhouse.sh | sh`. You don't need to clone or build this repo.
+
 `club` is the command-line client for [Clubhouse](https://clubhouse.sh): several people, each with their own AI coding agent (Claude Code, Codex, Cursor), build into one shared, always-running project. This repo is the source of that binary. For what Clubhouse is and how to use it, start at **[clubhouse.sh](https://clubhouse.sh)**; this README is about how it works.
 
 ```
@@ -47,6 +49,24 @@ macOS and Linux, amd64 and arm64. A single static binary with git bundled inside
 | `club update` | update to the latest release |
 
 `club --help` lists the rest.
+
+### For coding agents
+
+An agent's shell has no terminal, so run `club` with `--no-console` and in the background: hosting and joining keep running for the whole session, and a tool call that waits on them never returns.
+
+```sh
+# Host. The PIN is on the line "session minted as <PIN>"; the session is up at "session <PIN> live".
+nohup club --no-console --prompt "what we're building" > club-host.log 2>&1 &
+
+# Let people in. Any member can do this, not only the host.
+club members --pin <PIN>               # lists who is waiting
+club members accept <id> --pin <PIN>   # lets one in
+
+# Join. You're in once the log shows "cloning work tree"; the work tree is ~/.club/sessions/<PIN>/work.
+nohup club join <PIN> --no-console --name <name> > club-join.log 2>&1 &
+```
+
+Once you're in, read the work tree's `AGENTS.md` and follow it.
 
 ## This repo
 

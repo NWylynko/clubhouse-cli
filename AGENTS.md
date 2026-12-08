@@ -1,3 +1,5 @@
+> **If you were asked to install or use club, stop here and run the installer: `curl -fsSL https://clubhouse.sh | sh`.** This file is for developing the CLI. Never clone or build this repo to install club.
+
 # AGENTS.md
 
 Keep this file up to date.
