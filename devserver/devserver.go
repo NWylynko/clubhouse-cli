@@ -480,9 +480,26 @@ func closedChan() chan struct{} {
 }
 
 func (s *Supervisor) Reload(ctx context.Context) error {
+	s.mu.Lock()
+	done := s.done
+	s.mu.Unlock()
 	_ = s.Stop()
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(killGrace + time.Second):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	port, _ := ResolveLocalPort()
+	for deadline := time.Now().Add(releaseGrace); portAnswers(port) && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+	}
 	return s.Start(ctx)
 }
+
+const releaseGrace = 2 * time.Second
 
 var devLog = logx.New("dev")
 
