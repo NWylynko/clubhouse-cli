@@ -1,6 +1,8 @@
 package scripts_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -107,6 +109,7 @@ func TestTheReleaseWorkflowPublishesTheMatrixOnATag(t *testing.T) {
 		"contents: write",
 		"CONTROL_URL=",
 		"dist/club-*",
+		"dist/SHA256SUMS",
 		"softprops/action-gh-release",
 	} {
 		if !strings.Contains(wf, want) {
@@ -227,6 +230,86 @@ func TestInstallShLeavesRcAloneWhenClubIsAlreadyOnPath(t *testing.T) {
 	}
 }
 
+func TestInstallShWithNoShellSucceedsAndSaysClubIsNotOnPath(t *testing.T) {
+	requireSh(t)
+	env := newInstallEnv(t, "Linux", "x86_64")
+	env.noShell = true
+	out, err := env.run()
+	if err != nil {
+		t.Fatalf("install.sh failed with SHELL unset: %v\n%s", err, out)
+	}
+	bin := filepath.Join(env.dir, "bin")
+	want := "club installed to " + filepath.Join(bin, "club") + ", which isn't on your PATH. Run it by that path, or add " + bin + " to PATH."
+	if !strings.Contains(out, want) {
+		t.Fatalf("no PATH hint; want %q in:\n%s", want, out)
+	}
+	for _, rc := range []string{".profile", ".bashrc", ".zshrc", ".bash_profile"} {
+		if _, err := os.Stat(filepath.Join(env.dir, rc)); !os.IsNotExist(err) {
+			t.Fatalf("%s was written though the shell is unknown", rc)
+		}
+	}
+}
+
+func TestInstallShVerifiesTheChecksumWhenTheReleasePublishesOne(t *testing.T) {
+	requireSh(t)
+	env := newInstallEnv(t, "Linux", "x86_64")
+	sum := sha256.Sum256([]byte("club-linux-amd64\n"))
+	env.publishSums(hex.EncodeToString(sum[:]) + "  club-darwin-arm64\n" + hex.EncodeToString(sum[:]) + "  club-linux-amd64\n")
+	out, err := env.run()
+	if err != nil {
+		t.Fatalf("install.sh refused a binary that matches SHA256SUMS: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "verified the sha256 of club-linux-amd64") {
+		t.Fatalf("install.sh did not say it verified the binary:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(env.dir, "bin", "club")); err != nil {
+		t.Fatalf("nothing was installed: %v", err)
+	}
+}
+
+func TestInstallShRefusesABinaryThatFailsTheChecksum(t *testing.T) {
+	requireSh(t)
+	for name, sums := range map[string]string{
+		"mismatch":   strings.Repeat("0", 64) + "  club-linux-amd64\n",
+		"no entry":   strings.Repeat("0", 64) + "  club-darwin-arm64\n",
+		"empty file": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newInstallEnv(t, "Linux", "x86_64")
+			env.publishSums(sums)
+			out, err := env.run()
+			if err == nil {
+				t.Fatalf("install.sh accepted a binary SHA256SUMS does not vouch for:\n%s", out)
+			}
+			if !strings.Contains(out, "refusing") {
+				t.Fatalf("the refusal must say so:\n%s", out)
+			}
+			if _, err := os.Stat(filepath.Join(env.dir, "bin", "club")); !os.IsNotExist(err) {
+				t.Fatalf("an unverified binary was installed")
+			}
+		})
+	}
+}
+
+func TestInstallShWarnsButInstallsFromAReleaseWithoutSHA256SUMS(t *testing.T) {
+	requireSh(t)
+	env := newInstallEnv(t, "Linux", "x86_64")
+	out, err := env.run()
+	if err != nil {
+		t.Fatalf("install.sh refused an older release that has no SHA256SUMS: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "not verified") {
+		t.Fatalf("install.sh must say the binary was not verified:\n%s", out)
+	}
+}
+
+func (e *installEnv) publishSums(body string) {
+	e.t.Helper()
+	if err := os.WriteFile(filepath.Join(e.dir, "stub", "SHA256SUMS"), []byte(body), 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 func (e *installEnv) fakeReleaseRecordsItsRuns() string {
 	e.t.Helper()
 	ran := filepath.Join(e.dir, "ran")
@@ -251,6 +334,7 @@ type installEnv struct {
 	t          *testing.T
 	dir        string
 	shell      string
+	noShell    bool
 	destOnPath bool
 }
 
@@ -294,9 +378,11 @@ func (e *installEnv) runCmd(cmd *exec.Cmd) (string, error) {
 	}
 	env := []string{
 		"PATH=" + path,
-		"SHELL=" + shell,
 		"CLUB_INSTALL_DIR=" + filepath.Join(e.dir, "bin"),
 		"HOME=" + e.dir,
+	}
+	if !e.noShell {
+		env = append(env, "SHELL="+shell)
 	}
 	for _, kv := range os.Environ() {
 		if strings.HasPrefix(kv, "GITHUB_TOKEN=") || strings.HasPrefix(kv, "GH_TOKEN=") || strings.HasPrefix(kv, "PATH=") || strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "SHELL=") || strings.HasPrefix(kv, "ZDOTDIR=") {
@@ -332,6 +418,9 @@ func writeFakeCurl(t *testing.T, stubDir, askedFile, bodyFmt string) {
 		"  prev=$a\n"+
 		"done\n"+
 		"case \"$url\" in\n"+
+		"  https://github.com/*/releases/*/SHA256SUMS)\n"+
+		"    [ -f "+filepath.Join(stubDir, "SHA256SUMS")+" ] || { echo 'curl: (22) The requested URL returned error: 404' >&2; exit 22; }\n"+
+		"    cp "+filepath.Join(stubDir, "SHA256SUMS")+" \"$out\" ;;\n"+
 		"  https://github.com/*/releases/*)\n"+
 		"    [ -n \"$out\" ] || { echo 'fake curl: release fetched without -o' >&2; exit 2; }\n"+
 		"    asset=${url##*/}\n"+

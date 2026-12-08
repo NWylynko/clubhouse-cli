@@ -114,8 +114,16 @@ jobs:
         with:
           name: clubhouse-cli
           path: dist
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: |
+          set -eu
+          sha256sum club-* > SHA256SUMS
+          cat SHA256SUMS
       - name: Publish the GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/club-*
+          files: |
+            dist/club-*
+            dist/SHA256SUMS
           generate_release_notes: true
