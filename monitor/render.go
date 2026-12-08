@@ -56,6 +56,12 @@ func Render(w io.Writer, header string, all []Status) {
 		if s.DevURL != "" {
 			notes = append(notes, "dev "+s.DevURL)
 		}
+		if s.DevHere > 0 {
+			notes = append(notes, fmt.Sprintf("main's dev server runs here on port %d", s.DevHere))
+		}
+		if s.DevNote != "" {
+			notes = append(notes, "! "+s.DevNote)
+		}
 		if s.GitURL != "" {
 			notes = append(notes, "git "+s.GitURL)
 		}

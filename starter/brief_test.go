@@ -10,7 +10,7 @@ import (
 func TestTheBriefNamesTheStarterAndHowItMustRun(t *testing.T) {
 	s, _ := starter.Lookup("nextjs")
 	b := starter.Brief(s, "")
-	for _, want := range []string{"Starter: Next.js", "JavaScript / TypeScript", "official", "non-interactively", "0.0.0.0:3000"} {
+	for _, want := range []string{"Starter: Next.js", "JavaScript / TypeScript", "official", "non-interactively", "0.0.0.0", "port in PORT, defaulting to 3000"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("brief does not say %q:\n%s", want, b)
 		}

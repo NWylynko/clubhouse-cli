@@ -312,9 +312,10 @@ func (l *LogBuffer) Tail(n int) string {
 }
 
 type Supervisor struct {
-	WorkDir string
-	Command []string
-	Logs    *LogBuffer
+	WorkDir   string
+	Command   []string
+	Logs      *LogBuffer
+	FixedPort int
 
 	mu        sync.Mutex
 	cmd       *exec.Cmd
@@ -331,6 +332,42 @@ type Supervisor struct {
 	gaveUp     bool
 
 	waitingForPort bool
+	port           int
+}
+
+func (s *Supervisor) Port() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.port
+}
+
+func (s *Supervisor) fixedPort() int {
+	if p := testPort(); p > 0 {
+		return p
+	}
+	return s.FixedPort
+}
+
+func (s *Supervisor) choosePortLocked() (port int, wait bool, err error) {
+	if fixed := s.fixedPort(); fixed > 0 {
+		s.port = fixed
+		return fixed, portAnswers(fixed), nil
+	}
+	if s.port > 0 && !portAnswers(s.port) {
+		return s.port, false, nil
+	}
+	prev := s.port
+	port, err = PickSessionPort()
+	if err != nil {
+		return 0, false, err
+	}
+	if prev > 0 {
+		msg := fmt.Sprintf("port %d is taken on this machine by something else — the session's dev server moves to port %d", prev, port)
+		s.Logs.WriteLine(StreamClub, PhaseDev, msg)
+		devLog.Warnf("%s", msg)
+	}
+	s.port = port
+	return port, false, nil
 }
 
 func (s *Supervisor) Start(ctx context.Context) error {
@@ -342,8 +379,14 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	if s.Logs == nil {
 		s.Logs = &LogBuffer{}
 	}
-	port, _ := ResolveLocalPort()
-	if portAnswers(port) {
+	port, wait, err := s.choosePortLocked()
+	if err != nil {
+		s.exitErr = err
+		s.exitedAt = time.Now()
+		s.done = closedChan()
+		return err
+	}
+	if wait {
 		if !s.waitingForPort {
 			msg := fmt.Sprintf("port %d is already in use on this machine, so the dev server cannot start — "+
 				"often a dev server left behind by a club that was killed. It starts here as soon as the port is free.", port)
@@ -492,7 +535,7 @@ func (s *Supervisor) Reload(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
-	port, _ := ResolveLocalPort()
+	port := s.Port()
 	for deadline := time.Now().Add(releaseGrace); portAnswers(port) && time.Now().Before(deadline); {
 		time.Sleep(50 * time.Millisecond)
 	}

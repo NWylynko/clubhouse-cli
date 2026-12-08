@@ -3,7 +3,6 @@ package monitor
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/placement"
 	"github.com/nwylynko/clubhouse-cli/reach"
-	"github.com/nwylynko/clubhouse-cli/runtime"
 	"github.com/nwylynko/clubhouse-cli/session"
 )
 
@@ -32,6 +30,8 @@ type Status struct {
 	Remote     string
 	DevURL     string
 	DevUp      bool
+	DevHere    int
+	DevNote    string
 	Note       string
 	Refused    []string
 	Box        string
@@ -108,9 +108,12 @@ func statusFor(ctx context.Context, home, pin string, client *controlplane.Clien
 		st.Remote = "remote canonical (replica present)"
 	}
 
-	if m, live := session.LiveAt(paths.Root); live && m.DevURL != "" {
-		st.DevURL = m.DevURL
-		st.DevUp = reach.ProbeHTTP(ctx, m.DevURL)
+	if m, live := session.LiveAt(paths.Root); live {
+		if m.DevURL != "" {
+			st.DevURL = m.DevURL
+			st.DevUp = reach.ProbeHTTP(ctx, m.DevURL)
+		}
+		st.DevHere, st.DevNote = m.DevPort, m.DevNote
 	}
 
 	if client != nil {
@@ -162,12 +165,6 @@ func statusFor(ctx context.Context, home, pin string, client *controlplane.Clien
 			st.Note = "control: " + err.Error()
 		}
 	}
-	if st.DevURL == "" {
-		if url := devURL(work); url != "" {
-			st.DevURL = url
-			st.DevUp = reach.ProbeHTTP(ctx, url)
-		}
-	}
 	return st
 }
 
@@ -205,14 +202,6 @@ func short(sha string) string {
 		return sha[:7]
 	}
 	return sha
-}
-
-func devURL(work string) string {
-	port, _ := runtime.LocalDevPort(work)
-	if port <= 0 || !runtime.LocalPortListening(port) {
-		return ""
-	}
-	return fmt.Sprintf("http://127.0.0.1:%d", port)
 }
 
 func isDir(p string) bool {

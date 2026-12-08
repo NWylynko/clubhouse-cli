@@ -18,6 +18,7 @@ import (
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/netbind"
+	"github.com/nwylynko/clubhouse-cli/session"
 )
 
 const SharedEnvPath = ".club/runtime.env"
@@ -185,7 +186,7 @@ func (r *Reconciler) announceDev(ctx context.Context) {
 		return
 	}
 	log := logx.New("runtime")
-	port, _ := LocalDevPort(r.WorkDir)
+	port := r.sessionDevPort()
 	if port <= 0 {
 		return
 	}
@@ -194,7 +195,8 @@ func (r *Reconciler) announceDev(ctx context.Context) {
 		host = "127.0.0.1"
 	}
 	u := fmt.Sprintf("http://%s:%d", host, port)
-	if (r.Dev != nil && r.Dev.WaitingForPort()) || !LocalPortListening(port) {
+	supervised := r.Dev == nil || (r.Dev.Running() && !r.Dev.WaitingForPort())
+	if !supervised || !LocalPortListening(port) {
 		r.diagnoseWrongBind(log, port)
 		if r.lastDev != "" {
 			_ = r.Control.ClearEndpoint(ctx, r.PIN, controlplane.EndpointDev, r.Generation)
@@ -204,6 +206,7 @@ func (r *Reconciler) announceDev(ctx context.Context) {
 		return
 	}
 	r.saidWrongBind = false
+	_ = session.PublishSessionDev(r.PIN, port, "")
 	r.lastDev = u
 	devURL := u
 	if r.sessionDevURL != "" {
@@ -226,8 +229,25 @@ func (r *Reconciler) diagnoseWrongBind(log *logx.Logger, expect int) {
 		return
 	}
 	r.saidWrongBind = true
-	log.Warnf("dev server appears to be listening on port %d, but the session splices into %d — "+
-		"fix the framework config (Vite: server.port); the dev server must bind port %d", other, expect, expect)
+	note := WrongBindNote(other, expect)
+	log.Warnf("%s", note)
+	r.Dev.Logs.WriteLine(devserver.StreamClub, devserver.PhaseDev, "club: "+note)
+	_ = session.PublishSessionDev(r.PIN, expect, note)
+}
+
+func WrongBindNote(bound, want int) string {
+	return fmt.Sprintf("the session's dev server ignored PORT=%d and is listening on port %d, so the session site does not serve it "+
+		"(and never serves whatever else is on %d). The dev command must read the port from PORT and default to %d only when it is unset — "+
+		"Vite: server: { port: Number(process.env.PORT) || %d, strictPort: true }",
+		want, bound, bound, devserver.DefaultPort, devserver.DefaultPort)
+}
+
+func (r *Reconciler) sessionDevPort() int {
+	if r.Dev != nil {
+		return r.Dev.Port()
+	}
+	port, _ := LocalDevPort(r.WorkDir)
+	return port
 }
 
 func listenPortClaimedInLogs(logs string, expect int) int {

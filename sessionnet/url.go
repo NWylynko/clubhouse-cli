@@ -6,9 +6,13 @@ import (
 	"hash/fnv"
 	"net"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/nwylynko/clubhouse-cli/session"
 )
 
 const Scheme = "club"
@@ -97,19 +101,126 @@ func devLocalPort(pin string, attempt int) int {
 	return 20000 + int(h.Sum32()%40000)
 }
 
+var (
+	localMu      sync.Mutex
+	localTargets = map[string]func() string{}
+	localConns   = map[string]map[net.Conn]struct{}{}
+)
+
+func ServeLocally(pin, service string, target func() string) {
+	key := routeKey(pin, service)
+	localMu.Lock()
+	localTargets[key] = target
+	stale := localConns[key]
+	delete(localConns, key)
+	localMu.Unlock()
+	closeAll(stale)
+}
+
+func StopServingLocally(pin, service string) {
+	key := routeKey(pin, service)
+	localMu.Lock()
+	delete(localTargets, key)
+	stale := localConns[key]
+	delete(localConns, key)
+	localMu.Unlock()
+	closeAll(stale)
+}
+
+func closeAll(conns map[net.Conn]struct{}) {
+	for c := range conns {
+		_ = c.Close()
+	}
+}
+
+func dialLocal(ctx context.Context, pin, service string) (net.Conn, bool, error) {
+	key := routeKey(pin, service)
+	localMu.Lock()
+	target := localTargets[key]
+	localMu.Unlock()
+	if target == nil {
+		return nil, false, nil
+	}
+	addr := target()
+	if addr == "" {
+		return nil, true, fmt.Errorf("sessionnet: %s's %s runs on this machine but has no port yet", pin, service)
+	}
+	var d net.Dialer
+	c, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, true, err
+	}
+	localMu.Lock()
+	if localTargets[key] == nil {
+		localMu.Unlock()
+		_ = c.Close()
+		return nil, false, nil
+	}
+	if localConns[key] == nil {
+		localConns[key] = map[net.Conn]struct{}{}
+	}
+	localConns[key][c] = struct{}{}
+	localMu.Unlock()
+	return &localConn{Conn: c, key: key}, true, nil
+}
+
+type localConn struct {
+	net.Conn
+	key  string
+	once sync.Once
+}
+
+func (c *localConn) Close() error {
+	c.once.Do(func() {
+		localMu.Lock()
+		delete(localConns[c.key], c.Conn)
+		localMu.Unlock()
+	})
+	return c.Conn.Close()
+}
+
+const sitePortFile = "site-port"
+
+func rememberedSitePort(pin string) int {
+	b, err := os.ReadFile(filepath.Join(session.ForPin(pin).Root, sitePortFile))
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || n <= 0 || n > 65535 {
+		return 0
+	}
+	return n
+}
+
+func rememberSitePort(pin string, port int) {
+	root := session.ForPin(pin).Root
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(root, sitePortFile), []byte(strconv.Itoa(port)+"\n"), 0o644)
+}
+
 func forwardFor(ctx context.Context, pin, service, relay string, key Key, direct func(string) string, ticket func(string) (string, error)) (*Forwarder, error) {
 	cfg := ForwarderConfig{Relay: relay, PIN: pin, Service: service, Key: key, Direct: direct, Ticket: ticket}
 	if service != "dev" {
 		return Forward(ctx, cfg)
 	}
 	var err error
+	candidates := make([]int, 0, devPortAttempts+1)
+	if p := rememberedSitePort(pin); p > 0 {
+		candidates = append(candidates, p)
+	}
 	for attempt := 0; attempt < devPortAttempts; attempt++ {
-		port := devLocalPort(pin, attempt)
+		candidates = append(candidates, devLocalPort(pin, attempt))
+	}
+	for _, port := range candidates {
 		cfg.Addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 		cfg.AlsoAddr = []string{net.JoinHostPort("::1", strconv.Itoa(port))}
 		cfg.LocalHost = net.JoinHostPort(DevLocalHost(pin), strconv.Itoa(port))
 		var f *Forwarder
 		if f, err = Forward(ctx, cfg); err == nil {
+			rememberSitePort(pin, port)
 			return f, nil
 		}
 	}

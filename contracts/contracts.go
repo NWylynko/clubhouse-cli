@@ -189,7 +189,7 @@ lists your branch as refused, it did not land: `+"`"+`club sync`+"`"+`, resolve,
 
 - **`+"`"+`club site`+"`"+`** prints the URL the session's site is on from this machine. It
   serves `+"`"+`main`+"`"+`: everyone's merged work, not yours. After a sync, this is where you
-  check your change landed and still works alongside everyone else's.
+  check your change landed and still works alongside everyone else's. The URL never changes.
 - **`+"`"+`club dev-setup`+"`"+`** prints how to install and run *this branch*. Nothing serves
   your branch until you do, so it is the only way to see unsynced work.
 
@@ -210,9 +210,10 @@ drives git for you; that is the whole point of it.
 
 ## Runtime coherence
 
-- The dev server binds port 3000. Full stop. Frameworks that honour `+"`"+`PORT`+"`"+` get it
-  from club; Vite and similar must set `+"`"+`server.port`+"`"+` (or the ecosystem
-  equivalent) to 3000. Do not move it — the session-network splice dials 3000.
+- The dev server reads its port from `+"`"+`PORT`+"`"+` and defaults to 3000 when it is unset; never
+  hard-code it (Vite: `+"`"+`server: { port: Number(process.env.PORT) || 3000, strictPort: true }`+"`"+`).
+  Your branch runs on 3000; the session's copy of main may run beside it on this machine,
+  on a port club picks and passes in `+"`"+`PORT`+"`"+`.
 - Shared env goes in `+"`"+`.club/runtime.env`+"`"+` (tracked). The host materializes
   `+"`"+`.env`+"`"+` from it and restarts the dev server when it changes; everyone agrees via sync.
   A `+"`"+`PORT=`+"`"+` line there does not choose the splice target.

@@ -403,7 +403,7 @@ Hard rules:
 - Leave the project runnable: a dev script in package.json (or the ecosystem's equivalent) and a committed lockfile.
 - Do not start a dev server or any other long-running process. Install dependencies if you need to, but exit when the files are written.
 - Dependencies and build output are already gitignored; leave those rules alone.
-- The dev server must listen on port 3000 and accept connections from outside localhost — club's box and session-network splice dial 127.0.0.1:3000, not the framework default. Next.js and similar stacks honor PORT=3000; Vite does NOT — set server.port to 3000 and server.host to true in vite.config (or the ecosystem equivalent).
+- The dev server must read its port from the PORT environment variable, default to 3000 when PORT is unset, and accept connections from outside localhost — club runs it on the port it passes in PORT, which is often not 3000. Never hard-code the port. Next.js and similar stacks honor PORT already; Vite does NOT — in vite.config set server: { port: Number(process.env.PORT) || 3000, strictPort: true, host: true } (or the ecosystem equivalent).
 - Teammates open the dev server through club, so it will see requests with a Host header like "<pin>.club.localhost:<port>" rather than localhost. If the framework gates on that (Next.js allowedDevOrigins, Vite server.allowedHosts), allow "*.club.localhost" in the dev config.`
 
 func scaffoldPrompt(brief string) string {
