@@ -621,6 +621,11 @@ func describe(e controlplane.Event) string {
 			line += fmt.Sprintf(" (%d conflict(s) resolved)", n)
 		}
 		return line
+	case controlplane.EventMergeRefused:
+		if r, ok := controlplane.MergeRefusalOf(e); ok {
+			return styleWarn.Render(r.Line())
+		}
+		return styleWarn.Render("a merge was refused")
 	case "error.detected":
 		return styleWarn.Render("dev server error detected")
 	case "error.resolved":

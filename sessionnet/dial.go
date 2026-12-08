@@ -252,7 +252,7 @@ func (f *Forwarder) acceptOn(ctx context.Context, ln net.Listener) {
 		}
 		go func() {
 			defer local.Close()
-			remote, err := d.Dial(ctx, f.cfg.Service)
+			remote, err := f.dial(ctx, d)
 			if err != nil {
 				lastForwardErr.Store(routeKey(f.cfg.PIN, f.cfg.Service), err)
 				logx.New("sessionnet").Warnf("%s: %s forwarder: %v", f.cfg.PIN, f.cfg.Service, err)
@@ -265,6 +265,13 @@ func (f *Forwarder) acceptOn(ctx context.Context, ln net.Listener) {
 			<-done
 		}()
 	}
+}
+
+func (f *Forwarder) dial(ctx context.Context, d *Dialer) (net.Conn, error) {
+	if c, local, err := dialLocal(ctx, f.cfg.PIN, f.cfg.Service); local {
+		return c, err
+	}
+	return d.Dial(ctx, f.cfg.Service)
 }
 
 func RewriteHostPort(rawURL, hostPort string) (string, error) {

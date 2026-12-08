@@ -18,6 +18,7 @@ type HolderOptions struct {
 	PIN             string
 	Key             sessionnet.Key
 	LocalPort       int
+	Port            func() int
 	DirectListener  net.Listener
 	DirectAdvertise string
 	Ticket          func() (string, error)
@@ -25,6 +26,8 @@ type HolderOptions struct {
 
 type Holder struct {
 	ln     net.Listener
+	pin    string
+	port   func() int
 	url    string
 	direct string
 	cancel context.CancelFunc
@@ -38,7 +41,12 @@ func StartHolder(ctx context.Context, opt HolderOptions) (*Holder, error) {
 	if opt.Relay == "" {
 		return nil, errors.New("devserver: no relay address")
 	}
-	if opt.LocalPort <= 0 {
+	port := opt.Port
+	if port == nil {
+		fixed := opt.LocalPort
+		port = func() int { return fixed }
+	}
+	if port() <= 0 {
 		return nil, errors.New("devserver: no local dev port to publish")
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -52,14 +60,22 @@ func StartHolder(ctx context.Context, opt HolderOptions) (*Holder, error) {
 		return nil, fmt.Errorf("publish the dev server onto the session network: %w", err)
 	}
 	h := &Holder{
-		ln: ln, cancel: cancel, conns: map[net.Conn]struct{}{},
+		ln: ln, cancel: cancel, conns: map[net.Conn]struct{}{}, pin: opt.PIN, port: port,
 		url:    sessionnet.FormatURL(opt.PIN, "dev", ""),
 		direct: sessionnet.DirectAddr(ln),
 	}
-	target := net.JoinHostPort("127.0.0.1", strconv.Itoa(opt.LocalPort))
-	go h.accept(ctx, target)
-	logx.New("dev").Infof("dev server published on the session network: %s → %s", h.url, target)
+	go h.accept(ctx)
+	sessionnet.ServeLocally(opt.PIN, "dev", h.Target)
+	logx.New("dev").Infof("dev server published on the session network: %s → %s", h.url, h.Target())
 	return h, nil
+}
+
+func (h *Holder) Target() string {
+	p := h.port()
+	if p <= 0 {
+		return ""
+	}
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(p))
 }
 
 func (h *Holder) URL() string { return h.url }
@@ -72,6 +88,7 @@ func (h *Holder) Close() error {
 	}
 	h.once.Do(func() {
 		h.cancel()
+		sessionnet.StopServingLocally(h.pin, "dev")
 		_ = h.ln.Close()
 		h.mu.Lock()
 		for c := range h.conns {
@@ -83,7 +100,7 @@ func (h *Holder) Close() error {
 	return nil
 }
 
-func (h *Holder) accept(ctx context.Context, target string) {
+func (h *Holder) accept(ctx context.Context) {
 	log := logx.New("dev")
 	for {
 		c, err := h.ln.Accept()
@@ -100,6 +117,7 @@ func (h *Holder) accept(ctx context.Context, target string) {
 				h.mu.Unlock()
 				c.Close()
 			}()
+			target := h.Target()
 			var d net.Dialer
 			up, err := d.DialContext(ctx, "tcp", target)
 			if err != nil {

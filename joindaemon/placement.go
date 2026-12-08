@@ -23,6 +23,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/placement"
 	"github.com/nwylynko/clubhouse-cli/runfile"
 	"github.com/nwylynko/clubhouse-cli/runtime"
+	"github.com/nwylynko/clubhouse-cli/session"
 	"github.com/nwylynko/clubhouse-cli/sessionnet"
 )
 
@@ -70,6 +71,7 @@ func (j *Joined) stopService(_ context.Context, service string) error {
 			_ = j.dev.Stop()
 			j.dev = nil
 		}
+		_ = session.PublishSessionDev(j.Session.PIN, 0, "")
 	case controlplane.ServiceConductor:
 		if j.fleetLogs != nil {
 			j.fleetLogs.Close()
@@ -185,13 +187,12 @@ func (j *Joined) startDev(ctx context.Context) error {
 		_ = sup.Stop()
 		return fmt.Errorf("start dev: %w", err)
 	} else if sessNet != nil {
-		port, why := runtime.LocalDevPort(work)
-		if port <= 0 {
+		if sup.Port() <= 0 {
 			_ = sup.Stop()
-			return fmt.Errorf("start dev: no local dev port to publish — %s", why)
+			return fmt.Errorf("start dev: the dev server has no port to publish")
 		}
 		opt := devserver.HolderOptions{
-			Relay: sessNet.Relay, PIN: sessNet.PIN, Key: sessNet.Key, LocalPort: port, Ticket: sessNet.Ticket,
+			Relay: sessNet.Relay, PIN: sessNet.PIN, Key: sessNet.Key, Port: sup.Port, Ticket: sessNet.Ticket,
 		}
 		if sessNet.Direct {
 			if dln, advHost, err := netbind.ListenAdvertise(netbind.BindForControl(j.Control.Base), 0); err == nil {

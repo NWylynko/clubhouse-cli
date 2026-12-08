@@ -2,11 +2,19 @@ package devserver
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"net"
+	"strconv"
 	"strings"
 	"sync/atomic"
 )
 
 const DefaultPort = 3000
+
+const (
+	SessionPortMin = 10000
+	SessionPortMax = 65000
+)
 
 var testLocalPort atomic.Int64
 
@@ -20,6 +28,29 @@ func ResolveLocalPort() (int, string) {
 		return int(p), "test override"
 	}
 	return DefaultPort, ""
+}
+
+func testPort() int { return int(testLocalPort.Load()) }
+
+const pickAttempts = 64
+
+func PickSessionPort() (int, error) {
+	var lastErr error
+	for i := 0; i < pickAttempts; i++ {
+		port := SessionPortMin + rand.IntN(SessionPortMax-SessionPortMin)
+		if portAnswers(port) {
+			continue
+		}
+		ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		_ = ln.Close()
+		return port, nil
+	}
+	return 0, fmt.Errorf("no free port for the session's dev server in %d–%d after %d tries: %v",
+		SessionPortMin, SessionPortMax, pickAttempts, lastErr)
 }
 
 func WithPortEnv(base []string, port int) []string {

@@ -450,6 +450,9 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		}
 	}
 	dev := &devserver.Supervisor{WorkDir: host.Work, Logs: logs}
+	if opt.BoxBoot {
+		dev.FixedPort = devserver.DefaultPort
+	}
 
 	id := sbGit.SessionIdentity("host", pin)
 	brains := resolveBrains(opt, log)
@@ -648,14 +651,37 @@ func (r *Running) StartDev(ctx context.Context, install, dev []string) error {
 		go watchDevStartup(ctx, r.Dev, dev, r.logs, log)
 	}
 	r.startDevHolder(ctx, log)
-	devPort, _ := runtime.LocalDevPort(r.Host.Work)
-	if err := session.PublishDevURL(r.PIN, fmt.Sprintf("http://127.0.0.1:%d", devPort)); err != nil {
-		log.Warnf("could not publish the dev URL for `club site`: %v", err)
-	}
+	r.publishSiteURL(ctx, log)
 	if r.Runtime != nil {
 		r.Runtime.AnnounceDev(ctx)
 	}
 	return nil
+}
+
+func (r *Running) publishSiteURL(ctx context.Context, log *logx.Logger) {
+	url := ""
+	if r.sessionNet != nil {
+		var ticket func(string) (string, error)
+		if r.Control != nil {
+			ticket = r.Control.DialTicket(r.PIN)
+		}
+		u, err := sessionnet.LocalURL(ctx, sessionnet.FormatURL(r.PIN, "dev", ""), r.sessionNet.Relay, r.sessionNet.Key, nil, ticket)
+		if err != nil {
+			log.Warnf("no stable local address for the session site: %v", err)
+		}
+		url = u
+	}
+	if url == "" {
+		if port := r.Dev.Port(); port > 0 {
+			url = fmt.Sprintf("http://127.0.0.1:%d", port)
+		}
+	}
+	if url == "" {
+		return
+	}
+	if err := session.PublishDevURL(r.PIN, url); err != nil {
+		log.Warnf("could not publish the dev URL for `club site`: %v", err)
+	}
 }
 
 func (r *Running) KeepDevAlive(ctx context.Context, mainAdvanced bool) {
@@ -1002,13 +1028,12 @@ func (r *Running) startDevHolder(ctx context.Context, log *logx.Logger) {
 	if r.devHolder != nil {
 		return
 	}
-	port, why := runtime.LocalDevPort(r.Host.Work)
-	if port <= 0 {
-		log.Warnf("dev server is not on the session network — %s", why)
+	if r.Dev.Port() <= 0 {
+		log.Warnf("dev server is not on the session network — it has no port yet")
 		return
 	}
 	opt := devserver.HolderOptions{
-		Relay: r.sessionNet.Relay, PIN: r.PIN, Key: r.sessionNet.Key, LocalPort: port,
+		Relay: r.sessionNet.Relay, PIN: r.PIN, Key: r.sessionNet.Key, Port: r.Dev.Port,
 	}
 	if r.Control != nil {
 		opt.Ticket = r.Control.HolderTicket(r.PIN, "dev")

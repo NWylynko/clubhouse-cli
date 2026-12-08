@@ -241,6 +241,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		defer t.Stop()
 		tick := 0
 		fleetHere := true
+		lastAhead := ""
 		for {
 			select {
 			case <-ctx.Done():
@@ -276,10 +277,13 @@ func runHost(cmd *cobra.Command, _ []string) error {
 				if runsFleet {
 					if ahead, err := r.Host.BranchesAheadOfMain(ctx); err != nil {
 						log.Warnf("tick %d: list branches ahead: %v", tick, err)
-					} else if len(ahead) > 0 {
-						log.Infof("tick %d: %d branch(es) ahead of main: %s", tick, len(ahead), strings.Join(ahead, ", "))
-					} else {
-						log.Debugf("tick %d: nothing ahead of main", tick)
+					} else if now := strings.Join(ahead, ", "); now != lastAhead {
+						lastAhead = now
+						if len(ahead) > 0 {
+							log.Infof("tick %d: %d branch(es) ahead of main: %s", tick, len(ahead), now)
+						} else {
+							log.Debugf("tick %d: nothing ahead of main", tick)
+						}
 					}
 					if err := r.Fleet.TickRoles(ctx); err != nil {
 						log.Warnf("tick %d: fleet tick: %v", tick, err)
