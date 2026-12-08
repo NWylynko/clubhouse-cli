@@ -280,6 +280,7 @@ var PublishableEvents = map[string]bool{
 	EventMergeApplied:    true,
 	EventMirrorFailed:    true,
 	EventMirrorRecovered: true,
+	EventMergeRefused:    true,
 }
 
 type EventPost struct {

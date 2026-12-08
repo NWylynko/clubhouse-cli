@@ -182,7 +182,8 @@ to publish a tree with markers in it, so an unresolved conflict stops at your
 machine instead of reaching the team.
 
 The intent note is not paperwork: when your change does collide, it is what the
-merger reads to resolve it well. Say what you changed and why.
+merger reads to resolve it well. Say what you changed and why. If `+"`"+`club services`+"`"+`
+lists your branch as refused, it did not land: `+"`"+`club sync`+"`"+`, resolve, and sync again.
 
 ## Seeing it run
 

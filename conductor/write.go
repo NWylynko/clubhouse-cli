@@ -17,14 +17,6 @@ func writeFileOS(root, rel, body string) error {
 	return os.WriteFile(path, []byte(body), 0o644)
 }
 
-func readWorkFile(root, rel string) (string, error) {
-	b, err := os.ReadFile(filepath.Join(root, rel))
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
-}
-
 func conflictMarkerFiles(ctx context.Context, dir string) []string {
 	out, _ := sbGit.Output(ctx, dir, "grep", "-lI", "--no-color", "-e", "^<<<<<<< ", "-e", "^>>>>>>> ")
 	seen := map[string]bool{}
@@ -37,29 +29,4 @@ func conflictMarkerFiles(ctx context.Context, dir string) []string {
 		}
 	}
 	return files
-}
-
-func stripConflictMarkers(body string) string {
-	lines := strings.Split(body, "\n")
-	out := make([]string, 0, len(lines))
-	const (
-		normal = iota
-		ours
-		theirs
-	)
-	state := normal
-	for _, ln := range lines {
-		switch {
-		case strings.HasPrefix(ln, "<<<<<<< "):
-			state = ours
-		case state != normal && strings.HasPrefix(ln, "======="):
-			state = theirs
-		case state != normal && strings.HasPrefix(ln, ">>>>>>> "):
-			state = normal
-		case state == ours:
-		default:
-			out = append(out, ln)
-		}
-	}
-	return strings.Join(out, "\n")
 }

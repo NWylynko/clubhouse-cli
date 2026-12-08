@@ -132,6 +132,10 @@ type Merger struct {
 	Control      *controlplane.Client
 	PIN          string
 	States       *StateBoard
+
+	refusedMu   sync.Mutex
+	refused     map[string]string
+	markersSeen string
 }
 
 func (m *Merger) harnessName() string {
@@ -148,9 +152,9 @@ func (m *Merger) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(ahead) > 0 {
-		m.States.Working(RoleMerger, "merging "+ahead[0])
-		err := m.mergeBranch(ctx, ahead[0])
+	if branch, ok := m.nextToMerge(ctx, ahead); ok {
+		m.States.Working(RoleMerger, "merging "+branch)
+		err := m.mergeBranch(ctx, branch)
 		m.States.Idle(RoleMerger)
 		if err != nil {
 			return err
@@ -188,35 +192,31 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 	}
 
 	conflicted := listConflicted(ctx, m.Host.Work)
-	if m.Resolve != nil {
-		mergerLog.Infof("conflict merging %s — %s resolving %d file(s): %s",
-			branch, m.harnessName(), len(conflicted), strings.Join(conflicted, ", "))
-		m.States.Working(RoleMerger, fmt.Sprintf("%s resolving %d conflict(s) on %s",
-			m.harnessName(), len(conflicted), branch))
-		m.HarnessCalls.Add(1)
-		files, rerr := m.Resolve(ctx, m.Host.Work, branch, intent, conflicted)
-		if rerr != nil {
-			mergerLog.Warnf("%s could not resolve %s: %v — aborting this merge, will retry next tick",
-				m.harnessName(), branch, rerr)
-			_ = c.Run(ctx, "merge", "--abort")
-			return rerr
-		}
-		for path, body := range files {
-			if werr := writeFile(m.Host.Work, path, body); werr != nil {
-				_ = c.Run(ctx, "merge", "--abort")
-				return werr
-			}
-			_ = c.Run(ctx, "add", path)
-		}
-		mergerLog.Infof("%s resolved %d file(s) on %s — committing to main", m.harnessName(), len(files), branch)
-	} else {
-		mergerLog.Infof("conflict merging %s — no harness available, taking the incoming side for %d file(s): %s",
-			branch, len(conflicted), strings.Join(conflicted, ", "))
-		for _, path := range conflicted {
-			_ = c.Run(ctx, "checkout", "--theirs", path)
-			_ = c.Run(ctx, "add", path)
-		}
+	if m.Resolve == nil {
+		_ = c.Run(ctx, "merge", "--abort")
+		m.refuse(ctx, branch, controlplane.RefusedNoAgent, conflicted)
+		return nil
 	}
+	mergerLog.Infof("conflict merging %s — %s resolving %d file(s): %s",
+		branch, m.harnessName(), len(conflicted), strings.Join(conflicted, ", "))
+	m.States.Working(RoleMerger, fmt.Sprintf("%s resolving %d conflict(s) on %s",
+		m.harnessName(), len(conflicted), branch))
+	m.HarnessCalls.Add(1)
+	files, rerr := m.Resolve(ctx, m.Host.Work, branch, intent, conflicted)
+	if rerr != nil {
+		mergerLog.Warnf("%s could not resolve %s: %v", m.harnessName(), branch, rerr)
+		_ = c.Run(ctx, "merge", "--abort")
+		m.refuse(ctx, branch, controlplane.RefusedAgentFailed, conflicted)
+		return nil
+	}
+	for path, body := range files {
+		if werr := writeFile(m.Host.Work, path, body); werr != nil {
+			_ = c.Run(ctx, "merge", "--abort")
+			return werr
+		}
+		_ = c.Run(ctx, "add", path)
+	}
+	mergerLog.Infof("%s resolved %d file(s) on %s — committing to main", m.harnessName(), len(files), branch)
 	msg := fmt.Sprintf("merge %s into main", branch)
 	if intent != "" {
 		msg += "\n\nClub-Intent: " + intent
@@ -248,38 +248,32 @@ func (m *Merger) sweepMainMarkers(ctx context.Context) error {
 	if len(marked) == 0 {
 		return nil
 	}
+	mainSHA := m.tipOf(ctx, "main")
+	if m.markersReported(mainSHA) {
+		return nil
+	}
 
-	if m.Resolve != nil {
-		mergerLog.Infof("main carries leftover conflict markers in %d file(s): %s — %s healing",
-			len(marked), strings.Join(marked, ", "), m.harnessName())
-		m.States.Working(RoleMerger, fmt.Sprintf("%s healing conflict markers on main (%d file(s))",
-			m.harnessName(), len(marked)))
-		defer m.States.Idle(RoleMerger)
-		m.HarnessCalls.Add(1)
-		files, rerr := m.Resolve(ctx, m.Host.Work, "main (committed conflict markers)", "", marked)
-		if rerr != nil {
-			mergerLog.Warnf("%s could not heal markers: %v — will retry next tick", m.harnessName(), rerr)
-			return rerr
+	if m.Resolve == nil {
+		m.reportMarkers(ctx, marked)
+		return nil
+	}
+	mergerLog.Infof("main carries leftover conflict markers in %d file(s): %s — %s healing",
+		len(marked), strings.Join(marked, ", "), m.harnessName())
+	m.States.Working(RoleMerger, fmt.Sprintf("%s healing conflict markers on main (%d file(s))",
+		m.harnessName(), len(marked)))
+	defer m.States.Idle(RoleMerger)
+	m.HarnessCalls.Add(1)
+	files, rerr := m.Resolve(ctx, m.Host.Work, "main (committed conflict markers)", "", marked)
+	if rerr != nil {
+		mergerLog.Warnf("%s could not heal markers: %v", m.harnessName(), rerr)
+		m.reportMarkers(ctx, marked)
+		return nil
+	}
+	for path, body := range files {
+		if werr := writeFile(m.Host.Work, path, body); werr != nil {
+			return werr
 		}
-		for path, body := range files {
-			if werr := writeFile(m.Host.Work, path, body); werr != nil {
-				return werr
-			}
-			_ = c.Run(ctx, "add", path)
-		}
-	} else {
-		mergerLog.Infof("main carries leftover conflict markers in %d file(s): %s — no harness, taking the incoming side",
-			len(marked), strings.Join(marked, ", "))
-		for _, path := range marked {
-			body, err := readWorkFile(m.Host.Work, path)
-			if err != nil {
-				return err
-			}
-			if werr := writeFile(m.Host.Work, path, stripConflictMarkers(body)); werr != nil {
-				return werr
-			}
-			_ = c.Run(ctx, "add", path)
-		}
+		_ = c.Run(ctx, "add", path)
 	}
 
 	if still := conflictMarkerFiles(ctx, m.Host.Work); len(still) > 0 {
@@ -295,6 +289,74 @@ func (m *Merger) sweepMainMarkers(ctx context.Context) error {
 	mergerLog.Infof("healed conflict markers on main (%d file(s))", len(marked))
 	m.afterMainAdvanced()
 	return nil
+}
+
+func (m *Merger) tipOf(ctx context.Context, branch string) string {
+	out, err := sbGit.Output(ctx, m.Host.Bare, "rev-parse", "refs/heads/"+branch)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+func (m *Merger) nextToMerge(ctx context.Context, ahead []string) (string, bool) {
+	m.refusedMu.Lock()
+	defer m.refusedMu.Unlock()
+	for _, branch := range ahead {
+		at, wasRefused := m.refused[branch]
+		if !wasRefused {
+			return branch, true
+		}
+		if tip := m.tipOf(ctx, branch); tip != at {
+			delete(m.refused, branch)
+			return branch, true
+		}
+	}
+	return "", false
+}
+
+func (m *Merger) refuse(ctx context.Context, branch string, reason controlplane.MergeRefusedReason, conflicted []string) {
+	tip := m.tipOf(ctx, branch)
+	m.refusedMu.Lock()
+	if m.refused == nil {
+		m.refused = map[string]string{}
+	}
+	m.refused[branch] = tip
+	m.refusedMu.Unlock()
+
+	why := "no merger agent is running"
+	if reason == controlplane.RefusedAgentFailed {
+		why = m.harnessName() + " could not resolve it"
+	}
+	mergerLog.Warnf("%s conflicts with main in %s and %s — main is unchanged and %s was NOT merged. "+
+		"Its member must run `club sync`, resolve the conflict in its work tree, and sync again; "+
+		"the merger tries %s again once it moves",
+		branch, strings.Join(conflicted, ", "), why, branch, branch)
+	m.publishRefused(ctx, controlplane.MergeRefusal{Branch: branch, SHA: tip, Reason: reason, Files: conflicted})
+}
+
+func (m *Merger) markersReported(mainSHA string) bool {
+	m.refusedMu.Lock()
+	defer m.refusedMu.Unlock()
+	return mainSHA != "" && m.markersSeen == mainSHA
+}
+
+func (m *Merger) reportMarkers(ctx context.Context, marked []string) {
+	mainSHA := m.tipOf(ctx, "main")
+	m.refusedMu.Lock()
+	m.markersSeen = mainSHA
+	m.refusedMu.Unlock()
+	mergerLog.Warnf("main carries leftover conflict markers in %s and no merger agent can heal them — main is left as it is. "+
+		"The next member to run `club sync` gets these files in its work tree and must resolve them before its sync goes through",
+		strings.Join(marked, ", "))
+	m.publishRefused(ctx, controlplane.MergeRefusal{Branch: "main", SHA: mainSHA, Reason: controlplane.RefusedMarkersOnMain, Files: marked})
+}
+
+func (m *Merger) publishRefused(ctx context.Context, r controlplane.MergeRefusal) {
+	if m.Control == nil || m.PIN == "" {
+		return
+	}
+	m.Control.PublishEventBestEffort(ctx, m.PIN, controlplane.EventMergeRefused, r.Payload())
 }
 
 func (m *Merger) publishApplied(ctx context.Context, branch, intent string, conflicts int) {
