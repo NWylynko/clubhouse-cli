@@ -46,6 +46,7 @@ macOS and Linux, amd64 and arm64. A single static binary with git bundled inside
 | `club feedback` | tell the Clubhouse team about a bug or an idea (asks before attaching anything) |
 | `club login` / `club logout` | optionally sign this computer in to a Clubhouse account, so teammates see a ✓ beside your name; nothing needs one |
 | `club whoami` / `club auth status` | who this computer is signed in as, and where the sign-in is stored (keychain or a 0600 file) |
+| `club brief` | print the brief, or `club brief "…"` to set or change it for everyone |
 | `club status` | whether this machine's join is `waiting`, `admitted`, `declined` or `not running` (`--json` for scripts) |
 | `club update` | update to the latest release |
 
@@ -58,6 +59,9 @@ An agent's shell has no terminal, so host with `--no-console` and in the backgro
 ```sh
 # Host. The PIN is on the line "session minted as <PIN>"; the session is up at "session <PIN> live".
 nohup club --no-console --prompt "what we're building" > club-host.log 2>&1 &
+
+# Set or change the brief (what we're building). Any member can.
+club brief "what we're building" --pin <PIN>
 
 # Let people in. Any member can do this, not only the host.
 club members --pin <PIN>               # lists who is waiting

@@ -65,6 +65,7 @@ the foreground of a tool call.
   Host:  nohup club --no-console --prompt "what we're building" > club-host.log 2>&1 &
          The PIN is on the log line "session minted as <PIN>"; the session is
          ready at "session <PIN> live".
+  Brief: club brief "what we're building" --pin <PIN>   sets or changes it (any member can)
   Admit: club members --pin <PIN>               lists who is waiting to join
          club members accept <id> --pin <PIN>   lets one in (any member can)
   Join:  club join <PIN> --wait --name <name>
@@ -251,7 +252,7 @@ func NewRootCmd() *cobra.Command {
 		RunE:  runUpdate,
 	}
 
-	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd())
+	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newBriefCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd())
 	return root
 }
 
