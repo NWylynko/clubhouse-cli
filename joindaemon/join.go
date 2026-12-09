@@ -131,6 +131,11 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	}
 	hostname, _ := os.Hostname()
 	sess, memberID, err := resolveJoinSession(ctx, client, opt.PIN, name, hostname, log)
+	if errors.Is(err, controlplane.ErrDeclined) {
+		if rerr := session.RecordDeclined(opt.PIN, err.Error()); rerr != nil {
+			log.Warnf("could not record that %s declined this join: %v", opt.PIN, rerr)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +208,7 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	if err := meta.Save(); err != nil {
 		return nil, err
 	}
-	if err := standup.Ready(meta); err != nil {
+	if err := standup.Ready(meta, paths.Work); err != nil {
 		log.Warnf("could not mark %s ready: %v", opt.PIN, err)
 	}
 	_ = syncengine.SaveCursors(paths.Cursors, syncengine.Cursors{

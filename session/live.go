@@ -19,7 +19,9 @@ type LiveMarker struct {
 	DevURL    string    `json:"devUrl,omitempty"`
 	DevPort   int       `json:"devPort,omitempty"`
 	DevNote   string    `json:"devNote,omitempty"`
-	ReadyAt   time.Time `json:"readyAt,omitempty"`
+	State     JoinState `json:"state,omitempty"`
+	WorkTree  string    `json:"workTree,omitempty"`
+	ReadyAt   time.Time `json:"readyAt,omitzero"`
 }
 
 type LiveEntry struct {
@@ -36,6 +38,8 @@ func WriteLive(s Session) error {
 		Role:      s.Role,
 		Branch:    BranchLabel(s.Branch),
 		StartedAt: now,
+		State:     StateAdmitted,
+		WorkTree:  ForPin(s.PIN).Work,
 		ReadyAt:   now,
 	})
 }

@@ -422,12 +422,12 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		_ = host.Close(ctx)
 		return nil, err
 	}
-	if err := standup.Ready(meta); err != nil {
-		log.Warnf("could not mark %s ready: %v", pin, err)
-	}
 	workTree := host.Work
 	if branch != "" {
 		workTree = paths.Work
+	}
+	if err := standup.Ready(meta, workTree); err != nil {
+		log.Warnf("could not mark %s ready: %v", pin, err)
 	}
 
 	logs := &devserver.LogBuffer{}

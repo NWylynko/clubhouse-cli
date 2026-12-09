@@ -378,10 +378,14 @@ func runJoin(cmd *cobra.Command, args []string) error {
 		raw = args[0]
 	}
 	pin, problem := firstrun.ParsePIN(raw)
+	wait, _ := cmd.Flags().GetBool("wait")
+	if problem == "" && wait {
+		return runJoinWait(cmd, pin, name)
+	}
 	if problem == "" {
 		return runJoinAs(cmd, pin, name)
 	}
-	if !tty {
+	if !tty || wait {
 		if raw == "" {
 			return plainError("  club join needs the PIN your teammate got when they ran `club`, like:\n\n" +
 				"      club join kx7m2p\n\n" +

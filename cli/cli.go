@@ -58,18 +58,21 @@ func join(args []string) string {
 
 var Version = "0.0.0-dev"
 
-const agentHelp = `For coding agents (no terminal): start host and join in the background, with
---no-console and a log file. Both keep running for the whole session, so never
-start them in the foreground of a tool call.
+const agentHelp = `For coding agents (no terminal): host in the background with --no-console and
+a log file. Hosting keeps running for the whole session, so never start it in
+the foreground of a tool call.
 
   Host:  nohup club --no-console --prompt "what we're building" > club-host.log 2>&1 &
          The PIN is on the log line "session minted as <PIN>"; the session is
          ready at "session <PIN> live".
   Admit: club members --pin <PIN>               lists who is waiting to join
          club members accept <id> --pin <PIN>   lets one in (any member can)
-  Join:  nohup club join <PIN> --no-console --name <name> > club-join.log 2>&1 &
-         You're in once the log shows "cloning work tree"; the work tree is
-         ~/.club/sessions/<PIN>/work. Read its AGENTS.md and follow it.
+  Join:  club join <PIN> --wait --name <name>
+         Joins in the background and waits until you're let in: prints
+         "admitted" and the work tree ~/.club/sessions/<PIN>/work (exit 0), or
+         "declined" (exit 2). If your tool call times out, run it again.
+         club status --pin <PIN> prints waiting, admitted, declined or not running.
+         Once admitted, read the work tree's AGENTS.md and follow it.
   Leave: club leave --pin <PIN>   this machine leaves; club join brings it back
   End:   club end --pin <PIN> --yes   ends it for everyone — only if your human asks`
 
@@ -125,6 +128,8 @@ func NewRootCmd() *cobra.Command {
 		RunE:  runJoin,
 	}
 	join.Flags().String("name", "", "client name used for the branch (default: agent)")
+	join.Flags().Bool("wait", false, "join in the background and wait until you're let in: prints admitted and the work tree (exit 0), declined (exit 2), or still waiting at --timeout (exit 3)")
+	join.Flags().Duration("timeout", 0, "with --wait, stop waiting after this long (e.g. 90s); the join keeps running in the background")
 	addConsoleFlag(join)
 
 	syncCmd := &cobra.Command{
@@ -248,7 +253,7 @@ func NewRootCmd() *cobra.Command {
 		RunE:  runUpdate,
 	}
 
-	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd())
+	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd())
 	return root
 }
 
@@ -375,6 +380,13 @@ func Run(args []string, out, errW io.Writer) int {
 	root.SetOut(out)
 	root.SetErr(errW)
 	if err := root.Execute(); err != nil {
+		var code exitCode
+		if errors.As(err, &code) {
+			if code.msg != "" {
+				fmt.Fprintln(errW, "error:", code.msg)
+			}
+			return code.code
+		}
 		var plain plainError
 		if errors.As(err, &plain) {
 			fmt.Fprintf(errW, "\n%s\n\n", plain)
