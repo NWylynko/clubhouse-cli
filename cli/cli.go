@@ -65,6 +65,7 @@ the foreground of a tool call.
   Host:  nohup club --no-console --prompt "what we're building" > club-host.log 2>&1 &
          The PIN is on the log line "session minted as <PIN>"; the session is
          ready at "session <PIN> live".
+  Brief: club brief "what we're building" --pin <PIN>   sets or changes it (any member can)
   Admit: club members --pin <PIN>               lists who is waiting to join
          club members accept <id> --pin <PIN>   lets one in (any member can)
   Join:  club join <PIN> --wait --name <name>
@@ -127,7 +128,7 @@ func NewRootCmd() *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE:  runJoin,
 	}
-	join.Flags().String("name", "", "client name used for the branch (default: agent)")
+	join.Flags().String("name", "", "your name in the session, also your branch (default: this computer's username, or its hostname for shared accounts like root or node)")
 	join.Flags().Bool("wait", false, "join in the background and wait until you're let in: prints admitted and the work tree (exit 0), declined (exit 2), or still waiting at --timeout (exit 3)")
 	join.Flags().Duration("timeout", 0, "with --wait, stop waiting after this long (e.g. 90s); the join keeps running in the background")
 	addConsoleFlag(join)
@@ -253,12 +254,12 @@ func NewRootCmd() *cobra.Command {
 		RunE:  runUpdate,
 	}
 
-	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd())
+	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newBriefCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd())
 	return root
 }
 
 func addHostFlags(cmd *cobra.Command) {
-	cmd.Flags().String("stack", "", "start from a starter project (e.g. nextjs, fastapi, go-nethttp; `club stacks` lists them, `empty` for none)")
+	cmd.Flags().String("stack", "", "`<id>` of the starter project to start from, e.g. nextjs, fastapi, go-nethttp (club stacks lists them; empty for none)")
 	cmd.Flags().String("prompt", "", "one line saying what we're building (e.g. \"a todo app with auth\"); with --stack the setup role builds it on top of the starter, without it the setup role scaffolds from it; every joined agent's contract quotes it")
 	cmd.Flags().String("brief", "", "same as --prompt")
 	cmd.Flags().String("seed", "", "optional local directory to seed canonical from")

@@ -28,7 +28,7 @@ var ErrDemoted = errors.New("demoted to client: stale generation")
 
 var ErrUnavailable = errors.New("control plane unreachable")
 
-var ErrNoSession = errors.New("session does not exist (unknown or expired pin)")
+var ErrNoSession = errors.New("can't join this session: the PIN is wrong, expired, or the session isn't letting people in")
 
 var ErrUnauthorized = errors.New("unauthorized")
 

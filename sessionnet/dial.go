@@ -37,8 +37,12 @@ func LastPath(pin, service string) string {
 }
 
 func recordPath(pin, service, how, addr string) {
-	lastPath.Store(routeKey(pin, service), how+" "+addr)
+	prev, had := lastPath.Swap(routeKey(pin, service), how+" "+addr)
 	lastForwardErr.Delete(routeKey(pin, service))
+	if had && prev.(string) == how+" "+addr {
+		logx.New("sessionnet").Debugf("%s: %s connected via %s %s", pin, service, how, addr)
+		return
+	}
 	logx.New("sessionnet").Infof("%s: %s connected via %s %s", pin, service, how, addr)
 }
 

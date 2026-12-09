@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"text/tabwriter"
 	"time"
@@ -41,7 +42,7 @@ func newMembersCmd() *cobra.Command {
 func runMembersList(cmd *cobra.Command, _ []string) error {
 	pin := resolvePin(cmd)
 	if pin == "" {
-		return fmt.Errorf("no session pin — run inside the session work tree, or pass --pin / set CLUB_PIN")
+		return errors.New(notInSession)
 	}
 	ctx := context.Background()
 	client := controlClient(cmd)
@@ -84,7 +85,7 @@ func runMembersDecline(cmd *cobra.Command, args []string) error {
 func decideMember(cmd *cobra.Command, id, decision string) error {
 	pin := resolvePin(cmd)
 	if pin == "" {
-		return fmt.Errorf("no session pin — run inside the session work tree, or pass --pin / set CLUB_PIN")
+		return errors.New(notInSession)
 	}
 	m, err := controlClient(cmd).DecideMember(context.Background(), pin, id, decision)
 	if err != nil {

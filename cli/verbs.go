@@ -41,7 +41,7 @@ import (
 func sessionCtx(cmd *cobra.Command) (session.Session, session.Paths, error) {
 	pin := resolvePin(cmd)
 	if pin == "" {
-		return session.Session{}, session.Paths{}, fmt.Errorf("no session pin — run inside the session work tree, or pass --pin / set CLUB_PIN")
+		return session.Session{}, session.Paths{}, errors.New(notInSession)
 	}
 	s, err := session.Load(pin)
 	if err != nil {
@@ -424,14 +424,11 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 	})
 	stopKnock()
 	if errors.Is(err, controlplane.ErrNoSession) {
-		return plainError(fmt.Sprintf("  there's no session with PIN %s.\n"+
+		return plainError(fmt.Sprintf("  can't join %s: the PIN is wrong, expired, or the session isn't letting people in.\n"+
 			"  double-check it with whoever shared it — a PIN stops working once its session ends.\n"+
 			"  starting your own session instead? just run `club`.", pin))
 	}
 	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			log.Errorf("join failed: %v", err)
-		}
 		return err
 	}
 	log.Infof("joined %s as %s", pin, j.Session.Branch)
@@ -830,12 +827,9 @@ func runMonitor(cmd *cobra.Command, _ []string) error {
 	client := controlClient(cmd)
 	out := cmd.OutOrStdout()
 
-	var pin string
-	if asJSON && !localOnly {
-		pin = resolvePin(cmd)
-		if pin == "" {
-			return fmt.Errorf("no session pin — run inside the session work tree, or pass --pin / set CLUB_PIN")
-		}
+	pin := resolvePin(cmd)
+	if pin == "" && (asJSON && !localOnly || !anySessionHere()) {
+		return errors.New(notInSession)
 	}
 
 	frame := func() {
@@ -877,6 +871,16 @@ func runMonitor(cmd *cobra.Command, _ []string) error {
 		case <-t.C:
 		}
 	}
+}
+
+func anySessionHere() bool {
+	ents, _ := os.ReadDir(filepath.Join(session.Home(), "sessions"))
+	for _, e := range ents {
+		if e.IsDir() {
+			return true
+		}
+	}
+	return false
 }
 
 func jsonEncode(w interface{ Write([]byte) (int, error) }, v any) error {
@@ -1016,7 +1020,7 @@ func runBoxAdd(cmd *cobra.Command, args []string) error {
 	}
 	pin := resolvePin(cmd)
 	if pin == "" {
-		return fmt.Errorf("no session pin — run inside the session work tree, or pass --pin")
+		return errors.New(notInSession)
 	}
 	opt, err := BoxAddOptions(cmd, pin)
 	if err != nil {

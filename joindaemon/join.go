@@ -113,13 +113,24 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	}
 	name := opt.Name
 	if name == "" {
-		if u := os.Getenv("USER"); u != "" {
-			name = u
-		} else {
-			name = "agent"
-		}
+		name = session.DefaultMemberName()
 	}
 	log := logx.New("join")
+	root := session.ForPin(opt.PIN).Root
+	_, statErr := os.Stat(root)
+	firstJoin := os.IsNotExist(statErr)
+	var joinErr error
+	defer func() {
+		if joinErr == nil || !firstJoin {
+			return
+		}
+		_ = os.RemoveAll(root)
+		if errors.Is(joinErr, controlplane.ErrDeclined) {
+			if err := session.RecordDeclined(opt.PIN, joinErr.Error()); err != nil {
+				log.Warnf("could not record that %s declined this join: %v", opt.PIN, err)
+			}
+		}
+	}()
 	standup, err := session.BeginStandup(opt.PIN, session.RoleClient, "client/"+name)
 	if err != nil {
 		return nil, err
@@ -131,12 +142,13 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	}
 	hostname, _ := os.Hostname()
 	sess, memberID, err := resolveJoinSession(ctx, client, opt.PIN, name, hostname, log)
-	if errors.Is(err, controlplane.ErrDeclined) {
+	if errors.Is(err, controlplane.ErrDeclined) && !firstJoin {
 		if rerr := session.RecordDeclined(opt.PIN, err.Error()); rerr != nil {
 			log.Warnf("could not record that %s declined this join: %v", opt.PIN, rerr)
 		}
 	}
 	if err != nil {
+		joinErr = err
 		return nil, err
 	}
 	gitURL := ""

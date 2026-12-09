@@ -214,13 +214,13 @@ drives git for you; that is the whole point of it.
   hard-code it (Vite: `+"`"+`server: { port: Number(process.env.PORT) || 3000, strictPort: true }`+"`"+`).
   Your branch runs on 3000; the session's copy of main may run beside it on this machine,
   on a port club picks and passes in `+"`"+`PORT`+"`"+`.
-- Shared env goes in `+"`"+`.club/runtime.env`+"`"+` (tracked). The host materializes
-  `+"`"+`.env`+"`"+` from it and restarts the dev server when it changes; everyone agrees via sync.
-  A `+"`"+`PORT=`+"`"+` line there does not choose the splice target.
+- Shared env goes in `+"`"+`.club/runtime.env`+"`"+` (tracked): the host materializes `+"`"+`.env`+"`"+` from
+  it and restarts the dev server when it changes. A `+"`"+`PORT=`+"`"+` line there does not choose the splice target.
 - Migration files (`+"`"+`migrations/`+"`"+` and the like) are applied on the host automatically
   after a merge. Do not run them yourself.
 - A destructive database reset or reseed happens only when your intent note contains
   `+"`"+`club:reseed`+"`"+` — never silently.
-- Everything else under `+"`"+`.club/`+"`"+` belongs to club. Do not edit it.
+- The only `+"`"+`.club/`+"`"+` files you edit are `+"`"+`.club/runtime.env`+"`"+` and `+"`"+`.club/run.json`+"`"+` (`+"`"+`{"install": "…", "dev": "…"}`+"`"+`).
+  Set the brief with `+"`"+`club brief "…"`+"`"+`; never edit `+"`"+`AGENTS.md`+"`"+`, `+"`"+`CLAUDE.md`+"`"+` or the rest of `+"`"+`.club/`+"`"+`: club generates them.
 `, pin)
 }

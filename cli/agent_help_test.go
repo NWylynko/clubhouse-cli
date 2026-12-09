@@ -22,6 +22,7 @@ func TestHelpTellsAnAgentHowToHostAdmitAndJoin(t *testing.T) {
 		"club members accept <id> --pin <PIN>",
 		"club join <PIN> --wait --name <name>",
 		"club status --pin <PIN>",
+		`club brief "what we're building" --pin <PIN>`,
 		"waiting, admitted, declined or not running",
 		"never start it in\nthe foreground",
 		"~/.club/sessions/<PIN>/work",
