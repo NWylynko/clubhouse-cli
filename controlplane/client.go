@@ -175,7 +175,19 @@ func (c *Client) Session(ctx context.Context, pin string) (Session, error) {
 	c.mu.Lock()
 	c.cache[pin] = s
 	c.mu.Unlock()
+	recordDemo(s)
 	return s, nil
+}
+
+func recordDemo(s Session) {
+	if s.PIN == "" {
+		return
+	}
+	var d *session.Demo
+	if s.Demo != nil {
+		d = &session.Demo{By: s.Demo.By, Since: s.Demo.Since}
+	}
+	_ = session.RecordDemo(s.PIN, d)
 }
 
 func (c *Client) Cached(pin string) (Session, bool) {
@@ -594,6 +606,7 @@ func (c *Client) MemberSync(ctx context.Context, pin, id string, sync MemberSync
 		c.mu.Lock()
 		c.cache[pin] = *res.Session
 		c.mu.Unlock()
+		recordDemo(*res.Session)
 		return res, nil
 	}
 	if !res.Conflict {
@@ -614,6 +627,14 @@ func (c *Client) LeaveMember(ctx context.Context, pin, id string) error {
 
 func (c *Client) EndSession(ctx context.Context, pin string) error {
 	err := c.do(ctx, http.MethodPost, "/v1/sessions/"+pin+"/end", nil, nil)
+	if err == nil {
+		c.invalidate(pin)
+	}
+	return err
+}
+
+func (c *Client) SetDemoMode(ctx context.Context, pin string, on bool) error {
+	err := c.do(ctx, http.MethodPut, "/v1/sessions/"+pin+"/demo", DemoModeRequest{On: on}, nil)
 	if err == nil {
 		c.invalidate(pin)
 	}

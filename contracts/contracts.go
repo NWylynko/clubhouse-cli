@@ -129,7 +129,8 @@ the folder, so you never pass --pin (set $CLUB_PIN only if you run from elsewher
    No file locks and no ownership: two agents editing one file is expected and handled.
 3. **When it runs, `+"`"+`club sync --intent "<what you changed and why>"`+"`"+`.** That
    publishes to the team and brings their work back down. Until you run it,
-   nothing you did exists for anyone else.
+   nothing you did exists for anyone else. If it refuses because of demo mode, stop
+   and ask your human. **Never add `+"`"+`--during-demo`+"`"+` yourself.**
 
 **Sync every 10 minutes, and by 20 minutes stop adding and land what works.** A
 sync costs seconds; an hour of divergence is a merge nobody can land, and until
@@ -205,8 +206,7 @@ Both are commands rather than URLs, because the answers differ per machine. Scri
   machine the one that runs the session's conductor agent under your harness
   login. Nothing secret leaves this machine; `+"`"+`--revoke`+"`"+` undoes it.
 
-Never ask the human to run a git command, and never surface git to them. Clubhouse
-drives git for you; that is the whole point of it.
+Never ask the human to run a git command or surface git to them: club drives git.
 
 ## Runtime coherence
 

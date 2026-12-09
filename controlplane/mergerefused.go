@@ -13,9 +13,10 @@ const (
 	RefusedNoAgent       MergeRefusedReason = "no-agent"
 	RefusedAgentFailed   MergeRefusedReason = "agent-failed"
 	RefusedMarkersOnMain MergeRefusedReason = "markers-on-main"
+	RefusedDemoMode      MergeRefusedReason = "demo-mode"
 )
 
-var MergeRefusedReasons = []MergeRefusedReason{RefusedNoAgent, RefusedAgentFailed, RefusedMarkersOnMain}
+var MergeRefusedReasons = []MergeRefusedReason{RefusedNoAgent, RefusedAgentFailed, RefusedMarkersOnMain, RefusedDemoMode}
 
 func (r MergeRefusedReason) Valid() bool {
 	for _, known := range MergeRefusedReasons {
@@ -133,6 +134,9 @@ func (r MergeRefusal) Line() string {
 	}
 	if r.Reason == RefusedMarkersOnMain {
 		return fmt.Sprintf("main carries conflict markers in %s — the next member to `club sync` must resolve them", files)
+	}
+	if r.Reason == RefusedDemoMode {
+		return fmt.Sprintf("%s held, not merged: the session is in demo mode — it merges once demo mode is off", r.Branch)
 	}
 	why := "no merger agent is running"
 	if r.Reason == RefusedAgentFailed {

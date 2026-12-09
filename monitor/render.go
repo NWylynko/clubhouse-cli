@@ -31,6 +31,9 @@ func Render(w io.Writer, header string, all []Status) {
 				fmt.Fprintf(w, "    %-10s %s\n", svc, where)
 			}
 		}
+		if s.Demo != "" {
+			fmt.Fprintf(w, "    %-10s %s — `club sync` is refused\n", "demo", s.Demo)
+		}
 	}
 
 	for _, s := range all {

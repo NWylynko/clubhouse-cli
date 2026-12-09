@@ -156,6 +156,9 @@ func runServices(cmd *cobra.Command, _ []string) error {
 	for _, svc := range controlplane.Services {
 		fmt.Fprintf(out, "%-10s %s\n", svc, placement.Describe(sess, svc, now))
 	}
+	if sess.Demo != nil {
+		fmt.Fprintf(out, "%-10s %s\n", "demo", demoStatusLine(sess))
+	}
 	var ahead []string
 	if sess.Convergence != nil {
 		ahead = sess.Convergence.BranchesAhead

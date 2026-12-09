@@ -348,6 +348,9 @@ func (m *Model) myMember() (controlplane.Member, bool) {
 func (m *Model) View() string {
 	var b strings.Builder
 	b.WriteString(m.tabBar() + "\n")
+	if m.sess.Demo != nil {
+		b.WriteString(styleWarn.Render("DEMO MODE — `club sync` is refused until `club demo off`") + "\n")
+	}
 	switch tab := m.tabs[m.tab]; tab {
 	case tabDashboard:
 		b.WriteString(m.dashboard())
@@ -650,6 +653,12 @@ func describe(e controlplane.Event) string {
 		return payloadString(e, "role") + " idle"
 	case "session.access":
 		return "the session is " + payloadString(e, "access")
+	case controlplane.EventDemoOn:
+		return styleWarn.Render(payloadString(e, "name") + " turned demo mode on — syncing is refused")
+	case controlplane.EventDemoOff:
+		return payloadString(e, "name") + " turned demo mode off"
+	case controlplane.EventSessionEnded:
+		return styleWarn.Render(payloadString(e, "name") + " ended the session")
 	case "host.cutover":
 		line := "hosting moved"
 		if from := payloadString(e, "from"); from != "" {

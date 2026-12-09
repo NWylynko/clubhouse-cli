@@ -62,6 +62,14 @@ func (b Base) annotate(intent string) string {
 }
 
 func Push(ctx context.Context, work, branch, remote, intent string, id sbGit.Identity) error {
+	return push(ctx, work, branch, remote, intent, id, false)
+}
+
+func PushDuringDemo(ctx context.Context, work, branch, remote, intent string, id sbGit.Identity) error {
+	return push(ctx, work, branch, remote, intent, id, true)
+}
+
+func push(ctx context.Context, work, branch, remote, intent string, id sbGit.Identity, demoAck bool) error {
 	if intent == "" {
 		return fmt.Errorf("push requires an intent note")
 	}
@@ -73,7 +81,11 @@ func Push(ctx context.Context, work, branch, remote, intent string, id sbGit.Ide
 	if remote == "" {
 		remote = "origin"
 	}
-	if err := c.Run(ctx, "push", remote, "HEAD:"+branch); err != nil {
+	args := []string{"push", remote, "HEAD:" + branch}
+	if demoAck {
+		args = append(args, "+HEAD:"+controlplane.DemoAckRefPrefix+branch)
+	}
+	if err := c.Run(ctx, args...); err != nil {
 		return fmt.Errorf("could not publish %s to the hub at %s: %w\n"+
 			"your work is committed locally and main is already integrated, so nothing is lost — "+
 			"re-run `club sync` once the hub is reachable again", branch, remoteURL(ctx, c, remote), err)
@@ -134,6 +146,14 @@ func resolveBase(ctx context.Context, c *sbGit.Cmd, remote, mirrorDir string) (B
 }
 
 func Sync(ctx context.Context, work, branch, remote, mirrorDir, intent string, id sbGit.Identity) (Base, error) {
+	return sync(ctx, work, branch, remote, mirrorDir, intent, id, false)
+}
+
+func SyncDuringDemo(ctx context.Context, work, branch, remote, mirrorDir, intent string, id sbGit.Identity) (Base, error) {
+	return sync(ctx, work, branch, remote, mirrorDir, intent, id, true)
+}
+
+func sync(ctx context.Context, work, branch, remote, mirrorDir, intent string, id sbGit.Identity, demoAck bool) (Base, error) {
 	if intent == "" {
 		return Base{}, fmt.Errorf("sync requires an intent note")
 	}
@@ -141,7 +161,7 @@ func Sync(ctx context.Context, work, branch, remote, mirrorDir, intent string, i
 	if err != nil {
 		return base, fmt.Errorf("pull: %w", err)
 	}
-	if err := Push(ctx, work, branch, remote, base.annotate(intent), id); err != nil {
+	if err := push(ctx, work, branch, remote, base.annotate(intent), id, demoAck); err != nil {
 		return base, fmt.Errorf("push: %w", err)
 	}
 	return base, nil

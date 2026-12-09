@@ -136,6 +136,7 @@ type Merger struct {
 	refusedMu   sync.Mutex
 	refused     map[string]string
 	markersSeen string
+	demoHeld    map[string]string
 }
 
 func (m *Merger) harnessName() string {
@@ -152,6 +153,7 @@ func (m *Merger) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	ahead = m.holdForDemo(ctx, ahead)
 	if branch, ok := m.nextToMerge(ctx, ahead); ok {
 		m.States.Working(RoleMerger, "merging "+branch)
 		err := m.mergeBranch(ctx, branch)
@@ -289,6 +291,46 @@ func (m *Merger) sweepMainMarkers(ctx context.Context) error {
 	mergerLog.Infof("healed conflict markers on main (%d file(s))", len(marked))
 	m.afterMainAdvanced()
 	return nil
+}
+
+func (m *Merger) demoOn(ctx context.Context) bool {
+	if m.Control == nil || m.PIN == "" {
+		return false
+	}
+	sess, ok := m.Control.Cached(m.PIN)
+	if !ok {
+		var err error
+		if sess, err = m.Control.Session(ctx, m.PIN); err != nil {
+			return false
+		}
+	}
+	return sess.Demo != nil
+}
+
+func (m *Merger) holdForDemo(ctx context.Context, ahead []string) []string {
+	if !m.demoOn(ctx) {
+		m.demoHeld = nil
+		return ahead
+	}
+	if m.demoHeld == nil {
+		m.demoHeld = map[string]string{}
+	}
+	var acked []string
+	for _, branch := range ahead {
+		tip := m.tipOf(ctx, branch)
+		ack, _ := sbGit.Output(ctx, m.Host.Bare, "rev-parse", "--verify", "-q", controlplane.DemoAckRefPrefix+branch)
+		if tip != "" && strings.TrimSpace(ack) == tip {
+			acked = append(acked, branch)
+			continue
+		}
+		if m.demoHeld[branch] == tip {
+			continue
+		}
+		m.demoHeld[branch] = tip
+		mergerLog.Infof("holding %s: the session is in demo mode and it was not synced with --during-demo", branch)
+		m.publishRefused(ctx, controlplane.MergeRefusal{Branch: branch, SHA: tip, Reason: controlplane.RefusedDemoMode})
+	}
+	return acked
 }
 
 func (m *Merger) tipOf(ctx context.Context, branch string) string {
