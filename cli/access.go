@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
@@ -39,7 +40,7 @@ func newAccessCmd() *cobra.Command {
 func runAccessShow(cmd *cobra.Command, _ []string) error {
 	pin := resolvePin(cmd)
 	if pin == "" {
-		return fmt.Errorf("no session pin — run inside the session work tree, or pass --pin / set CLUB_PIN")
+		return errors.New(notInSession)
 	}
 	sess, err := controlClient(cmd).Session(context.Background(), pin)
 	if err != nil {
@@ -56,7 +57,7 @@ func runAccessShow(cmd *cobra.Command, _ []string) error {
 func runAccessSet(cmd *cobra.Command, access string) error {
 	pin := resolvePin(cmd)
 	if pin == "" {
-		return fmt.Errorf("no session pin — run inside the session work tree, or pass --pin / set CLUB_PIN")
+		return errors.New(notInSession)
 	}
 	if err := controlClient(cmd).SetAccess(context.Background(), pin, access); err != nil {
 		return err

@@ -126,7 +126,7 @@ func NewRootCmd() *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE:  runJoin,
 	}
-	join.Flags().String("name", "", "client name used for the branch (default: agent)")
+	join.Flags().String("name", "", "your name in the session, also your branch (default: this computer's username, or its hostname for shared accounts like root or node)")
 	join.Flags().Bool("wait", false, "join in the background and wait until you're let in: prints admitted and the work tree (exit 0), declined (exit 2), or still waiting at --timeout (exit 3)")
 	join.Flags().Duration("timeout", 0, "with --wait, stop waiting after this long (e.g. 90s); the join keeps running in the background")
 	addConsoleFlag(join)
@@ -257,7 +257,7 @@ func NewRootCmd() *cobra.Command {
 }
 
 func addHostFlags(cmd *cobra.Command) {
-	cmd.Flags().String("stack", "", "start from a starter project (e.g. nextjs, fastapi, go-nethttp; `club stacks` lists them, `empty` for none)")
+	cmd.Flags().String("stack", "", "`<id>` of the starter project to start from, e.g. nextjs, fastapi, go-nethttp (club stacks lists them; empty for none)")
 	cmd.Flags().String("prompt", "", "one line saying what we're building (e.g. \"a todo app with auth\"); with --stack the setup role builds it on top of the starter, without it the setup role scaffolds from it; every joined agent's contract quotes it")
 	cmd.Flags().String("brief", "", "same as --prompt")
 	cmd.Flags().String("seed", "", "optional local directory to seed canonical from")

@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,7 +20,7 @@ import (
 
 func requireSessionBox(ctx context.Context, client *controlplane.Client, pin string) (controlplane.BoxFacts, error) {
 	if pin == "" {
-		return controlplane.BoxFacts{}, fmt.Errorf("no session pin — run inside the session work tree, or pass --pin / set CLUB_PIN")
+		return controlplane.BoxFacts{}, errors.New(notInSession)
 	}
 	sess, err := client.Session(ctx, pin)
 	if err != nil {

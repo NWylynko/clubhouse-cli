@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -77,7 +78,7 @@ func resolveOpenPIN(cmd *cobra.Command, args []string) (string, error) {
 	}
 	switch len(entries) {
 	case 0:
-		return "", fmt.Errorf("no live session on this machine — run club to host or club join <pin>")
+		return "", errors.New(notInSession)
 	case 1:
 		pin := entries[0].PIN
 		if err := awaitWorkTree(cmd, pin); err != nil {

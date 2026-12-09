@@ -362,10 +362,7 @@ func joinSelf(ctx context.Context, cmd *cobra.Command, pin string, out io.Writer
 }
 
 func clientName() string {
-	if u := os.Getenv("USER"); u != "" {
-		return u
-	}
-	return "agent"
+	return session.DefaultMemberName()
 }
 
 func electSelf(cmd *cobra.Command, pin string, plan firstrun.Plan) error {
