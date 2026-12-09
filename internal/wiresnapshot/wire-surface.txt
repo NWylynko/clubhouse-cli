@@ -41,6 +41,7 @@ const BudgetEnv = "CLUB_BUDGET_CEILING"
 const BudgetUnit = "concurrent boxes"
 const DecisionAccept = "accept"
 const DecisionDecline = "decline"
+const DemoAckRefPrefix = "refs/club/demo-ack/"
 const EndpointDemo = "demo"
 const EndpointDev = "dev"
 const EndpointGit = "git"
@@ -50,6 +51,8 @@ const EndpointPublic = "public"
 const EventBoxBootFailed = "box.boot-failed"
 const EventBoxFailed = "box.failed"
 const EventBoxRequested = "box.requested"
+const EventDemoOff = "demo.off"
+const EventDemoOn = "demo.on"
 const EventMemberWithdrawn = "member.withdrawn"
 const EventMergeApplied = "merge.applied"
 const EventMergeRefused = "merge.refused"
@@ -78,6 +81,7 @@ const MirrorNoToken = "no_token"
 const MirrorRejected = "rejected"
 const MirrorUnknown = "unknown"
 const RefusedAgentFailed = "agent-failed"
+const RefusedDemoMode = "demo-mode"
 const RefusedMarkersOnMain = "markers-on-main"
 const RefusedNoAgent = "no-agent"
 const RoleBox = "box"
@@ -180,6 +184,11 @@ type CutoverRequest struct
 	Generation int `json:"generation"`
 	LogsURL string `json:"logsUrl,omitempty"`
 	HostMachine string `json:"hostMachine,omitempty"`
+type DemoMode struct
+	By string `json:"by,omitempty"`
+	Since time.Time `json:"since"`
+type DemoModeRequest struct
+	On bool `json:"on"`
 type Endpoint struct
 	URL string `json:"url"`
 	Host string `json:"host,omitempty"`
@@ -364,6 +373,7 @@ type Session struct
 	RelayAddr string `json:"relayAddr,omitempty"`
 	TelemetryURL string `json:"telemetryUrl,omitempty"`
 	Access string `json:"access,omitempty"`
+	Demo *DemoMode `json:"demo,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	ExpiresAt time.Time `json:"expiresAt"`

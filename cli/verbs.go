@@ -510,9 +510,17 @@ func runSync(cmd *cobra.Command, _ []string) error {
 	if branch == "" {
 		branch = "client/local"
 	}
+	duringDemo, err := demoGate(cmd, s.PIN, "sync")
+	if err != nil {
+		return err
+	}
 	ctx := context.Background()
 	followHost(ctx, s, p, id)
-	base, err := syncengine.Sync(ctx, workDir(p), branch, "origin", mirrorDir(p), intent, id)
+	syncFn := syncengine.Sync
+	if duringDemo {
+		syncFn = syncengine.SyncDuringDemo
+	}
+	base, err := syncFn(ctx, workDir(p), branch, "origin", mirrorDir(p), intent, id)
 	if report := base.Report(); report != "" {
 		fmt.Fprintln(cmd.OutOrStdout(), "note: "+report)
 	}
@@ -535,9 +543,17 @@ func runPush(cmd *cobra.Command, _ []string) error {
 	if branch == "" {
 		branch = "client/local"
 	}
+	duringDemo, err := demoGate(cmd, s.PIN, "push")
+	if err != nil {
+		return err
+	}
 	ctx := context.Background()
 	followHost(ctx, s, p, id)
-	if err := syncengine.Push(ctx, workDir(p), branch, "origin", intent, id); err != nil {
+	pushFn := syncengine.Push
+	if duringDemo {
+		pushFn = syncengine.PushDuringDemo
+	}
+	if err := pushFn(ctx, workDir(p), branch, "origin", intent, id); err != nil {
 		return err
 	}
 	fmt.Fprintln(cmd.OutOrStdout(), "ok push")
@@ -558,6 +574,9 @@ func runPull(cmd *cobra.Command, _ []string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if d, on := session.ReadDemo(s.PIN); on {
+		fmt.Fprintln(cmd.OutOrStdout(), "note: "+demoOnLine(s.PIN, d)+" — `club sync` is refused until it is off")
 	}
 	fmt.Fprintln(cmd.OutOrStdout(), "ok pull")
 	return nil

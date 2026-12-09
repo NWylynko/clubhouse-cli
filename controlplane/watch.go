@@ -276,6 +276,7 @@ func (c *Client) watchOnce(ctx context.Context, pin string, since int64, st *str
 					c.mu.Lock()
 					c.cache[pin] = frame.Session
 					c.mu.Unlock()
+					recordDemo(frame.Session)
 					for _, e := range frame.Events {
 						if e.Seq > last {
 							last = e.Seq

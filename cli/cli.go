@@ -140,6 +140,7 @@ func NewRootCmd() *cobra.Command {
 	}
 	addPinFlag(syncCmd)
 	addIntentFlag(syncCmd)
+	addDuringDemoFlag(syncCmd)
 
 	push := &cobra.Command{
 		Use:   "push",
@@ -148,6 +149,7 @@ func NewRootCmd() *cobra.Command {
 	}
 	addPinFlag(push)
 	addIntentFlag(push)
+	addDuringDemoFlag(push)
 
 	pull := &cobra.Command{
 		Use:   "pull",
@@ -254,7 +256,7 @@ func NewRootCmd() *cobra.Command {
 		RunE:  runUpdate,
 	}
 
-	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newBriefCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd())
+	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newBriefCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd(), newDemoCmd())
 	return root
 }
 

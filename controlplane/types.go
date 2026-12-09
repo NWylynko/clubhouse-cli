@@ -255,6 +255,7 @@ type Session struct {
 	RelayAddr    string              `json:"relayAddr,omitempty"`
 	TelemetryURL string              `json:"telemetryUrl,omitempty"`
 	Access       string              `json:"access,omitempty"`
+	Demo         *DemoMode           `json:"demo,omitempty"`
 	CreatedAt    time.Time           `json:"createdAt"`
 	UpdatedAt    time.Time           `json:"updatedAt"`
 	ExpiresAt    time.Time           `json:"expiresAt"`
@@ -270,6 +271,24 @@ const EventPlacementFailed = "placement.failed"
 const EventMemberWithdrawn = "member.withdrawn"
 
 const EventSessionEnded = "session.ended"
+
+const (
+	EventDemoOn  = "demo.on"
+	EventDemoOff = "demo.off"
+)
+
+type DemoMode struct {
+	By    string    `json:"by,omitempty"`
+	Since time.Time `json:"since"`
+}
+
+type DemoModeRequest struct {
+	On bool `json:"on"`
+}
+
+// The merger merges a branch during demo mode only when this ref, pushed by
+// `club sync --during-demo`, points at the branch's tip.
+const DemoAckRefPrefix = "refs/club/demo-ack/"
 
 const (
 	EventBoxRequested  = "box.requested"

@@ -37,6 +37,7 @@ type Status struct {
 	Box        string
 	Mirror     string
 	Services   map[string]string
+	Demo       string
 	Members    []MemberLine
 }
 
@@ -120,6 +121,12 @@ func statusFor(ctx context.Context, home, pin string, client *controlplane.Clien
 		if sess, err := client.Session(ctx, pin); err == nil {
 			st.Registered = true
 			now := time.Now()
+			if sess.Demo != nil {
+				st.Demo = "ON since " + sess.Demo.Since.Local().Format("15:04")
+				if sess.Demo.By != "" {
+					st.Demo += " (" + sess.Demo.By + ")"
+				}
+			}
 			st.Services = map[string]string{}
 			for _, svc := range controlplane.Services {
 				st.Services[svc] = placement.Describe(sess, svc, now)
