@@ -322,11 +322,13 @@ func runHost(cmd *cobra.Command, _ []string) error {
 			}
 		}
 	}
+	joinedInstead := false
 	finish := func(err error) error {
 		var joinAs *hoststart.ErrJoinAsClient
 		if !errors.As(err, &joinAs) {
 			return err
 		}
+		joinedInstead = true
 		fmt.Fprintln(cmd.ErrOrStderr(), joinAs.Message)
 		if devCmd != "" {
 			fmt.Fprintf(cmd.ErrOrStderr(),
@@ -347,13 +349,18 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		return finish(work(ctx, cmd.OutOrStdout()))
 	}
 
-	return finish(runConsole(ctx, cmd, consoleSession{
+	err = finish(runConsole(ctx, cmd, consoleSession{
 		PIN: pin, Me: clientName(),
 		Elector:  !serveOnly,
 		Leave:    lv.Leave,
 		Work:     work,
 		Announce: ann,
 	}))
+	if cmd.Name() != "_host" && pin != "" && !joinedInstead {
+		_ = lv.Leave(context.Background())
+		farewell(context.Background(), cmd.OutOrStdout(), controlClient(cmd), pin)
+	}
+	return err
 }
 
 func short(sha string) string {
@@ -432,15 +439,29 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 
 	lv := &leaver{}
 	lv.holds(func() { log.Infof("stopping"); j.Close() })
-	defer func() { _ = lv.Leave(ctx) }()
-	return runConsole(ctx, cmd, consoleSession{
+	err = runConsole(ctx, cmd, consoleSession{
 		PIN: pin, Me: j.Name, MemberID: j.MemberID, Branch: j.Session.Branch, WorkPath: j.Paths.Work,
 		Leave: lv.Leave,
 		Work: func(ctx context.Context, _ io.Writer) error {
-			waitForSignal(ctx)
+			select {
+			case <-signalled(ctx):
+			case <-j.Done():
+			}
 			return nil
 		},
 	})
+	_ = lv.Leave(ctx)
+	farewell(ctx, cmd.OutOrStdout(), client, pin)
+	return err
+}
+
+func signalled(ctx context.Context) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		waitForSignal(ctx)
+		close(done)
+	}()
+	return done
 }
 
 func waitForSignal(ctx context.Context) {
