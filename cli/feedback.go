@@ -117,7 +117,7 @@ func runFeedback(cmd *cobra.Command, _ []string) error {
 		fmt.Fprint(out, ", without diagnostics")
 	}
 	fmt.Fprintln(out, ".")
-	if ask && !yes(prompt(in, out, "Send? [Y/n] "), true) {
+	if ask && !yes(prompt(in, out, "Send? [y/N] "), false) {
 		fmt.Fprintln(out, "Not sent.")
 		return nil
 	}

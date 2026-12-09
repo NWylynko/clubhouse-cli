@@ -2,6 +2,7 @@ package syncengine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/logx"
 )
 
 const intentTrailer = "Clubhouse-Intent"
@@ -109,7 +111,12 @@ func Pull(ctx context.Context, work, remote, mirrorDir, intent string, id sbGit.
 	}
 
 	if err := c.Run(ctx, "merge", "--no-edit", base.Ref); err != nil {
-		return base, fmt.Errorf("pull merge conflict (resolve locally then re-sync): %w", err)
+		files := conflictedFiles(ctx, c)
+		if len(files) == 0 {
+			return base, fmt.Errorf("could not bring the latest main into your branch: %w", err)
+		}
+		syncLog.Debugf("merge %s into %s: %v", base.Ref, work, err)
+		return base, &ConflictError{Files: files}
 	}
 	return base, nil
 }
@@ -145,6 +152,27 @@ func resolveBase(ctx context.Context, c *sbGit.Cmd, remote, mirrorDir string) (B
 	return base, nil
 }
 
+type ConflictError struct{ Files []string }
+
+func (e *ConflictError) Error() string {
+	return fmt.Sprintf("main changed the same lines you did in %s — those files now hold conflict markers "+
+		"(<<<<<<< … >>>>>>>); keep both sides' intent, remove the markers, then run the same club command again",
+		strings.Join(e.Files, ", "))
+}
+
+func conflictedFiles(ctx context.Context, c *sbGit.Cmd) []string {
+	out, _ := c.Output(ctx, "diff", "--name-only", "--diff-filter=U")
+	var files []string
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			files = append(files, l)
+		}
+	}
+	return files
+}
+
+var syncLog = logx.New("sync")
+
 func Sync(ctx context.Context, work, branch, remote, mirrorDir, intent string, id sbGit.Identity) (Base, error) {
 	return sync(ctx, work, branch, remote, mirrorDir, intent, id, false)
 }
@@ -158,6 +186,10 @@ func sync(ctx context.Context, work, branch, remote, mirrorDir, intent string, i
 		return Base{}, fmt.Errorf("sync requires an intent note")
 	}
 	base, err := Pull(ctx, work, remote, mirrorDir, intent, id)
+	var conflict *ConflictError
+	if errors.As(err, &conflict) {
+		return base, err
+	}
 	if err != nil {
 		return base, fmt.Errorf("pull: %w", err)
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -33,7 +34,7 @@ func newSiteCmd() *cobra.Command {
 func runSiteURL(cmd *cobra.Command, _ []string) error {
 	pin := resolvePin(cmd)
 	if pin == "" {
-		return fmt.Errorf("no session pin — run inside the session work tree, or pass --pin / set CLUB_PIN")
+		return errors.New(notInSession)
 	}
 	marker, live := session.LiveHere(pin)
 	if !live {

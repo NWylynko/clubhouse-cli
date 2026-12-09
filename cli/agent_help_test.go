@@ -20,10 +20,15 @@ func TestHelpTellsAnAgentHowToHostAdmitAndJoin(t *testing.T) {
 		"club --no-console",
 		"club members --pin <PIN>",
 		"club members accept <id> --pin <PIN>",
-		"club join <PIN> --no-console --name <name>",
-		"never\nstart them in the foreground",
+		"club join <PIN> --wait --name <name>",
+		"club status --pin <PIN>",
+		`club brief "what we're building" --pin <PIN>`,
+		"waiting, admitted, declined or not running",
+		"never start it in\nthe foreground",
 		"~/.club/sessions/<PIN>/work",
 		"AGENTS.md",
+		"club leave --pin <PIN>",
+		"club end --pin <PIN> --yes",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("club --help does not say %q:\n%s", want, help)
@@ -35,7 +40,6 @@ func TestTheLogLinesTheAgentHelpQuotesAreStillLogged(t *testing.T) {
 	for _, tc := range []struct{ quoted, file, format string }{
 		{"session minted as <PIN>", "hoststart/hoststart.go", `log.Infof("session minted as %s"`},
 		{"session <PIN> live", "cli/verbs.go", `log.Infof("session %s live`},
-		{"cloning work tree", "joindaemon/join.go", `log.Infof("cloning work tree`},
 	} {
 		if !strings.Contains(agentHelp, tc.quoted) {
 			t.Errorf("the agent help no longer quotes %q; update this test with it", tc.quoted)

@@ -30,11 +30,16 @@ func BeginStandup(pin string, role Role, branch string) (*Standup, error) {
 		f.Close()
 		return nil, fmt.Errorf("lock standup for %s: %w", pin, err)
 	}
+	if err := ClearDeclined(pin); err != nil {
+		f.Close()
+		return nil, err
+	}
 	if err := WriteLiveMarker(pin, LiveMarker{
 		PID:       os.Getpid(),
 		Role:      role,
 		Branch:    BranchLabel(branch),
 		StartedAt: time.Now().UTC(),
+		State:     StateWaiting,
 	}); err != nil {
 		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		f.Close()
@@ -43,7 +48,7 @@ func BeginStandup(pin string, role Role, branch string) (*Standup, error) {
 	return &Standup{pin: pin, f: f}, nil
 }
 
-func (s *Standup) Ready(meta Session) error {
+func (s *Standup) Ready(meta Session, workTree string) error {
 	if s == nil {
 		return nil
 	}
@@ -52,11 +57,14 @@ func (s *Standup) Ready(meta Session) error {
 		Role:      meta.Role,
 		Branch:    BranchLabel(meta.Branch),
 		StartedAt: time.Now().UTC(),
+		State:     StateAdmitted,
+		WorkTree:  workTree,
 		ReadyAt:   time.Now().UTC(),
 	}
 	if prev, ok := readMarker(s.pin); ok {
 		m.StartedAt = prev.StartedAt
 		m.DevURL = prev.DevURL
+		m.DevPort, m.DevNote = prev.DevPort, prev.DevNote
 		if m.Branch == "" {
 			m.Branch = prev.Branch
 		}

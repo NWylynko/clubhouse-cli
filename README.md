@@ -46,24 +46,34 @@ macOS and Linux, amd64 and arm64. A single static binary with git bundled inside
 | `club feedback` | tell the Clubhouse team about a bug or an idea (asks before attaching anything) |
 | `club login` / `club logout` | optionally sign this computer in to a Clubhouse account, so teammates see a ✓ beside your name; nothing needs one |
 | `club whoami` / `club auth status` | who this computer is signed in as, and where the sign-in is stored (keychain or a 0600 file) |
+| `club brief` | print the brief, or `club brief "…"` to set or change it for everyone |
+| `club status` | whether this machine's join is `waiting`, `admitted`, `declined` or `not running` (`--json` for scripts) |
 | `club update` | update to the latest release |
 
 `club --help` lists the rest.
 
 ### For coding agents
 
-An agent's shell has no terminal, so run `club` with `--no-console` and in the background: hosting and joining keep running for the whole session, and a tool call that waits on them never returns.
+An agent's shell has no terminal, so host with `--no-console` and in the background: hosting keeps running for the whole session, and a tool call that waits on it never returns.
 
 ```sh
 # Host. The PIN is on the line "session minted as <PIN>"; the session is up at "session <PIN> live".
 nohup club --no-console --prompt "what we're building" > club-host.log 2>&1 &
 
+# Set or change the brief (what we're building). Any member can.
+club brief "what we're building" --pin <PIN>
+
 # Let people in. Any member can do this, not only the host.
 club members --pin <PIN>               # lists who is waiting
 club members accept <id> --pin <PIN>   # lets one in
 
-# Join. You're in once the log shows "cloning work tree"; the work tree is ~/.club/sessions/<PIN>/work.
-nohup club join <PIN> --no-console --name <name> > club-join.log 2>&1 &
+# Join. Starts the join in the background and waits until you're let in.
+# Prints "admitted" and the work tree (exit 0) or "declined" (exit 2).
+# If your tool call times out first, run it again: it waits on the same join.
+club join <PIN> --wait --name <name>
+
+# Check at any time: prints waiting, admitted, declined or not running.
+club status --pin <PIN>
 ```
 
 Once you're in, read the work tree's `AGENTS.md` and follow it.
