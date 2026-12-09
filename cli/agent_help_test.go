@@ -26,6 +26,8 @@ func TestHelpTellsAnAgentHowToHostAdmitAndJoin(t *testing.T) {
 		"never start it in\nthe foreground",
 		"~/.club/sessions/<PIN>/work",
 		"AGENTS.md",
+		"club leave --pin <PIN>",
+		"club end --pin <PIN> --yes",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("club --help does not say %q:\n%s", want, help)

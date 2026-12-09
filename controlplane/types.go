@@ -269,6 +269,8 @@ const EventPlacementFailed = "placement.failed"
 
 const EventMemberWithdrawn = "member.withdrawn"
 
+const EventSessionEnded = "session.ended"
+
 const (
 	EventBoxRequested  = "box.requested"
 	EventBoxFailed     = "box.failed"

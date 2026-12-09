@@ -67,6 +67,8 @@ type Joined struct {
 	upgradeRefusal string
 }
 
+func (j *Joined) Done() <-chan struct{} { return j.stop }
+
 func (j *Joined) UpgradeRequired() bool { return j.UpgradeRequiredReason() != "" }
 
 func (j *Joined) UpgradeRequiredReason() string {
@@ -143,29 +145,42 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 		gitURL = ep.URL
 	}
 	published := gitURL
-	if gitURL == "" {
+	paths := session.ForPin(opt.PIN)
+	joined, jerr := alreadyJoinedHere(opt.PIN, paths)
+	if jerr != nil {
+		return nil, jerr
+	}
+	nobodyServes := !sess.Leases[controlplane.ServiceGit].Live(time.Now())
+	nobodyHint := ""
+	if nobodyServes && !joined {
+		nobodyHint = fmt.Sprintf("\nnobody is serving session %s right now, and this machine has no copy of its code — "+
+			"a member who was in it can bring it back with `club join %s`, then join again", opt.PIN, opt.PIN)
+	}
+	if gitURL == "" && nobodyHint != "" {
+		return nil, errors.New(strings.TrimPrefix(nobodyHint, "\n"))
+	}
+	if gitURL == "" && !(nobodyServes && joined) {
 		return nil, fmt.Errorf("session %s has no git endpoint yet (host %s has not announced one)", opt.PIN, orUnknown(sess.HostMachine))
 	}
-	log.Infof("control plane ok — %s resolved: git=%s generation=%d host=%s", opt.PIN, gitURL, sess.Generation, orUnknown(sess.HostMachine))
-	dialable, err := client.Dialable(ctx, sess, gitURL)
-	if err != nil {
-		return nil, fmt.Errorf("reach %s for session %s: %w", gitURL, opt.PIN, err)
+	log.Infof("control plane ok — %s resolved: git=%s generation=%d host=%s", opt.PIN, orUnknown(gitURL), sess.Generation, orUnknown(sess.HostMachine))
+	if gitURL != "" {
+		dialable, err := client.Dialable(ctx, sess, gitURL)
+		if err != nil {
+			return nil, fmt.Errorf("reach %s for session %s: %w", gitURL, opt.PIN, err)
+		}
+		gitURL = dialable
 	}
-	gitURL = dialable
 	if hint := unreachableHint(published, client.Base); hint != "" {
 		log.Warnf("%s", hint)
 	}
-	paths := session.ForPin(opt.PIN)
 	if err := os.MkdirAll(paths.Root, 0o755); err != nil {
 		return nil, err
 	}
 	branch := "client/" + name
 	id := sbGit.SessionIdentity(name, opt.PIN)
-	joined, jerr := alreadyJoinedHere(opt.PIN, paths)
-	if jerr != nil {
-		return nil, jerr
-	}
-	if joined {
+	if joined && nobodyServes {
+		log.Infof("nobody is serving %s right now — resuming %s and bringing the session back from this machine's copy of main", opt.PIN, paths.Work)
+	} else if joined {
 		log.Infof("resuming the existing work tree at %s (branch %s)", paths.Work, branch)
 		if err := syncengine.Repoint(ctx, paths.Work, paths.Mirror, gitURL, id); err != nil {
 			return nil, fmt.Errorf("follow %s to its current git endpoint: %w%s", opt.PIN, err, diagnose(published))
@@ -173,11 +188,11 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	} else {
 		log.Infof("cloning work tree on branch %s from %s", branch, gitURL)
 		if err := syncengine.CloneClient(ctx, gitURL, paths.Work, branch, id); err != nil {
-			return nil, fmt.Errorf("clone work: %w%s", err, diagnose(published))
+			return nil, fmt.Errorf("clone work: %w%s%s", err, diagnose(published), nobodyHint)
 		}
 		log.Debugf("cloning bare mirror from %s", gitURL)
 		if err := sbGit.Run(ctx, "", "clone", "--bare", gitURL, paths.Mirror); err != nil {
-			return nil, fmt.Errorf("clone mirror: %w%s", err, diagnose(published))
+			return nil, fmt.Errorf("clone mirror: %w%s%s", err, diagnose(published), nobodyHint)
 		}
 	}
 	if err := contracts.Install(paths.Work, opt.PIN); err != nil {
@@ -258,6 +273,9 @@ func (j *Joined) mirrorLoop() {
 			for _, e := range u.Events {
 				if e.Kind == "main.advanced" || e.Kind == "host.cutover" {
 					fetchNow = true
+				}
+				if e.Kind == controlplane.EventSessionEnded {
+					j.log.Warnf("%s ended session %s", payloadName(e), j.Session.PIN)
 				}
 				if e.Kind == "host.takeover" {
 					j.standDownWhatWasTaken()
@@ -632,6 +650,13 @@ func noDaemonRunningHere(pin string) error {
 	return fmt.Errorf("a club daemon is already running here for %s (pid %d, started %s) — "+
 		"use `club open %s` for a shell in the work tree, or stop that process first",
 		pin, m.PID, m.StartedAt.Local().Format("15:04:05"), pin)
+}
+
+func payloadName(e controlplane.Event) string {
+	if n, _ := e.Payload["name"].(string); n != "" {
+		return n
+	}
+	return "a member"
 }
 
 func shortSHA(s string) string {
