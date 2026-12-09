@@ -47,7 +47,7 @@ func payload(e controlplane.Event, key string) string {
 func WaitLine(pin string, acceptors []string) string {
 	who := strings.Join(acceptors, ", ")
 	if who == "" {
-		who = "nobody human is in the session yet"
+		return fmt.Sprintf("waiting to be let into %s — nobody is in this session right now, so you get in once someone who was in it comes back and accepts", pin)
 	}
 	return fmt.Sprintf("waiting to be let into %s — anyone already in the session can accept (%s)", pin, who)
 }

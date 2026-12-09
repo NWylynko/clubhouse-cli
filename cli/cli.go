@@ -73,7 +73,9 @@ the foreground of a tool call.
          "admitted" and the work tree ~/.club/sessions/<PIN>/work (exit 0), or
          "declined" (exit 2). If your tool call times out, run it again.
          club status --pin <PIN> prints waiting, admitted, declined or not running.
-         Once admitted, read the work tree's AGENTS.md and follow it.`
+         Once admitted, read the work tree's AGENTS.md and follow it.
+  Leave: club leave --pin <PIN>   this machine leaves; club join brings it back
+  End:   club end --pin <PIN> --yes   ends it for everyone — only if your human asks`
 
 var controlFlag string
 
@@ -252,7 +254,7 @@ func NewRootCmd() *cobra.Command {
 		RunE:  runUpdate,
 	}
 
-	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newBriefCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd())
+	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newBriefCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd())
 	return root
 }
 
