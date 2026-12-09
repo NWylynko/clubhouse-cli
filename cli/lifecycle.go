@@ -42,7 +42,7 @@ func newEndCmd() *cobra.Command {
 func needPin(cmd *cobra.Command) (string, error) {
 	pin := resolvePin(cmd)
 	if pin == "" {
-		return "", plainError("  which session? run this inside its work tree, or pass --pin <PIN>.")
+		return "", errors.New(notInSession)
 	}
 	return pin, nil
 }

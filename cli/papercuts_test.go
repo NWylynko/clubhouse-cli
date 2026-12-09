@@ -75,6 +75,8 @@ func TestEveryVerbOutsideASessionSaysTheSamePlainThingAndExits(t *testing.T) {
 		{"monitor"},
 		{"monitor", "--json"},
 		{"box", "logs"},
+		{"leave"},
+		{"end", "--yes"},
 	} {
 		done := make(chan struct{})
 		var code int
