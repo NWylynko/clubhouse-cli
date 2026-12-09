@@ -20,6 +20,13 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.12.0
+
+### Additive — an already-installed client is unaffected
+
+- An old client keeps working: the session snapshot gains an optional demo field and the control plane gains PUT /v1/sessions/{pin}/demo, demo.on and demo.off events and a demo-mode merge refusal reason, all of which an old client never sends and ignores when it reads them — though while demo mode is on, a new merger holds an old client's sync until demo mode is off.
+- An old client keeps working: the control plane now appends a session.ended event when a member ends the session, which an old client logs as an unknown event kind and ignores, and its member secret simply stops working as it always did when a session expired.
+
 ## v1.11.0
 
 ### Additive — an already-installed client is unaffected
