@@ -58,7 +58,7 @@ func runLeave(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(out, "nothing of %s is running on this machine, so it is already out. `club join %s` gets you back in.\n", pin, pin)
 		return nil
 	}
-	if err := stopDaemon(m.PID, 30*time.Second); err != nil {
+	if err := stopDaemon(pin, m.PID, 30*time.Second); err != nil {
 		return fmt.Errorf("stop the club process for %s (pid %d): %w", pin, m.PID, err)
 	}
 	farewell(cmd.Context(), out, controlClient(cmd), pin)
@@ -72,7 +72,7 @@ func runEnd(cmd *cobra.Command, _ []string) error {
 	}
 	yes, _ := cmd.Flags().GetBool("yes")
 	if !yes {
-		if !isCharDevice(os.Stdin) {
+		if !isCharDevice(os.Stdin) || !isCharDevice(os.Stdout) {
 			return plainError(fmt.Sprintf("  `club end` ends %s for everyone, so it asks first. Pass --yes to confirm.\n"+
 				"  agents: only run it when your human asked you to end the session.", pin))
 		}
@@ -93,14 +93,14 @@ func runEnd(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("end %s: %w", pin, err)
 	}
 	if m, running := session.LiveHere(pin); running {
-		_ = stopDaemon(m.PID, 30*time.Second)
+		_ = stopDaemon(pin, m.PID, 30*time.Second)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "ended %s. Every member's club stops within seconds, and the PIN no longer works.\n"+
 		"Your copy of the code stays in %s.\n", pin, session.ForPin(pin).Work)
 	return nil
 }
 
-func stopDaemon(pid int, wait time.Duration) error {
+func stopDaemon(pin string, pid int, wait time.Duration) error {
 	if pid <= 0 || pid == os.Getpid() {
 		return nil
 	}
@@ -113,6 +113,9 @@ func stopDaemon(pid int, wait time.Duration) error {
 	deadline := time.Now().Add(wait)
 	for time.Now().Before(deadline) {
 		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+			return nil
+		}
+		if _, live := session.LiveHere(pin); !live {
 			return nil
 		}
 		time.Sleep(200 * time.Millisecond)
