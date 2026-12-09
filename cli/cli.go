@@ -69,7 +69,9 @@ start them in the foreground of a tool call.
          club members accept <id> --pin <PIN>   lets one in (any member can)
   Join:  nohup club join <PIN> --no-console --name <name> > club-join.log 2>&1 &
          You're in once the log shows "cloning work tree"; the work tree is
-         ~/.club/sessions/<PIN>/work. Read its AGENTS.md and follow it.`
+         ~/.club/sessions/<PIN>/work. Read its AGENTS.md and follow it.
+  Leave: club leave --pin <PIN>   this machine leaves; club join brings it back
+  End:   club end --pin <PIN> --yes   ends it for everyone — only if your human asks`
 
 var controlFlag string
 
@@ -246,7 +248,7 @@ func NewRootCmd() *cobra.Command {
 		RunE:  runUpdate,
 	}
 
-	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd())
+	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd())
 	return root
 }
 
