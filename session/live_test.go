@@ -2,6 +2,7 @@ package session_test
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,5 +42,36 @@ func TestAReaderNeverSeesTheLiveMarkerMissingWhileItIsRewritten(t *testing.T) {
 			<-done
 			t.Fatal("a session being rewritten read as not live — a reader caught the marker half-written and deleted it")
 		}
+	}
+}
+
+func TestLiveJSONSaysWaitingWithNoReadyAtThenAdmittedWithTheWorkTree(t *testing.T) {
+	t.Setenv("CLUB_HOME", t.TempDir())
+	const pin = "stat12"
+	s, err := session.BeginStandup(pin, session.RoleClient, "client/alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Release()
+	raw, err := os.ReadFile(session.ForPin(pin).Live())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"state": "waiting"`) || strings.Contains(string(raw), "readyAt") {
+		t.Fatalf("live.json while knocking = %s, want state waiting and no readyAt", raw)
+	}
+	if st := session.StatusOf(pin); st.State != session.StateWaiting {
+		t.Fatalf("status while knocking = %q, want waiting", st.State)
+	}
+	work := session.ForPin(pin).Work
+	if err := s.Ready(session.Session{PIN: pin, Role: session.RoleClient, Branch: "client/alice"}, work); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := session.LiveHere(pin)
+	if !ok || m.State != session.StateAdmitted || m.WorkTree != work || m.ReadyAt.IsZero() {
+		t.Fatalf("live.json once ready = %+v, want admitted, workTree %s and a readyAt", m, work)
+	}
+	if st := session.StatusOf(pin); st.State != session.StateAdmitted || st.WorkTree != work {
+		t.Fatalf("status once ready = %+v, want admitted at %s", st, work)
 	}
 }
