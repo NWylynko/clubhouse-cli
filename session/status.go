@@ -58,7 +58,7 @@ func StatusOf(pin string) Status {
 	st := Status{PIN: pin, State: StateNotRunning}
 	if m, ok := LiveHere(pin); ok {
 		st.Role, st.PID = m.Role, m.PID
-		if openable(pin, m) {
+		if m.State == StateAdmitted || !m.ReadyAt.IsZero() {
 			st.State = StateAdmitted
 			st.WorkTree = m.WorkTree
 			if st.WorkTree == "" {

@@ -75,3 +75,19 @@ func TestLiveJSONSaysWaitingWithNoReadyAtThenAdmittedWithTheWorkTree(t *testing.
 		t.Fatalf("status once ready = %+v, want admitted at %s", st, work)
 	}
 }
+
+func TestStatusIsNotAdmittedJustBecauseTheCloneHasStarted(t *testing.T) {
+	t.Setenv("CLUB_HOME", t.TempDir())
+	const pin = "clon12"
+	s, err := session.BeginStandup(pin, session.RoleClient, "client/alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Release()
+	if err := os.MkdirAll(session.ForPin(pin).Work+"/.git", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if st := session.StatusOf(pin); st.State != session.StateWaiting {
+		t.Fatalf("status mid-clone = %q, want waiting until the work tree (and its AGENTS.md) is ready", st.State)
+	}
+}
