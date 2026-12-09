@@ -146,9 +146,13 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 		return nil, jerr
 	}
 	nobodyServes := !sess.Leases[controlplane.ServiceGit].Live(time.Now())
-	if nobodyServes && !joined && memberID == "" {
-		return nil, fmt.Errorf("nobody is in session %s right now, and this machine has no copy of its code — "+
-			"a member who was in it can bring it back with `club join %s`, then you can join", opt.PIN, opt.PIN)
+	nobodyHint := ""
+	if nobodyServes && !joined {
+		nobodyHint = fmt.Sprintf("\nnobody is serving session %s right now, and this machine has no copy of its code — "+
+			"a member who was in it can bring it back with `club join %s`, then join again", opt.PIN, opt.PIN)
+	}
+	if gitURL == "" && nobodyHint != "" {
+		return nil, errors.New(strings.TrimPrefix(nobodyHint, "\n"))
 	}
 	if gitURL == "" && !(nobodyServes && joined) {
 		return nil, fmt.Errorf("session %s has no git endpoint yet (host %s has not announced one)", opt.PIN, orUnknown(sess.HostMachine))
@@ -179,11 +183,11 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	} else {
 		log.Infof("cloning work tree on branch %s from %s", branch, gitURL)
 		if err := syncengine.CloneClient(ctx, gitURL, paths.Work, branch, id); err != nil {
-			return nil, fmt.Errorf("clone work: %w%s", err, diagnose(published))
+			return nil, fmt.Errorf("clone work: %w%s%s", err, diagnose(published), nobodyHint)
 		}
 		log.Debugf("cloning bare mirror from %s", gitURL)
 		if err := sbGit.Run(ctx, "", "clone", "--bare", gitURL, paths.Mirror); err != nil {
-			return nil, fmt.Errorf("clone mirror: %w%s", err, diagnose(published))
+			return nil, fmt.Errorf("clone mirror: %w%s%s", err, diagnose(published), nobodyHint)
 		}
 	}
 	if err := contracts.Install(paths.Work, opt.PIN); err != nil {
