@@ -10,6 +10,7 @@ import (
 
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/netbind"
 )
 
 var repointLog = logx.New("repoint")
@@ -54,8 +55,16 @@ func Repoint(ctx context.Context, work, mirror, newRemote string, id sbGit.Ident
 			return fmt.Errorf("repoint mirror: %w", err)
 		}
 	}
-	repointLog.Infof("origin %s → %s", cur, newRemote)
+	logRepoint(cur, newRemote)
 	return nil
+}
+
+func logRepoint(cur, next string) {
+	if netbind.LoopbackURL(cur) && netbind.LoopbackURL(next) {
+		repointLog.Debugf("origin %s → %s", cur, next)
+		return
+	}
+	repointLog.Infof("origin %s → %s", cur, next)
 }
 
 func setOrigin(ctx context.Context, repo, prev, next string) error {
