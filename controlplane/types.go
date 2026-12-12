@@ -328,6 +328,9 @@ type ClaimRequest struct {
 	MemberName      string     `json:"memberName,omitempty"`
 	MemberRole      string     `json:"memberRole,omitempty"`
 	Starter         string     `json:"starter,omitempty"`
+
+	Capability *MemberCapability `json:"capability,omitempty"`
+	ServesDev  bool              `json:"servesDev,omitempty"`
 }
 
 type ClaimResponse struct {
