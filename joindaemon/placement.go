@@ -154,6 +154,10 @@ func (j *Joined) serveGit(ctx context.Context) error {
 		_ = host.Close(ctx)
 		return fmt.Errorf("serve git: %w", err)
 	}
+	if j.stopping() {
+		_ = host.Close(ctx)
+		return fmt.Errorf("serve git: stopping")
+	}
 	if su := host.SessionRemoteURL(); su != "" {
 		url = su
 	}

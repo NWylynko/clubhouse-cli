@@ -172,7 +172,12 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	if jerr != nil {
 		return nil, jerr
 	}
-	nobodyServes := !sess.Leases[controlplane.ServiceGit].Live(time.Now())
+	gitLease := sess.Leases[controlplane.ServiceGit]
+	me := memberID
+	if me == "" {
+		me = session.ReadMemberID(opt.PIN)
+	}
+	nobodyServes := !gitLease.Live(time.Now()) || (me != "" && gitLease.Owner == me)
 	nobodyHint := ""
 	if nobodyServes && !joined {
 		nobodyHint = fmt.Sprintf("\nnobody is serving session %s right now, and this machine has no copy of its code — "+
