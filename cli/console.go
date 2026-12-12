@@ -10,7 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/nwylynko/clubhouse-cli/canonical"
 	"github.com/nwylynko/clubhouse-cli/console"
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/reach"
@@ -191,12 +190,8 @@ func BehindMain(ctx context.Context, pin, work string) (int, error) {
 
 func mainRepoFor(pin string) string {
 	p := session.ForPin(pin)
-	bare := filepath.Join(p.Canonical, canonical.BareDir)
-	if _, err := os.Stat(bare); err == nil {
-		return bare
-	}
-	if _, err := os.Stat(p.Mirror); err == nil {
-		return p.Mirror
+	if _, err := os.Stat(p.Main); err == nil {
+		return p.Main
 	}
 	return ""
 }

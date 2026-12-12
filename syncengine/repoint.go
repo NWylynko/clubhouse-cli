@@ -72,6 +72,9 @@ func setOrigin(ctx context.Context, repo, prev, next string) error {
 		_ = sbGit.Run(ctx, repo, "remote", "remove", prevRemote)
 		_ = sbGit.Run(ctx, repo, "remote", "add", prevRemote, prev)
 	}
+	if _, err := OriginURL(ctx, repo); err != nil {
+		return sbGit.Run(ctx, repo, "remote", "add", "origin", next)
+	}
 	return sbGit.Run(ctx, repo, "remote", "set-url", "origin", next)
 }
 

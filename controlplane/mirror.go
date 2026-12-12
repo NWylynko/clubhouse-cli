@@ -39,7 +39,7 @@ func (r MirrorReason) Text() string {
 	case MirrorAuthFailed:
 		return "GitHub refused the mirror's token (GITHUB_TOKEN / GH_TOKEN needs push access to the repo)"
 	case MirrorNoToken:
-		return "paused: the host has no GITHUB_TOKEN or GH_TOKEN"
+		return "paused: the member serving git has no GITHUB_TOKEN or GH_TOKEN"
 	case MirrorNetwork:
 		return "the mirror could not be reached; retrying"
 	case MirrorRejected:

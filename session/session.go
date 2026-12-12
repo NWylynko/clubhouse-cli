@@ -11,8 +11,8 @@ import (
 type Role string
 
 const (
-	RoleHost   Role = "host"
 	RoleClient Role = "client"
+	RoleBox    Role = "box"
 )
 
 func Home() string {
@@ -26,23 +26,26 @@ func Home() string {
 }
 
 type Paths struct {
-	Root      string
-	Meta      string
-	Canonical string
-	Mirror    string
-	Work      string
-	Cursors   string
+	Root     string
+	Meta     string
+	Main     string
+	Work     string
+	Cursors  string
+	Checkout string
+	Replica  string
 }
 
 func ForPin(pin string) Paths {
 	root := filepath.Join(Home(), "sessions", pin)
+	scratch := filepath.Join(root, ".scratch")
 	return Paths{
-		Root:      root,
-		Meta:      filepath.Join(root, "session.json"),
-		Canonical: filepath.Join(root, "canonical"),
-		Mirror:    filepath.Join(root, "mirror"),
-		Work:      filepath.Join(root, "work"),
-		Cursors:   filepath.Join(root, "cursors.json"),
+		Root:     root,
+		Meta:     filepath.Join(root, "session.json"),
+		Main:     filepath.Join(root, "main"),
+		Work:     filepath.Join(root, "work"),
+		Cursors:  filepath.Join(root, "cursors.json"),
+		Checkout: filepath.Join(scratch, "main"),
+		Replica:  filepath.Join(scratch, "replica"),
 	}
 }
 

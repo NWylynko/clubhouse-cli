@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	BareDir = "bare.git"
-	WorkDir = "work"
+	BareDir    = "bare.git"
+	WorkDir    = "work"
+	ServedName = "main.git"
 )
 
 type Host struct {
@@ -38,16 +39,19 @@ func Create(ctx context.Context, root, pin string) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Host{
-		Root: abs,
-		PIN:  pin,
-		Bare: filepath.Join(abs, BareDir),
-		Work: filepath.Join(abs, WorkDir),
+	return CreateAt(ctx, filepath.Join(abs, BareDir), filepath.Join(abs, WorkDir), pin)
+}
+
+func CreateAt(ctx context.Context, bare, work, pin string) (*Host, error) {
+	h, err := at(bare, work, pin)
+	if err != nil {
+		return nil, err
 	}
+	abs := h.Root
 	if err := os.MkdirAll(abs, 0o755); err != nil {
 		return nil, err
 	}
-	id := sbGit.SessionIdentity("host", pin)
+	id := sbGit.SessionIdentity("club", pin)
 
 	if err := sbGit.Run(ctx, "", "init", "--bare", h.Bare); err != nil {
 		return nil, err
@@ -55,7 +59,10 @@ func Create(ctx context.Context, root, pin string) (*Host, error) {
 	_ = sbGit.Run(ctx, h.Bare, "config", "http.receivepack", "true")
 	_ = sbGit.Run(ctx, h.Bare, "config", "receive.denyCurrentBranch", "ignore")
 
-	tmp := filepath.Join(abs, ".seed")
+	tmp, err := os.MkdirTemp(abs, ".seed-")
+	if err != nil {
+		return nil, err
+	}
 	_ = os.RemoveAll(tmp)
 	if err := sbGit.Run(ctx, "", "clone", h.Bare, tmp); err != nil {
 		return nil, err
@@ -67,7 +74,7 @@ func Create(ctx context.Context, root, pin string) (*Host, error) {
 	if err := c.Run(ctx, "add", "README.md"); err != nil {
 		return nil, err
 	}
-	if err := c.Run(ctx, "commit", "-m", "seed canonical"); err != nil {
+	if err := c.Run(ctx, "commit", "-m", "start session "+pin); err != nil {
 		return nil, err
 	}
 	if err := c.Run(ctx, "branch", "-M", "main"); err != nil {
@@ -85,22 +92,50 @@ func Create(ctx context.Context, root, pin string) (*Host, error) {
 	return h, nil
 }
 
+func at(bare, work, pin string) (*Host, error) {
+	if bare == "" || work == "" {
+		return nil, fmt.Errorf("no session folder to keep main in (bare %q, work %q)", bare, work)
+	}
+	b, err := filepath.Abs(bare)
+	if err != nil {
+		return nil, err
+	}
+	w, err := filepath.Abs(work)
+	if err != nil {
+		return nil, err
+	}
+	return &Host{Root: filepath.Dir(b), PIN: pin, Bare: b, Work: w}, nil
+}
+
 func Open(root, pin string) (*Host, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
-	h := &Host{
-		Root: abs,
-		PIN:  pin,
-		Bare: filepath.Join(abs, BareDir),
-		Work: filepath.Join(abs, WorkDir),
-		Srv:  &gitserver.Server{Bare: filepath.Join(abs, BareDir)},
+	return OpenAt(filepath.Join(abs, BareDir), filepath.Join(abs, WorkDir), pin)
+}
+
+func OpenAt(bare, work, pin string) (*Host, error) {
+	h, err := at(bare, work, pin)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := os.Stat(h.Bare); err != nil {
-		return nil, fmt.Errorf("canonical bare missing at %s: %w", h.Bare, err)
+		return nil, fmt.Errorf("no copy of main at %s: %w", h.Bare, err)
 	}
+	h.Srv = &gitserver.Server{Bare: h.Bare}
 	return h, nil
+}
+
+func (h *Host) EnsureWork(ctx context.Context) error {
+	if _, err := os.Stat(filepath.Join(h.Work, ".git")); err == nil {
+		return pointReplicaOriginAt(ctx, h.Work, h.Bare)
+	}
+	_ = os.RemoveAll(h.Work)
+	if err := os.MkdirAll(filepath.Dir(h.Work), 0o755); err != nil {
+		return err
+	}
+	return sbGit.Run(ctx, "", "clone", "--branch", "main", h.Bare, h.Work)
 }
 
 func OpenRemote(ctx context.Context, root, pin, remoteURL string) (*Host, error) {
@@ -120,17 +155,17 @@ func OpenRemote(ctx context.Context, root, pin, remoteURL string) (*Host, error)
 	}
 	if _, err := os.Stat(h.Bare); err != nil {
 		if err := sbGit.Run(ctx, "", "clone", "--mirror", remoteURL, h.Bare); err != nil {
-			return nil, fmt.Errorf("mirror canonical from %s: %w", remoteURL, err)
+			return nil, fmt.Errorf("copy the session's git from %s: %w", remoteURL, err)
 		}
 	} else if err := pointReplicaOriginAt(ctx, h.Bare, remoteURL); err != nil {
-		return nil, fmt.Errorf("point the canonical mirror at %s: %w", remoteURL, err)
+		return nil, fmt.Errorf("point the copy of the session's git at %s: %w", remoteURL, err)
 	}
 	if _, err := os.Stat(h.Work); err != nil {
 		if err := sbGit.Run(ctx, "", "clone", "--branch", "main", remoteURL, h.Work); err != nil {
-			return nil, fmt.Errorf("clone canonical work from %s: %w", remoteURL, err)
+			return nil, fmt.Errorf("check out main from %s: %w", remoteURL, err)
 		}
 	} else if err := pointReplicaOriginAt(ctx, h.Work, remoteURL); err != nil {
-		return nil, fmt.Errorf("point the canonical work clone at %s: %w", remoteURL, err)
+		return nil, fmt.Errorf("point the checkout of main at %s: %w", remoteURL, err)
 	}
 	if err := h.Refresh(ctx); err != nil {
 		return nil, err
@@ -149,7 +184,7 @@ func pointReplicaOriginAt(ctx context.Context, repo, remoteURL string) error {
 	if err := sbGit.Run(ctx, repo, "remote", "set-url", "origin", remoteURL); err != nil {
 		return err
 	}
-	logx.New("canonical").Infof("replica %s follows canonical to %s (was %s)", repo, remoteURL, strings.TrimSpace(cur))
+	logx.New("git").Debugf("%s now follows %s (was %s)", repo, remoteURL, strings.TrimSpace(cur))
 	return nil
 }
 
@@ -170,7 +205,7 @@ func (h *Host) StartServer() (string, error) {
 	if h.Srv.Session == nil {
 		h.Srv.Session = h.Session
 	}
-	return h.Srv.Start("canonical.git")
+	return h.Srv.Start(ServedName)
 }
 
 func (h *Host) SessionRemoteURL() string {
@@ -234,7 +269,7 @@ func (h *Host) SyncWorkToMain(ctx context.Context) error {
 	}
 	if logx.DebugEnabled() {
 		if status, err := c.Output(ctx, "status", "--porcelain"); err == nil && strings.TrimSpace(status) != "" {
-			logx.New("canonical").Debugf("demo mirror %s had local modifications, overwriting with main:\n%s", h.Work, strings.TrimSpace(status))
+			logx.New("git").Debugf("checkout of main %s had local modifications, overwriting with main:\n%s", h.Work, strings.TrimSpace(status))
 		}
 	}
 	return c.Run(ctx, "reset", "--hard", "origin/main")

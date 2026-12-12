@@ -28,7 +28,7 @@ func joinedForBrief(t *testing.T) briefSession {
 	p := session.ForPin(pin)
 	origin := filepath.Join(t.TempDir(), "origin.git")
 	seed := t.TempDir()
-	id := sbGit.SessionIdentity("host", pin)
+	id := sbGit.SessionIdentity("club", pin)
 	c := &sbGit.Cmd{Dir: seed, Env: id.EnvVars()}
 	for _, args := range [][]string{{"init", "-b", "main"}} {
 		if err := c.Run(ctx, args...); err != nil {
@@ -52,7 +52,7 @@ func joinedForBrief(t *testing.T) briefSession {
 	if err := syncengine.CloneClient(ctx, origin, p.Work, "client/alice", sbGit.SessionIdentity("alice", pin)); err != nil {
 		t.Fatal(err)
 	}
-	if err := sbGit.Run(ctx, "", "clone", "--bare", origin, p.Mirror); err != nil {
+	if err := sbGit.Run(ctx, "", "clone", "--bare", origin, p.Main); err != nil {
 		t.Fatal(err)
 	}
 	if err := (session.Session{PIN: pin, Role: session.RoleClient, Branch: "client/alice"}).Save(); err != nil {

@@ -32,8 +32,8 @@ the same protocol; the deployed one is a Cloudflare Durable Object speaking it.
 
 ## At rest: a managed box holds your code in clear — necessarily
 
-The default host is a **managed box**: a container the control plane
-provisions on hardware the operator runs. It holds the canonical repo, runs
+The default place to run a session's services is a **managed box**: a container
+the control plane provisions on hardware the operator runs. It serves the session's git, runs
 your dev server and runs the conductor. That means your session's code sits in
 clear on a machine that is not yours, for the life of the session — which is
 short: a session expires three hours after the last real work, and the box is
@@ -47,11 +47,11 @@ the same:
   this repo ([`box/`](./box/)), so you can rebuild the image you pull and
   compare. (That proves what *your* box runs; it proves nothing about what the
   operator deploys — don't spend it on the managed claim.)
-- **No box at all** — a teammate's laptop is the host, and the code never
-  leaves machines your team owns. The relay still carries only ciphertext.
+- **No box at all** — your teammates' laptops serve the session between them, and
+  the code never leaves machines your team owns. The relay still carries only ciphertext.
 
 The optional GitHub mirror is opt-in and pushes to *your* GitHub, over *your*
-credentials, from the host. It exists so the code can outlive the session; it
+credentials, from whichever member serves git. It exists so the code can outlive the session; it
 is the only durability there is.
 
 ## What the services record
@@ -76,8 +76,9 @@ Two things run on your machine that you did not type:
   Cursor) with its permission prompts turned off — Claude Code is invoked with
   `--dangerously-skip-permissions`
   ([`harness/harness.go`](./harness/harness.go)) — so it can merge branches
-  and fix breakage without a human clicking through. It runs on the host, so
-  on a managed box that is the box; when a laptop hosts, it is that laptop.
+  and fix breakage without a human clicking through. It runs on whichever
+  member holds the conductor lease: on a managed box that is the box; without
+  one, it is a teammate's laptop with a logged-in harness.
   Intelligence is always your own harness subscription; Clubhouse never holds a
   provider API token.
 

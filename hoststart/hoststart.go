@@ -110,7 +110,7 @@ func harnessName(c *harness.Client) string {
 	return string(c.Name)
 }
 
-func publishAgents(ctx context.Context, client *controlplane.Client, pin string, opt Options) {
+func PublishAgents(ctx context.Context, client *controlplane.Client, pin string, opt Options) {
 	roles := map[string]controlplane.RoleAgent{}
 	for _, role := range fleetRoles {
 		switch a, ok := opt.Agents[role]; {
@@ -194,7 +194,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		return nil, err
 	}
 
-	log := logx.New("host")
+	log := logx.New("serve")
 	var localGen int
 	if handed {
 		localGen = syncengine.LoadCursors(session.ForPin(pin).Cursors).Generation
@@ -249,7 +249,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	hostname, _ := os.Hostname()
 	stack := detect.Probe().DefaultStack()
 	name := defaultMemberName(opt)
-	memberRole := controlplane.RoleHost
+	memberRole := controlplane.RoleClient
 	if opt.ServeOnly {
 		memberRole = controlplane.RoleBox
 	}
@@ -257,10 +257,17 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	if pin != "" {
 		overlay = "club-" + pin + ".host"
 	}
-	if opt.Takeover && pin != "" && opt.SeedURL == "" && !canonicalExists(session.ForPin(pin).Canonical) {
+	if pin != "" {
+		if moved, err := session.MigrateLayout(pin); err != nil {
+			return nil, err
+		} else if moved {
+			log.Infof("moved this machine's copy of %s's main branch to %s", pin, session.ForPin(pin).Main)
+		}
+	}
+	if opt.Takeover && pin != "" && opt.SeedURL == "" && !session.IsBareRepo(session.ForPin(pin).Main) {
 		if _, err := seedFromLiveReplica(ctx, client, pin, session.ReadMemberID(pin),
-			session.ForPin(pin).Canonical, "before taking over", log); err != nil {
-			log.Errorf("canonical setup failed for %s: %v", pin, err)
+			session.ForPin(pin), "before taking over", log); err != nil {
+			log.Errorf("could not copy main for %s: %v", pin, err)
 			return nil, err
 		}
 	}
@@ -284,7 +291,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	if err := os.MkdirAll(paths.Root, 0o755); err != nil {
 		return nil, err
 	}
-	standup, err := session.BeginStandup(pin, session.RoleHost, "")
+	standup, err := session.BeginStandup(pin, standupRole(opt), "")
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +300,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		return nil, &ErrJoinAsClient{Message: claim.Message, Session: claim.Session}
 	}
 	if claim.Takeover {
-		log.Infof("took over hosting %s at generation %d — the previous host is now demoted", pin, claim.Session.Generation)
+		log.Infof("took over serving %s at generation %d — the member that served it before stands down", pin, claim.Session.Generation)
 	}
 	if claim.Created {
 		log.Infof("session minted as %s", pin)
@@ -301,36 +308,36 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 
 	var host *canonical.Host
 	switch {
-	case canonicalExists(paths.Canonical):
-		log.Infof("resuming existing canonical for %s at %s", pin, paths.Canonical)
-		host, err = canonical.Open(paths.Canonical, pin)
+	case session.IsBareRepo(paths.Main):
+		log.Infof("resuming from this machine's copy of main for %s at %s", pin, paths.Main)
+		host, err = canonical.OpenAt(paths.Main, paths.Checkout, pin)
 		if err == nil {
-			err = ensureWork(ctx, host)
+			err = host.EnsureWork(ctx)
 		}
 	case opt.SeedURL != "":
-		log.Infof("seeding canonical for %s from %s", pin, opt.SeedURL)
-		host, err = seedFromRemote(ctx, paths.Canonical, pin, opt.SeedURL)
+		log.Infof("seeding main for %s from %s", pin, opt.SeedURL)
+		host, err = SeedFromRemote(ctx, paths, pin, opt.SeedURL)
 	default:
-		host, err = seedFromLiveReplica(ctx, client, pin, claim.MemberID, paths.Canonical, "", log)
+		host, err = seedFromLiveReplica(ctx, client, pin, claim.MemberID, paths, "", log)
 		if err != nil {
 			return nil, err
 		}
 		if host == nil {
-			log.Infof("creating fresh canonical for %s at %s", pin, paths.Canonical)
-			host, err = canonical.Create(ctx, paths.Canonical, pin)
+			log.Infof("starting main for %s at %s", pin, paths.Main)
+			host, err = canonical.CreateAt(ctx, paths.Main, paths.Checkout, pin)
 		}
 	}
 	if err != nil {
-		log.Errorf("canonical setup failed for %s: %v", pin, err)
+		log.Errorf("could not set up main for %s: %v", pin, err)
 		return nil, err
 	}
 	if opt.SeedDir != "" {
-		if err := seedFromDir(ctx, host, opt.SeedDir); err != nil {
+		if err := SeedFromDir(ctx, host, opt.SeedDir); err != nil {
 			_ = host.Close(ctx)
 			return nil, err
 		}
 	}
-	if err := requireHistory(ctx, host); err != nil {
+	if err := RequireHistory(ctx, host); err != nil {
 		_ = host.Close(ctx)
 		return nil, err
 	}
@@ -360,14 +367,14 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	}
 
 	if opt.Brief != "" {
-		if err := conductor.WriteBrief(ctx, host, sbGit.SessionIdentity("host", pin), opt.Brief); err != nil {
+		if err := conductor.WriteBrief(ctx, host, sbGit.SessionIdentity("club", pin), opt.Brief); err != nil {
 			log.Warnf("could not record the brief on main (the setup role has nothing to act on): %v", err)
 		} else {
 			log.Infof("brief recorded on main: %s", opt.Brief)
 		}
 	}
 
-	if err := conductor.WriteContracts(ctx, host, sbGit.SessionIdentity("host", pin)); err != nil {
+	if err := conductor.WriteContracts(ctx, host, sbGit.SessionIdentity("club", pin)); err != nil {
 		log.Warnf("could not record the agent contracts on main (clients still get them locally): %v", err)
 	}
 
@@ -405,7 +412,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 
 	branch := "client/" + name
 	if err := ensureClientTree(ctx, host, gitURL, paths, branch, name, pin, gen); err != nil {
-		log.Warnf("client dev tree setup failed (host still serves; edit canonical/work as a fallback): %v", err)
+		log.Warnf("could not set up the work tree at %s (git is still served): %v", paths.Work, err)
 		branch = ""
 	} else {
 		log.Debugf("client dev tree ready at %s on %s", paths.Work, branch)
@@ -413,7 +420,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 
 	meta := session.Session{
 		PIN:             pin,
-		Role:            session.RoleHost,
+		Role:            standupRole(opt),
 		Branch:          branch,
 		HostOverlayAddr: "club-" + pin + ".host",
 		Capability:      detect.Probe(),
@@ -445,8 +452,8 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	if len(opt.DevCommand) == 0 && len(declared.Dev) > 0 {
 		log.Infof("dev command from the project itself (%s): %s", runfile.Path, strings.Join(devCmd, " "))
 	} else if len(opt.DevCommand) > 0 || len(opt.InstallCommand) > 0 {
-		if err := runfile.Commit(ctx, host, sbGit.SessionIdentity("host", pin), installCmd, devCmd); err != nil {
-			log.Warnf("could not record %s (a future host will re-detect): %v", runfile.Path, err)
+		if err := runfile.Commit(ctx, host, sbGit.SessionIdentity("club", pin), installCmd, devCmd); err != nil {
+			log.Warnf("could not record %s (whoever runs the dev server next will re-detect): %v", runfile.Path, err)
 		}
 	}
 	dev := &devserver.Supervisor{WorkDir: host.Work, Logs: logs}
@@ -454,7 +461,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		dev.FixedPort = devserver.DefaultPort
 	}
 
-	id := sbGit.SessionIdentity("host", pin)
+	id := sbGit.SessionIdentity("club", pin)
 	brains := resolveBrains(opt, log)
 	var hName string
 	for _, role := range fleetRoles {
@@ -485,7 +492,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		Host: host, ID: id, Agent: conductor.HarnessScaffolder(brains[roleSetup]), Login: conductor.HarnessLogin(brains[roleSetup]),
 		Harness: harnessName(brains[roleSetup]), Control: client, PIN: pin,
 	}
-	publishAgents(ctx, client, pin, opt)
+	PublishAgents(ctx, client, pin, opt)
 	fleet := &conductor.Fleet{
 		Roles:    []conductor.Role{merger, watcher},
 		Detached: []conductor.Role{setup},
@@ -609,7 +616,7 @@ func (r *Running) AdoptDeclaredRun(ctx context.Context) error {
 	}
 	log := r.log
 	if log == nil {
-		log = logx.New("host")
+		log = logx.New("serve")
 	}
 	log.Infof("the project now declares its own run commands (%s) — installing and supervising: %s",
 		runfile.Path, strings.Join(declared.Dev, " "))
@@ -619,7 +626,7 @@ func (r *Running) AdoptDeclaredRun(ctx context.Context) error {
 func (r *Running) StartDev(ctx context.Context, install, dev []string) error {
 	log := r.log
 	if log == nil {
-		log = logx.New("host")
+		log = logx.New("serve")
 	}
 	if len(install) > 0 || len(dev) > 0 {
 		cmd := install
@@ -699,7 +706,7 @@ func (r *Running) KeepDevAlive(ctx context.Context, mainAdvanced bool) {
 	}
 	log := r.log
 	if log == nil {
-		log = logx.New("host")
+		log = logx.New("serve")
 	}
 	command := strings.Join(r.Dev.Command, " ")
 	lasted := r.Dev.RanFor().Round(time.Millisecond)
@@ -777,7 +784,7 @@ func announceEndpoints(ctx context.Context, client *controlplane.Client, pin str
 	}); err != nil {
 		return err
 	}
-	logsURL := logsURLFromGit(gitURL)
+	logsURL := LogsURLFromGit(gitURL)
 	if logsURL != "" {
 		if err := client.PutEndpoint(ctx, pin, controlplane.EndpointLogs, controlplane.EndpointPut{
 			URL: logsURL, Generation: gen, Source: "host",
@@ -816,7 +823,7 @@ func (e *mirrorNotRecordedError) Unwrap() error { return e.err }
 func (r *Running) heartbeat(ctx context.Context, logs *devserver.LogBuffer) {
 	t := time.NewTicker(controlplane.MemberCycle)
 	defer t.Stop()
-	log := logx.New("host")
+	log := logx.New("serve")
 	admissionLog := &admission.Log{Control: r.Control, PIN: r.PIN}
 	updates := r.Control.Updates(r.PIN)
 	for {
@@ -841,16 +848,16 @@ func (r *Running) heartbeat(ctx context.Context, logs *devserver.LogBuffer) {
 			cancel()
 			if errors.Is(err, controlplane.ErrDemoted) {
 				if gen, ok := r.adoptCutoverOntoSelf(context.Background()); ok {
-					log.Infof("generation advanced to %d by a cutover that left us hosting — continuing as host", gen)
+					log.Infof("generation advanced to %d by a cutover that left this machine serving git — continuing", gen)
 					continue
 				}
-				log.Warnf("demoted: control plane rejected stale generation %d — stopping host role", r.Generation())
+				log.Warnf("the session's git moved on past generation %d — this machine stops serving it", r.Generation())
 				r.stopHosting("moved")
 				return
 			}
 			if errors.Is(err, controlplane.ErrNoSession) || errors.Is(err, controlplane.ErrUnauthorized) {
-				log.Warnf("session %s ended — stopping host role (%v); canonical is still at %s",
-					r.PIN, err, r.Host.Root)
+				log.Warnf("session %s ended — stopping (%v); this machine's copy of main is still at %s",
+					r.PIN, err, r.Host.Bare)
 				r.stopHosting("expired")
 				return
 			}
@@ -875,7 +882,7 @@ func (r *Running) cycle(ctx context.Context) error {
 			}
 			r.stoppedGitPublish.Store(false)
 		} else if !r.stoppedGitPublish.Swap(true) {
-			logx.New("host").Infof("%s: no longer hold git — stopping endpoint publication", r.PIN)
+			logx.New("serve").Infof("%s: no longer hold git — stopping endpoint publication", r.PIN)
 		}
 		if r.MemberID != "" {
 			_ = r.Control.Heartbeat(ctx, r.PIN, r.MemberID, controlplane.MemberUpdate{})
@@ -890,7 +897,7 @@ func (r *Running) cycle(ctx context.Context) error {
 		})
 		r.stoppedGitPublish.Store(false)
 	} else if !r.stoppedGitPublish.Swap(true) {
-		logx.New("host").Infof("%s: no longer hold git — stopping endpoint publication", r.PIN)
+		logx.New("serve").Infof("%s: no longer hold git — stopping endpoint publication", r.PIN)
 	}
 	if r.Placement != nil {
 		for _, svc := range controlplane.Services {
@@ -990,7 +997,7 @@ func (r *Running) claimServedLeases(ctx context.Context, opt Options) {
 	}
 	for _, svc := range services {
 		if err := r.Placement.Adopt(ctx, svc); err != nil {
-			logx.New("host").Debugf("claim %s lease: %v", svc, err)
+			logx.New("serve").Debugf("claim %s lease: %v", svc, err)
 		}
 	}
 }
@@ -1081,7 +1088,7 @@ func (r *Running) stopGitHolder() {
 	r.GitDirect = ""
 	log := r.log
 	if log == nil {
-		log = logx.New("host")
+		log = logx.New("serve")
 	}
 	log.Infof("no longer publishing git on the session network — lease moved")
 }
@@ -1157,21 +1164,8 @@ func (r *Running) PrintJoin() string {
 
 func NewPIN() (string, error) { return controlplane.MintPIN() }
 
-func canonicalExists(root string) bool {
-	_, err := os.Stat(filepath.Join(root, canonical.BareDir))
-	return err == nil
-}
-
-func ensureWork(ctx context.Context, host *canonical.Host) error {
-	if _, err := os.Stat(filepath.Join(host.Work, ".git")); err == nil {
-		return nil
-	}
-	_ = os.RemoveAll(host.Work)
-	return sbGit.Run(ctx, "", "clone", "--branch", "main", host.Bare, host.Work)
-}
-
-func seedFromDir(ctx context.Context, host *canonical.Host, dir string) error {
-	id := sbGit.SessionIdentity("host", host.PIN)
+func SeedFromDir(ctx context.Context, host *canonical.Host, dir string) error {
+	id := sbGit.SessionIdentity("club", host.PIN)
 	if err := canonical.PreflightSeedDir(dir); err != nil {
 		return err
 	}
@@ -1195,7 +1189,7 @@ func seedFromDir(ctx context.Context, host *canonical.Host, dir string) error {
 func reseedSource(ctx context.Context, client *controlplane.Client, pin, self string, log *logx.Logger) (string, string, error) {
 	sess, err := client.Session(ctx, pin)
 	if err != nil {
-		return "", "", fmt.Errorf("no canonical on disk for %s and the control plane could not say whether the session has any: %w", pin, err)
+		return "", "", fmt.Errorf("no copy of main on disk for %s and the control plane could not say whether the session has any: %w", pin, err)
 	}
 	hadHistory := sess.Convergence != nil && sess.Convergence.MainSHA != ""
 	var freshest *controlplane.Member
@@ -1216,14 +1210,14 @@ func reseedSource(ctx context.Context, client *controlplane.Client, pin, self st
 		return "", "", nil
 	}
 	if freshest == nil {
-		return "", "", fmt.Errorf("no canonical on disk for %s and no live member holds a replica of main — "+
+		return "", "", fmt.Errorf("no copy of main on disk for %s and no live member holds one — "+
 			"this session's code is gone from every machine that is still here. Nothing was published: "+
-			"a fresh empty canonical would look healthy and serve nobody's work", pin)
+			"a fresh empty main would look healthy and serve nobody's work", pin)
 	}
 	who := fmt.Sprintf("%s (height %d)", freshest.Name, freshest.MainMirrorHeight)
 	url, err := client.EndpointURL(ctx, pin, controlplane.EndpointGit)
 	if err != nil {
-		return "", who, fmt.Errorf("no canonical on disk for %s and the session's git endpoint could not be resolved to seed from "+
+		return "", who, fmt.Errorf("no copy of main on disk for %s and the session's git endpoint could not be resolved to seed from "+
 			"(%s holds the freshest replica at height %d): %w", pin, freshest.Name, freshest.MainMirrorHeight, err)
 	}
 	log.Infof("%s: seeding from %s (freshest replica, height %d)", pin, freshest.Name, freshest.MainMirrorHeight)
@@ -1247,7 +1241,7 @@ func reportBoxBootFailure(ctx context.Context, client *controlplane.Client, pin,
 	if errors.As(cause, &joinInstead) {
 		return
 	}
-	log.Errorf("this box cannot host %s and is stopping: %v", pin, cause)
+	log.Errorf("this box cannot serve %s and is stopping: %v", pin, cause)
 	if memberID != "" {
 		sayCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		if err := client.ReportBoxBootFailure(sayCtx, pin, memberID, cause.Error()); err != nil {
@@ -1261,7 +1255,7 @@ func reportBoxBootFailure(ctx context.Context, client *controlplane.Client, pin,
 
 const BoxSeedWait = 8 * time.Minute
 
-func seedFromLiveReplica(ctx context.Context, client *controlplane.Client, pin, self, root, when string, log *logx.Logger) (*canonical.Host, error) {
+func seedFromLiveReplica(ctx context.Context, client *controlplane.Client, pin, self string, paths session.Paths, when string, log *logx.Logger) (*canonical.Host, error) {
 	seedURL, freshest, err := reseedSource(ctx, client, pin, self, log)
 	if err != nil || seedURL == "" {
 		return nil, err
@@ -1269,25 +1263,25 @@ func seedFromLiveReplica(ctx context.Context, client *controlplane.Client, pin, 
 	if when != "" {
 		when = " " + when
 	}
-	log.Infof("no canonical on disk for %s — reseeding from the session's freshest replica at %s%s", pin, seedURL, when)
-	host, err := seedFromRemote(ctx, root, pin, seedURL)
+	log.Infof("no copy of main on disk for %s — copying it from the session's freshest member at %s%s", pin, seedURL, when)
+	host, err := SeedFromRemote(ctx, paths, pin, seedURL)
 	if err == nil {
 		return host, nil
 	}
 	log.Warnf("%s: nothing is serving the session's git yet (%v) — waiting up to %s for a member to take it over",
 		pin, err, BoxSeedWait)
-	return waitForAGitHolderThenSeed(ctx, client, pin, self, root, freshest, err, log)
+	return waitForAGitHolderThenSeed(ctx, client, pin, self, paths, freshest, err, log)
 }
 
-func waitForAGitHolderThenSeed(ctx context.Context, client *controlplane.Client, pin, self, root, freshest string, lastErr error, log *logx.Logger) (*canonical.Host, error) {
+func waitForAGitHolderThenSeed(ctx context.Context, client *controlplane.Client, pin, self string, paths session.Paths, freshest string, lastErr error, log *logx.Logger) (*canonical.Host, error) {
 	wctx, cancel := context.WithTimeout(ctx, BoxSeedWait)
 	defer cancel()
 	said := ""
 	for {
 		select {
 		case <-wctx.Done():
-			return nil, fmt.Errorf("no canonical on disk for %s and nobody served the session's git within %s "+
-				"(%s holds the freshest replica) — refusing to publish an empty canonical over it. Last attempt: %w",
+			return nil, fmt.Errorf("no copy of main on disk for %s and nobody served the session's git within %s "+
+				"(%s holds the freshest replica) — refusing to publish an empty main over it. Last attempt: %w",
 				pin, BoxSeedWait, freshest, lastErr)
 		case <-time.After(controlplane.MemberCycle):
 		}
@@ -1317,7 +1311,7 @@ func waitForAGitHolderThenSeed(ctx context.Context, client *controlplane.Client,
 			said = who
 			log.Infof("%s: %s holds the session's git now — seeding from %s", pin, who, seedURL)
 		}
-		host, err := seedFromRemote(wctx, root, pin, seedURL)
+		host, err := SeedFromRemote(wctx, paths, pin, seedURL)
 		if err == nil {
 			log.Infof("%s: seeded from %s", pin, who)
 			return host, nil
@@ -1327,24 +1321,29 @@ func waitForAGitHolderThenSeed(ctx context.Context, client *controlplane.Client,
 	}
 }
 
-func requireHistory(ctx context.Context, host *canonical.Host) error {
+func RequireHistory(ctx context.Context, host *canonical.Host) error {
 	c := &sbGit.Cmd{Dir: host.Bare}
 	if _, err := c.Output(ctx, "rev-parse", "--verify", "main"); err != nil {
-		return fmt.Errorf("canonical at %s has no history on main — refusing to serve it as the session's truth: %w", host.Bare, err)
+		return fmt.Errorf("%s has no history on main — refusing to serve it: %w", host.Bare, err)
 	}
 	return nil
 }
 
-func seedFromRemote(ctx context.Context, root, pin, url string) (*canonical.Host, error) {
-	abs, err := filepath.Abs(root)
+func SeedFromRemote(ctx context.Context, paths session.Paths, pin, url string) (*canonical.Host, error) {
+	if paths.Main == "" || paths.Checkout == "" {
+		return nil, fmt.Errorf("no session folder to seed main into")
+	}
+	bare, err := filepath.Abs(paths.Main)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(abs, 0o755); err != nil {
+	work, err := filepath.Abs(paths.Checkout)
+	if err != nil {
 		return nil, err
 	}
-	bare := filepath.Join(abs, canonical.BareDir)
-	work := filepath.Join(abs, canonical.WorkDir)
+	if err := os.MkdirAll(filepath.Dir(work), 0o755); err != nil {
+		return nil, err
+	}
 	if err := durability.SeedFrom(ctx, url, bare); err != nil {
 		if rmErr := os.RemoveAll(bare); rmErr != nil {
 			return nil, fmt.Errorf("seed from url: %w (and the partial clone at %s could not be removed: %v)", err, bare, rmErr)
@@ -1352,6 +1351,7 @@ func seedFromRemote(ctx context.Context, root, pin, url string) (*canonical.Host
 		return nil, fmt.Errorf("seed from url: %w", err)
 	}
 	_ = sbGit.Run(ctx, bare, "config", "http.receivepack", "true")
+	_ = os.RemoveAll(work)
 	if err := sbGit.Run(ctx, "", "clone", "--branch", "main", bare, work); err != nil {
 		_ = os.RemoveAll(work)
 		if err := sbGit.Run(ctx, "", "clone", bare, work); err != nil {
@@ -1362,7 +1362,7 @@ func seedFromRemote(ctx context.Context, root, pin, url string) (*canonical.Host
 		_ = c.Run(ctx, "push", "origin", "main")
 	}
 	return &canonical.Host{
-		Root: abs, PIN: pin, Bare: bare, Work: work,
+		Root: filepath.Dir(bare), PIN: pin, Bare: bare, Work: work,
 		Srv: &gitserver.Server{Bare: bare},
 	}, nil
 }
@@ -1430,7 +1430,7 @@ func DirectIsPublishable(bind string) bool {
 	return !netbind.LoopbackURL("http://" + host)
 }
 
-func logsURLFromGit(gitURL string) string {
+func LogsURLFromGit(gitURL string) string {
 	if sessionnet.IsSessionURL(gitURL) {
 		pin, service, _, err := sessionnet.ParseURL(gitURL)
 		if err != nil {
@@ -1445,6 +1445,13 @@ func logsURLFromGit(gitURL string) string {
 	return u.Scheme + "://" + u.Host + "/logs"
 }
 
+func standupRole(opt Options) session.Role {
+	if opt.ServeOnly {
+		return session.RoleBox
+	}
+	return session.RoleClient
+}
+
 func defaultMemberName(opt Options) string {
 	if opt.Name != "" {
 		return opt.Name
@@ -1455,5 +1462,5 @@ func defaultMemberName(opt Options) string {
 	if u := os.Getenv("USER"); u != "" {
 		return u
 	}
-	return "host"
+	return "member"
 }

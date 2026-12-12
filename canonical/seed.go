@@ -35,7 +35,7 @@ func PreflightSeedDir(dir string) error {
 		}
 		if st, err := os.Stat(filepath.Join(dir, name)); err == nil && st.IsDir() {
 			return fmt.Errorf("--seed %s carries %s/ and nothing ignores it — seeding it would push "+
-				"dependencies into canonical and into every client's mirror.\n"+
+				"dependencies into the session's main branch and onto every member's machine.\n"+
 				"       add %s/ to %s/.gitignore and try again",
 				dir, name, name, dir)
 		}
@@ -72,10 +72,10 @@ func SeedRemote(ctx context.Context, gitURL, dir string, id sbGit.Identity) erro
 	}
 	defer os.RemoveAll(tmp)
 	if err := sbGit.Run(ctx, "", "clone", "--branch", "main", gitURL, tmp); err != nil {
-		return fmt.Errorf("clone canonical to seed it: %w", err)
+		return fmt.Errorf("clone main to seed it: %w", err)
 	}
 	if err := CopyTree(dir, tmp); err != nil {
-		return fmt.Errorf("copy %s into canonical: %w", dir, err)
+		return fmt.Errorf("copy %s into main: %w", dir, err)
 	}
 	c := &sbGit.Cmd{Dir: tmp, Env: id.EnvVars()}
 	if err := c.Run(ctx, "add", "-A"); err != nil {

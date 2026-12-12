@@ -78,7 +78,7 @@ func (s *Server) Start(name string) (string, error) {
 		return s.url, nil
 	}
 	if name == "" {
-		name = "canonical.git"
+		name = "main.git"
 	}
 	s.name = name
 	abs, err := filepath.Abs(s.Bare)
@@ -165,12 +165,12 @@ func (s *Server) publishSessionLocked() error {
 	}
 	sln, err := sessionnet.Serve(ctx, hc)
 	if err != nil {
-		return fmt.Errorf("publish canonical onto the session network: %w", err)
+		return fmt.Errorf("publish git onto the session network: %w", err)
 	}
 	s.sessionLn = sln
 	name := s.name
 	if name == "" {
-		name = "canonical.git"
+		name = "main.git"
 	}
 	s.sessionURL = sessionnet.FormatURL(s.Session.PIN, "git", name)
 	s.sessionDirect = sessionnet.DirectAddr(sln)

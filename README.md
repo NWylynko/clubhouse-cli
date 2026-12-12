@@ -14,11 +14,11 @@ macOS and Linux, amd64 and arm64. A single static binary with git bundled inside
 
 **A session** is named by a six-character PIN. The PIN finds a session but does not open it: presenting it registers a join request, and any member already inside accepts or declines it. Acceptance mints a per-member secret that every later request carries. A session holds ten members over its life, counting the box.
 
-**The repo layer is git, and only Clubhouse touches it.** One member runs the session's git server, which holds canonical `main`. Every member works on its own branch. The `AGENTS.md` that `club join` installs into the work tree tells the member's agent to run `club pull` before a task (bring the latest `main` into its branch) and `club sync --intent "…"` after one (do the same, then publish the branch with a note saying what it was for). Clubhouse always runs the git it bundles, with the user's git configuration kept out, so a merge comes out the same on every machine.
+**The repo layer is git, and only Clubhouse touches it.** Every member's machine keeps two copies: `work/` (its own branch) and `main/` (a copy of the main branch). Whoever holds the `git` lease serves the session's git from its own `main/`. Every member works on its own branch. The `AGENTS.md` that `club join` installs into the work tree tells the member's agent to run `club pull` before a task (bring the latest `main` into its branch) and `club sync --intent "…"` after one (do the same, then publish the branch with a note saying what it was for). Clubhouse always runs the git it bundles, with the user's git configuration kept out, so a merge comes out the same on every machine.
 
-**The host is three leases, not a machine.** `git` (the canonical repository), `dev` (the supervised dev server) and `conductor` (below) are each claimed by the best-placed member and renewed while it is alive. When a lease lapses another member claims it, and a lease is never taken from a live owner. Because `club join` keeps a fresh copy of `main` on every member, a new `git` holder can rebuild canonical from the members that are left. `club take` and `club hand-off` move a lease by hand.
+**The session's services are three leases, not a machine.** `git` (serving the session's repository), `dev` (the supervised dev server) and `conductor` (below) are each claimed by the best-placed member and renewed while it is alive. When a lease lapses another member claims it, and a lease is never taken from a live owner. Because every member keeps a fresh copy of `main`, a new `git` holder just starts serving its own `main/`. The member who started the session is an ordinary member: it creates the session, then joins it like everyone else, and gets no lease it would not get by placement. `club take` and `club hand-off` move a lease by hand.
 
-**The conductor is a set of agents, run through harness CLIs.** The merger integrates members' branches into `main`; a clean merge needs no AI, and a conflict is resolved by the chosen harness, leaning towards the incoming change and reading its intent note. The error-watcher reads the dev server's logs and fixes what breaks. The setup role scaffolds a new project from the host's one-line brief (a starter picked from the list becomes that brief), and the runtime reconciler applies migrations and restarts the dev server when `main` needs it. All of them shell out to Claude Code, Codex or Grok under a logged-in subscription, on a model picked from the ones that account can use. Clubhouse never uses provider API keys.
+**The conductor is a set of agents, run through harness CLIs.** The merger integrates members' branches into `main`; a clean merge needs no AI, and a conflict is resolved by the chosen harness, leaning towards the incoming change and reading its intent note. The error-watcher reads the dev server's logs and fixes what breaks. The setup role scaffolds a new project from the session's one-line brief (a starter picked from the list becomes that brief), and the runtime reconciler applies migrations and restarts the dev server when `main` needs it. All of them shell out to Claude Code, Codex or Grok under a logged-in subscription, on a model picked from the ones that account can use. Clubhouse never uses provider API keys.
 
 **The session network is a relay, end-to-end encrypted.** Whoever holds a lease opens an outbound WebSocket tunnel to a relay, and other members are spliced onto it, so nothing needs an open port or NAT traversal. The two ends run a handshake keyed with the session key, which the relay never sees, so the relay forwards ciphertext. Addresses look like `club://<pin>/<service>/` and name a role rather than a machine, so they survive a lease moving. Locally it is a loopback forwarder: no root, no virtual network interface.
 
@@ -30,7 +30,7 @@ macOS and Linux, amd64 and arm64. A single static binary with git bundled inside
 
 | Command | What it does |
 |---|---|
-| `club` | host a new session and print its PIN; on a terminal it asks what to build: a language and framework, something you describe, or an empty project |
+| `club` | start a new session, join it, and print its PIN; on a terminal it asks what to build: a language and framework, something you describe, or an empty project |
 | `club --stack <id> [--prompt "…"]` | have the setup agent scaffold a starter (Next.js, FastAPI, Rails and so on) with the framework's own tooling, then build the optional prompt on top |
 | `club stacks` | list the starter ids, and whether this machine has each one's toolchain |
 | `club join <pin>` | knock on a session, then stay connected and keep `main` fresh |
@@ -54,16 +54,16 @@ macOS and Linux, amd64 and arm64. A single static binary with git bundled inside
 
 ### For coding agents
 
-An agent's shell has no terminal, so host with `--no-console` and in the background: hosting keeps running for the whole session, and a tool call that waits on it never returns.
+An agent's shell has no terminal, so start with `--no-console` and in the background: it keeps running for the whole session, and a tool call that waits on it never returns.
 
 ```sh
-# Host. The PIN is on the line "session minted as <PIN>"; the session is up at "session <PIN> live".
-nohup club --no-console --prompt "what we're building" > club-host.log 2>&1 &
+# Start. The PIN is on the line "session minted as <PIN>"; the session is up at "session <PIN> live".
+nohup club --no-console --prompt "what we're building" > club.log 2>&1 &
 
 # Set or change the brief (what we're building). Any member can.
 club brief "what we're building" --pin <PIN>
 
-# Let people in. Any member can do this, not only the host.
+# Let people in. Any member can do this.
 club members --pin <PIN>               # lists who is waiting
 club members accept <id> --pin <PIN>   # lets one in
 

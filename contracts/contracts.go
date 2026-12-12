@@ -214,7 +214,7 @@ Never ask the human to run a git command or surface git to them: club drives git
   hard-code it (Vite: `+"`"+`server: { port: Number(process.env.PORT) || 3000, strictPort: true }`+"`"+`).
   Your branch runs on 3000; the session's copy of main may run beside it on this machine,
   on a port club picks and passes in `+"`"+`PORT`+"`"+`.
-- Shared env goes in `+"`"+`.club/runtime.env`+"`"+` (tracked): the host materializes `+"`"+`.env`+"`"+` from
+- Shared env goes in `+"`"+`.club/runtime.env`+"`"+` (tracked): whoever runs the dev server materializes `+"`"+`.env`+"`"+` from
   it and restarts the dev server when it changes. A `+"`"+`PORT=`+"`"+` line there does not choose the splice target.
 - Migration files (`+"`"+`migrations/`+"`"+` and the like) are applied on the host automatically
   after a merge. Do not run them yourself.

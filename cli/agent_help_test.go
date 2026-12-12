@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestHelpTellsAnAgentHowToHostAdmitAndJoin(t *testing.T) {
+func TestHelpTellsAnAgentHowToStartAdmitAndJoin(t *testing.T) {
 	t.Setenv("CLUB_HOME", t.TempDir())
 	var out, errb bytes.Buffer
 	if code := Run([]string{"--help"}, &out, &errb); code != 0 {
@@ -38,8 +38,8 @@ func TestHelpTellsAnAgentHowToHostAdmitAndJoin(t *testing.T) {
 
 func TestTheLogLinesTheAgentHelpQuotesAreStillLogged(t *testing.T) {
 	for _, tc := range []struct{ quoted, file, format string }{
-		{"session minted as <PIN>", "hoststart/hoststart.go", `log.Infof("session minted as %s"`},
-		{"session <PIN> live", "cli/verbs.go", `log.Infof("session %s live`},
+		{"session minted as <PIN>", "joindaemon/create.go", `log.Infof("session minted as %s"`},
+		{"session <PIN> live", "cli/start.go", `log.Infof("session %s live`},
 	} {
 		if !strings.Contains(agentHelp, tc.quoted) {
 			t.Errorf("the agent help no longer quotes %q; update this test with it", tc.quoted)
