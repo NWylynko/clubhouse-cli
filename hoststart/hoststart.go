@@ -278,7 +278,9 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		Stack:       &controlplane.StackInfo{Runtime: stack.Runtime, Version: stack.Version, PkgMgr: stack.PkgMgr},
 		Harness:     opt.Conductor, SeedURL: opt.SeedURL,
 		Takeover: opt.Takeover, MemberName: name, MemberRole: memberRole,
-		Starter: starter.KnownID(opt.Starter),
+		Starter:    starter.KnownID(opt.Starter),
+		Capability: controlplane.CapFromProfile(detect.Probe()),
+		ServesDev:  opt.Takeover && pin != "" && servesDevFrom(ctx, session.ForPin(pin), opt),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("control plane claim: %w", err)
@@ -1004,7 +1006,7 @@ func (r *Running) claimServedLeases(ctx context.Context, opt Options) {
 	}
 	for _, svc := range services {
 		if err := r.Placement.Adopt(ctx, svc); err != nil {
-			logx.New("serve").Debugf("claim %s lease: %v", svc, err)
+			logx.New("serve").Warnf("%s is held by another member, so it stays there: %v", svc, err)
 		}
 	}
 }
@@ -1471,6 +1473,16 @@ func LogsURLFromGit(gitURL string) string {
 		return ""
 	}
 	return u.Scheme + "://" + u.Host + "/logs"
+}
+
+func servesDevFrom(ctx context.Context, paths session.Paths, opt Options) bool {
+	if len(opt.DevCommand) > 0 {
+		return true
+	}
+	if !session.IsBareRepo(paths.Main) {
+		return false
+	}
+	return len(runfile.ReadFromMain(ctx, &canonical.Host{Bare: paths.Main, Work: paths.Checkout}).Dev) > 0
 }
 
 func standupRole(opt Options) session.Role {
