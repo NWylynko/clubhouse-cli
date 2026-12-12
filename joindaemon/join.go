@@ -55,6 +55,7 @@ type Joined struct {
 
 	mu          sync.Mutex
 	served      *canonical.Host
+	mechanical  *conductor.Merger
 	durable     *durability.Mirror
 	devLogs     *devserver.LogBuffer
 	dev         *devserver.Supervisor

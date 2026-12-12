@@ -84,6 +84,7 @@ func (j *Joined) stopService(_ context.Context, service string) error {
 			j.fleetHost = nil
 		}
 	case controlplane.ServiceGit:
+		j.mechanical = nil
 		if j.durable != nil {
 			j.durable.Close()
 			j.durable = nil
@@ -160,12 +161,48 @@ func (j *Joined) serveGit(ctx context.Context) error {
 		_ = host.Close(ctx)
 		return fmt.Errorf("serve git: %w", err)
 	}
+	mech := j.newMechanicalMerger(ctx)
 	j.mu.Lock()
-	j.served = host
+	j.served, j.mechanical = host, mech
 	j.mu.Unlock()
 	j.startDurableMirror(ctx)
 	j.log.Infof("serving git for %s from %s — %s", pin, host.Bare, url)
 	return nil
+}
+
+func (j *Joined) newMechanicalMerger(ctx context.Context) *conductor.Merger {
+	pin := j.Session.PIN
+	host, err := canonical.OpenAt(j.Paths.Main, filepath.Join(j.Paths.Root, ".scratch", "merge"), pin)
+	if err == nil {
+		err = host.EnsureWork(ctx)
+	}
+	if err != nil {
+		j.log.Warnf("serving git, but cannot merge here while the conductor is off: %v", err)
+		return nil
+	}
+	return &conductor.Merger{
+		Host: host, ID: sbGit.SessionIdentity("conductor", pin),
+		Control: j.Control, PIN: pin,
+	}
+}
+
+func (j *Joined) tickMechanicalMerger(ctx context.Context) {
+	j.mu.Lock()
+	m := j.mechanical
+	j.mu.Unlock()
+	if m == nil {
+		return
+	}
+	sess, err := j.Control.Session(ctx, j.Session.PIN)
+	if err != nil {
+		return
+	}
+	if l, ok := sess.Leases[controlplane.ServiceConductor]; ok && l.Live(time.Now()) {
+		return
+	}
+	if err := m.Tick(ctx); err != nil && ctx.Err() == nil {
+		j.log.Warnf("merge (conductor off, merging without AI): %v", err)
+	}
 }
 
 func (j *Joined) logBuffer() *devserver.LogBuffer {
@@ -522,6 +559,7 @@ func (j *Joined) publishRoleState(ctx context.Context) {
 }
 
 func (j *Joined) tickFleet(ctx context.Context) {
+	j.tickMechanicalMerger(ctx)
 	j.mu.Lock()
 	fleet, host := j.fleet, j.fleetHost
 	j.mu.Unlock()
