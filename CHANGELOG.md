@@ -20,6 +20,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.13.0
+
+### Additive — an already-installed client is unaffected
+
+- An old client keeps working: a claim may now carry the claimer's capability and whether it serves dev, and the control plane hands a returning box the dev lease in the same takeover that gives it git; a claim without them behaves as before.
+
 ## v1.12.0
 
 ### Additive — an already-installed client is unaffected
