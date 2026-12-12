@@ -485,7 +485,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		log.Infof("durability mirror enabled → %s", mirror.Config.RemoteURL)
 	}
 	merger := &conductor.Merger{Host: host, ID: id, Resolve: conductor.HarnessResolver(brains[roleMerger]), Harness: harnessName(brains[roleMerger]), Control: client, PIN: pin, Mirror: mirror}
-	rt := &runtime.Reconciler{WorkDir: host.Work, Dev: dev, Control: client, PIN: pin, Generation: gen}
+	rt := &runtime.Reconciler{WorkDir: host.Work, Dev: dev, Control: client, PIN: pin, Generation: gen, SessionNetwork: sessNet != nil}
 	watcher := &conductor.ErrorWatcher{Host: host, Logs: logs, ID: id, Fix: conductor.HarnessFixer(brains[roleWatcher]), Harness: harnessName(brains[roleWatcher]), Control: client, PIN: pin,
 		Health: conductor.HTTPHealthDynamic(rt.DevURL)}
 	setup := &conductor.Setup{
@@ -550,8 +550,14 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		},
 		OnChange: func(service, detail string) { log.Infof("placement: %s %s", service, detail) },
 		Start: func(ctx context.Context, service string) error {
-			if service == controlplane.ServiceGit {
+			switch service {
+			case controlplane.ServiceGit:
 				return r.startGitHolder()
+			case controlplane.ServiceDev:
+				r.startDevHolder(ctx, log)
+				if r.Runtime != nil {
+					r.Runtime.AnnounceDev(ctx)
+				}
 			}
 			return nil
 		},
@@ -698,6 +704,7 @@ func (r *Running) KeepDevAlive(ctx context.Context, mainAdvanced bool) {
 	if mainAdvanced {
 		r.Dev.ClearGiveUp()
 	}
+	r.healDevHolder(ctx)
 	if r.Dev.Running() && r.Runtime != nil {
 		r.Runtime.AnnounceDev(ctx)
 	}
@@ -1054,6 +1061,10 @@ func (r *Running) startDevHolder(ctx context.Context, log *logx.Logger) {
 		}
 	}
 	h, err := devserver.StartHolder(context.WithoutCancel(ctx), opt)
+	if errors.Is(err, sessionnet.ErrHolderBusy) {
+		log.Debugf("dev server not on the session network yet — the previous dev holder is still registered; retrying")
+		return
+	}
 	if err != nil {
 		log.Warnf("dev server not published on the session network: %v", err)
 		return
@@ -1061,6 +1072,23 @@ func (r *Running) startDevHolder(ctx context.Context, log *logx.Logger) {
 	r.devHolder = h
 	r.Runtime.SetSessionDev(h.URL(), h.Direct())
 	r.Runtime.AnnounceDev(ctx)
+}
+
+func (r *Running) healDevHolder(ctx context.Context) {
+	if r.sessionNet == nil || r.Placement == nil || !r.Placement.HoldsService(controlplane.ServiceDev) || !r.Dev.Running() {
+		return
+	}
+	r.devHolderM.Lock()
+	have := r.devHolder != nil
+	r.devHolderM.Unlock()
+	if have {
+		return
+	}
+	log := r.log
+	if log == nil {
+		log = logx.New("serve")
+	}
+	r.startDevHolder(ctx, log)
 }
 
 func (r *Running) stopDevHolder() {

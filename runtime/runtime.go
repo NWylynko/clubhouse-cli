@@ -59,6 +59,8 @@ type Reconciler struct {
 	PIN        string
 	Generation int
 
+	SessionNetwork bool
+
 	mu               sync.Mutex
 	lastHEAD         string
 	lastDev          string
@@ -212,9 +214,13 @@ func (r *Reconciler) announceDev(ctx context.Context) {
 	if r.sessionDevURL != "" {
 		devURL = r.sessionDevURL
 	}
-	r.Control.PutEndpointBestEffort(ctx, r.PIN, controlplane.EndpointDev, controlplane.EndpointPut{
-		URL: devURL, Direct: r.sessionDevDirect, Host: host, Port: port, Generation: r.Generation, Source: "runtime",
-	})
+	if r.SessionNetwork && r.sessionDevURL == "" {
+		log.Debugf("dev is running on :%d but not on the session network yet — not publishing this machine's own address", port)
+	} else {
+		r.Control.PutEndpointBestEffort(ctx, r.PIN, controlplane.EndpointDev, controlplane.EndpointPut{
+			URL: devURL, Direct: r.sessionDevDirect, Host: host, Port: port, Generation: r.Generation, Source: "runtime",
+		})
+	}
 	r.Control.PutEndpointBestEffort(ctx, r.PIN, controlplane.EndpointDemo, controlplane.EndpointPut{
 		URL: u, Generation: r.Generation, Source: "runtime",
 	})

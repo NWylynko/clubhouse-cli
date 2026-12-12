@@ -401,6 +401,7 @@ func (j *Joined) startDev(ctx context.Context) error {
 	}
 	rt := &runtime.Reconciler{
 		WorkDir: work, Dev: sup, Control: j.Control, PIN: j.Session.PIN, Generation: sess.Generation,
+		SessionNetwork: sess.RelayAddr != "",
 	}
 	var holder *devserver.Holder
 	if sessNet, err := j.sessionNetFor(ctx, "dev"); err != nil {
