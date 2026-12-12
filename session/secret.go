@@ -43,3 +43,17 @@ func readTrimmed(path string) string {
 	}
 	return strings.TrimSpace(string(b))
 }
+
+func (p Paths) BoxTarget() string { return filepath.Join(p.Root, "box-target") }
+
+func WriteBoxTarget(pin, target string) error {
+	p := ForPin(pin)
+	if err := os.MkdirAll(p.Root, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p.BoxTarget(), []byte(target), 0o600)
+}
+
+func ReadBoxTarget(pin string) string {
+	return readTrimmed(ForPin(pin).BoxTarget())
+}

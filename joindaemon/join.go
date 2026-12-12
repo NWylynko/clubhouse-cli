@@ -18,6 +18,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/detect"
 	"github.com/nwylynko/clubhouse-cli/devserver"
+	"github.com/nwylynko/clubhouse-cli/durability"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/logx"
@@ -53,8 +54,11 @@ type Joined struct {
 	conductsElsewhereInThisProcess bool
 
 	mu          sync.Mutex
-	canonical   *canonical.Host
+	served      *canonical.Host
+	durable     *durability.Mirror
+	devLogs     *devserver.LogBuffer
 	dev         *devserver.Supervisor
+	devInstall  []string
 	devHolder   *devserver.Holder
 	devRuntime  *runtime.Reconciler
 	fleet       *conductor.Fleet
@@ -158,6 +162,11 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	}
 	published := gitURL
 	paths := session.ForPin(opt.PIN)
+	if moved, err := session.MigrateLayout(opt.PIN); err != nil {
+		return nil, err
+	} else if moved {
+		log.Infof("moved this machine's copy of %s's main branch to %s", opt.PIN, paths.Main)
+	}
 	joined, jerr := alreadyJoinedHere(opt.PIN, paths)
 	if jerr != nil {
 		return nil, jerr
@@ -172,9 +181,9 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 		return nil, errors.New(strings.TrimPrefix(nobodyHint, "\n"))
 	}
 	if gitURL == "" && !(nobodyServes && joined) {
-		return nil, fmt.Errorf("session %s has no git endpoint yet (host %s has not announced one)", opt.PIN, orUnknown(sess.HostMachine))
+		return nil, fmt.Errorf("session %s has no git endpoint yet (nobody has started serving it)", opt.PIN)
 	}
-	log.Infof("control plane ok — %s resolved: git=%s generation=%d host=%s", opt.PIN, orUnknown(gitURL), sess.Generation, orUnknown(sess.HostMachine))
+	log.Infof("control plane ok — %s resolved: git=%s generation=%d served from=%s", opt.PIN, orUnknown(gitURL), sess.Generation, orUnknown(sess.HostMachine))
 	if gitURL != "" {
 		dialable, err := client.Dialable(ctx, sess, gitURL)
 		if err != nil {
@@ -191,10 +200,10 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	branch := "client/" + name
 	id := sbGit.SessionIdentity(name, opt.PIN)
 	if joined && nobodyServes {
-		log.Infof("nobody is serving %s right now — resuming %s and bringing the session back from this machine's copy of main", opt.PIN, paths.Work)
+		log.Infof("nobody is serving %s's git right now — resuming %s; this machine can serve it from %s", opt.PIN, paths.Work, paths.Main)
 	} else if joined {
 		log.Infof("resuming the existing work tree at %s (branch %s)", paths.Work, branch)
-		if err := syncengine.Repoint(ctx, paths.Work, paths.Mirror, gitURL, id); err != nil {
+		if err := syncengine.Repoint(ctx, paths.Work, paths.Main, gitURL, id); err != nil {
 			return nil, fmt.Errorf("follow %s to its current git endpoint: %w%s", opt.PIN, err, diagnose(published))
 		}
 	} else {
@@ -202,9 +211,9 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 		if err := syncengine.CloneClient(ctx, gitURL, paths.Work, branch, id); err != nil {
 			return nil, fmt.Errorf("clone work: %w%s%s", err, diagnose(published), nobodyHint)
 		}
-		log.Debugf("cloning bare mirror from %s", gitURL)
-		if err := sbGit.Run(ctx, "", "clone", "--bare", gitURL, paths.Mirror); err != nil {
-			return nil, fmt.Errorf("clone mirror: %w%s%s", err, diagnose(published), nobodyHint)
+		log.Debugf("copying main from %s", gitURL)
+		if err := sbGit.Run(ctx, "", "clone", "--bare", gitURL, paths.Main); err != nil {
+			return nil, fmt.Errorf("copy main: %w%s%s", err, diagnose(published), nobodyHint)
 		}
 	}
 	if err := contracts.Install(paths.Work, opt.PIN); err != nil {
@@ -240,7 +249,7 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	}
 	j := &Joined{
 		Session: meta, Paths: paths, Remote: gitURL, MemberID: memberID, Name: name,
-		Control: client, stop: make(chan struct{}), log: log,
+		Control: client, stop: make(chan struct{}), log: log, devLogs: &devserver.LogBuffer{},
 	}
 	j.conductsElsewhereInThisProcess = opt.ConductsHere
 	j.Placement = j.newPlacementLoop()
@@ -259,7 +268,7 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	}
 	go j.mirrorLoop()
 	go j.fleetLoop()
-	log.Infof("mirror daemon running for %s (branch %s)", opt.PIN, branch)
+	log.Infof("member daemon running for %s (branch %s)", opt.PIN, branch)
 	return j, nil
 }
 
@@ -296,11 +305,11 @@ func (j *Joined) mirrorLoop() {
 					(r.Branch == j.Session.Branch || r.Reason == controlplane.RefusedMarkersOnMain) {
 					j.log.Warnf("%s", r.Line())
 				}
-				if e.Kind == "host.cutover" {
+				if e.Kind == "host.cutover" && !j.ServesGit() {
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-					j.log.Infof("host.cutover — following new canonical")
+					j.log.Infof("the session's git moved — following it")
 					_, _ = syncengine.FollowHost(ctx, syncengine.FollowOpts{
-						Work: j.Paths.Work, Mirror: j.Paths.Mirror, PIN: j.Session.PIN,
+						Work: j.Paths.Work, Mirror: j.Paths.Main, PIN: j.Session.PIN,
 						Cursors: j.Paths.Cursors, ID: id,
 						Resolve: func(ctx context.Context, pin string) (string, int, error) {
 							return j.Control.GitURL(ctx, pin)
@@ -318,16 +327,24 @@ func (j *Joined) mirrorLoop() {
 				admissionLog.Poll(context.Background())
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			serving := j.ServesGit()
 			_, _ = syncengine.FollowHost(ctx, syncengine.FollowOpts{
-				Work: j.Paths.Work, Mirror: j.Paths.Mirror, PIN: j.Session.PIN,
+				Work: j.Paths.Work, Mirror: j.mainToRepoint(), PIN: j.Session.PIN,
 				Cursors: j.Paths.Cursors, ID: id,
 				Resolve: func(ctx context.Context, pin string) (string, int, error) {
 					return j.Control.GitURL(ctx, pin)
 				},
 			})
+			if fetchNow && serving {
+				fetchNow = false
+			}
 			if fetchNow {
-				if err := sbGit.Run(ctx, j.Paths.Mirror, "fetch", "origin", "+refs/heads/main:refs/heads/main"); err != nil {
-					j.log.Warnf("mirror fetch: %v", err)
+				if err := sbGit.Run(ctx, j.Paths.Main, "fetch", "origin", "+refs/heads/main:refs/heads/main"); err != nil && !j.stopping() {
+					if url, _, gerr := j.Control.GitURL(ctx, j.Session.PIN); gerr == nil && url != "" {
+						j.log.Warnf("refresh main: %v", err)
+					} else {
+						j.log.Debugf("refresh main (nobody serves git yet): %v", err)
+					}
 				}
 				fetchNow = false
 				if !mirrorFloor.Stop() {
@@ -338,11 +355,18 @@ func (j *Joined) mirrorLoop() {
 				}
 				mirrorFloor.Reset(controlplane.Floor(controlplane.MirrorFloor, j.Control.StreamLive(j.Session.PIN)))
 			}
-			main, _ := sbGit.Output(ctx, j.Paths.Mirror, "rev-parse", "refs/heads/main")
+			main, _ := sbGit.Output(ctx, j.Paths.Main, "rev-parse", "refs/heads/main")
 			main = strings.TrimSpace(main)
+			if main != lastMain && lastMain != "" && j.Placement != nil {
+				j.Placement.Retry(controlplane.ServiceDev)
+			}
+			if main != lastMain && serving {
+				j.mirrorMain(ctx)
+			}
+			j.followMainInDevCheckout(ctx)
 			if j.Outbox != nil {
 				j.Outbox.SetMember(controlplane.MemberUpdate{
-					MainMirrorSHA: main, MainMirrorHeight: mirrorHeight(ctx, j.Paths.Mirror),
+					MainMirrorSHA: main, MainMirrorHeight: mirrorHeight(ctx, j.Paths.Main),
 					Branch: j.Session.Branch, Harness: localHarness(),
 					Capability: controlplane.CapFromProfile(detect.Probe()),
 				})
@@ -372,7 +396,7 @@ func (j *Joined) mirrorLoop() {
 				}
 			} else if j.MemberID != "" {
 				err := j.Control.Heartbeat(ctx, j.Session.PIN, j.MemberID, controlplane.MemberUpdate{
-					MainMirrorSHA: main, MainMirrorHeight: mirrorHeight(ctx, j.Paths.Mirror),
+					MainMirrorSHA: main, MainMirrorHeight: mirrorHeight(ctx, j.Paths.Main),
 					Branch: j.Session.Branch, Harness: localHarness(),
 					Capability: controlplane.CapFromProfile(detect.Probe()),
 				})
@@ -404,9 +428,9 @@ func (j *Joined) mirrorLoop() {
 			cancel()
 			if main != "" && main != lastMain {
 				if lastMain != "" {
-					j.log.Infof("mirror: main advanced to %s (run `club sync` to integrate)", shortSHA(main))
+					j.log.Infof("main advanced to %s (run `club sync` to integrate)", shortSHA(main))
 				} else {
-					j.log.Debugf("mirror: main at %s", shortSHA(main))
+					j.log.Debugf("main at %s", shortSHA(main))
 				}
 				lastMain = main
 			}
@@ -478,7 +502,7 @@ func unreachableHint(gitURL, controlBase string) string {
 	if !netbind.LoopbackURL(gitURL) || netbind.LoopbackURL(controlBase) {
 		return ""
 	}
-	return fmt.Sprintf("the host published a loopback git endpoint (%s): that address means the host's OWN machine, so it is unreachable from here. The host must use a non-loopback control plane (so it publishes a routable direct address) or a session relay.", gitURL)
+	return fmt.Sprintf("the member serving git published a loopback endpoint (%s): that address means that member's OWN machine, so it is unreachable from here. The session needs a non-loopback control plane (so the member serving git publishes a routable direct address) or a session relay.", gitURL)
 }
 
 func diagnose(gitURL string) string {
@@ -486,7 +510,7 @@ func diagnose(gitURL string) string {
 		return ""
 	}
 	return fmt.Sprintf("\nhint: %s is a loopback address — reachable only from the machine that published it. "+
-		"Either the host process on THIS machine is not running, or the host is on another machine and must use a non-loopback control plane (or a session relay) so it advertises a routable address.", gitURL)
+		"Either the club process serving git on THIS machine is not running, or the member serving git is on another machine and the session needs a non-loopback control plane (or a session relay) so it advertises a routable address.", gitURL)
 }
 
 func orUnknown(s string) string {
@@ -615,23 +639,23 @@ func localSessionState(pin string) bool {
 	if _, err := os.Stat(p.Meta); err == nil {
 		return true
 	}
-	return isRepo(p.Work) || isRepo(p.Mirror)
+	return isRepo(p.Work) || isRepo(p.Main) || session.HasLegacyLayout(pin)
 }
 
 func alreadyJoinedHere(pin string, paths session.Paths) (bool, error) {
-	work, mirror := isRepo(paths.Work), isRepo(paths.Mirror)
+	work, main := isRepo(paths.Work), isRepo(paths.Main)
 	switch {
-	case work && mirror:
+	case work && main:
 		return true, nil
-	case !work && !mirror:
+	case !work && !main:
 		if entries, err := os.ReadDir(paths.Work); err == nil && len(entries) > 0 {
 			return false, fmt.Errorf("%s already exists and is not a club work tree — move it aside, then join again", paths.Work)
 		}
 		return false, nil
 	default:
-		have, missing := paths.Work, paths.Mirror
+		have, missing := paths.Work, paths.Main
 		if !work {
-			have, missing = paths.Mirror, paths.Work
+			have, missing = paths.Main, paths.Work
 		}
 		return false, fmt.Errorf("session %s is half-present on this machine: %s is a git repo but %s is not. "+
 			"Nothing here is safe to guess at — copy anything you need out of %s, remove %s, then join again",
@@ -696,13 +720,6 @@ func (j *Joined) Close() {
 	}
 	for _, svc := range controlplane.Services {
 		_ = j.stopService(context.Background(), svc)
-	}
-	j.mu.Lock()
-	host := j.canonical
-	j.canonical = nil
-	j.mu.Unlock()
-	if host != nil {
-		_ = host.Close(context.Background())
 	}
 	_ = session.ClearLive(j.Session.PIN)
 }

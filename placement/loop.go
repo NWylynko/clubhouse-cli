@@ -122,6 +122,15 @@ func (l *Loop) noteStartFailure(service, fingerprint, reason string) bool {
 	return was.reason != reason
 }
 
+func (l *Loop) Retry(service string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if f, ok := l.failed[service]; ok {
+		f.fingerprint = ""
+		l.failed[service] = f
+	}
+}
+
 func (l *Loop) forgetStartFailure(service string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

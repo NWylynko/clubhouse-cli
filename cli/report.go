@@ -157,11 +157,11 @@ func gatherReport(ctx context.Context, client *controlplane.Client,
 
 	add("git", gitTopology(pin), nil)
 
-	if sess.Box != nil && strings.TrimSpace(sess.Box.Target) != "" {
-		body, err := boxLogs(sess.Box.Target, pin)
+	if target := strings.TrimSpace(boxTargetOf(pin, sess.Box)); sess.Box != nil && target != "" {
+		body, err := boxLogs(target, pin)
 		add("box", body, err)
 	} else {
-		add("box", "", fmt.Errorf("no BYO box target on this session — a managed box's container log lives on the control plane's docker host"))
+		add("box", "", fmt.Errorf("no BYO box target recorded on this machine — only the machine that provisioned a BYO box reads its log; a managed box's container log lives on the control plane's docker host"))
 	}
 
 	tail, err := session.ReadClientLogTail(pin, logLines*200)
@@ -173,7 +173,7 @@ func gitTopology(pin string) string {
 	p := session.ForPin(pin)
 	var b strings.Builder
 	for _, repo := range []struct{ name, dir string }{
-		{"canonical", p.Canonical}, {"mirror", p.Mirror}, {"work", p.Work},
+		{"main", p.Main}, {"work", p.Work},
 	} {
 		out, err := git.Output(context.Background(), repo.dir, "branch", "-vv", "--all")
 		if err != nil {

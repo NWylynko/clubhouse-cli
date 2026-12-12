@@ -64,7 +64,7 @@ func resolveOpenPIN(cmd *cobra.Command, args []string) (string, error) {
 			return "", err
 		}
 		if _, err := session.Load(pin); err != nil {
-			return "", fmt.Errorf("no local session %s — run club to host or club join %s", pin, pin)
+			return "", fmt.Errorf("no local session %s — run club to start one or club join %s", pin, pin)
 		}
 		live := livePinSet()
 		if !live[pin] {

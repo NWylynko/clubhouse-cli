@@ -77,7 +77,7 @@ func runStatus(cmd *cobra.Command, _ []string) error {
 	}
 	if len(all) == 0 {
 		fmt.Fprintln(out, session.StateNotRunning)
-		fmt.Fprintln(out, "no session on this machine — `club join <pin> --wait` joins one, `club` hosts one")
+		fmt.Fprintln(out, "no session on this machine — `club join <pin> --wait` joins one, `club` starts one")
 		return nil
 	}
 	for _, st := range all {

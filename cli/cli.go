@@ -58,11 +58,11 @@ func join(args []string) string {
 
 var Version = "0.0.0-dev"
 
-const agentHelp = `For coding agents (no terminal): host in the background with --no-console and
-a log file. Hosting keeps running for the whole session, so never start it in
+const agentHelp = `For coding agents (no terminal): start in the background with --no-console and
+a log file. Your club keeps running for the whole session, so never start it in
 the foreground of a tool call.
 
-  Host:  nohup club --no-console --prompt "what we're building" > club-host.log 2>&1 &
+  Start: nohup club --no-console --prompt "what we're building" > club.log 2>&1 &
          The PIN is on the log line "session minted as <PIN>"; the session is
          ready at "session <PIN> live".
   Brief: club brief "what we're building" --pin <PIN>   sets or changes it (any member can)
@@ -91,7 +91,7 @@ func NewRootCmd() *cobra.Command {
 		Use:   "club",
 		Short: "Coordinate many AI agents building one live product",
 		Long: "Clubhouse lets multiple AI agents dump code into one project at once and keeps the\n" +
-			"result coherent and runnable. Run with no arguments to host a session, or\n" +
+			"result coherent and runnable. Run with no arguments to start a session, or\n" +
 			"`club join <pin>` to join one. Most verbs are invoked by your agent (via the\n" +
 			"contract club installs into the repo), not by you.\n\n" +
 			agentHelp,
@@ -113,13 +113,13 @@ func NewRootCmd() *cobra.Command {
 
 	hostCmd := &cobra.Command{
 		Use:    "_host",
-		Short:  "Host a session under a given PIN (internal: used by `box add`)",
+		Short:  "Serve a session under a given PIN (internal: used by `box add`)",
 		Hidden: true,
 		RunE:   runHost,
 	}
 	addHostFlags(hostCmd)
-	hostCmd.Flags().String("pin", "", "session PIN to host (≥6 alphanumeric)")
-	hostCmd.Flags().Bool("takeover", false, "claim this PIN even if the session is hosted elsewhere")
+	hostCmd.Flags().String("pin", "", "session PIN to serve (≥6 alphanumeric)")
+	hostCmd.Flags().Bool("takeover", false, "claim this PIN even if another member serves its git")
 	_ = hostCmd.Flags().MarkHidden("takeover")
 
 	join := &cobra.Command{
@@ -160,7 +160,7 @@ func NewRootCmd() *cobra.Command {
 
 	repoint := &cobra.Command{
 		Use:   "repoint",
-		Short: "Retarget this client's origin at a relocated canonical (auto on sync; use for forced moves)",
+		Short: "Retarget this work tree's origin at wherever the session's git is served now (auto on sync; use for forced moves)",
 		RunE:  runRepoint,
 	}
 	repoint.Flags().String("to", "", "git URL to point origin at (default: resolve PIN via control plane)")
@@ -177,12 +177,12 @@ func NewRootCmd() *cobra.Command {
 
 	conductorCmd := &cobra.Command{
 		Use:    "conductor",
-		Short:  "Run the conductor fleet against the session's canonical (internal)",
+		Short:  "Run the conductor fleet against the session's git (internal)",
 		Hidden: true,
 		RunE:   runConductor,
 	}
 	conductorCmd.Flags().Bool("once", false, "tick the fleet once and exit")
-	conductorCmd.Flags().String("remote", "", "git URL of a remote canonical (cloud box) to drive; empty = local on-disk canonical")
+	conductorCmd.Flags().String("remote", "", "git URL of the session's git to drive; empty = wherever it is served now, or this machine's main/ when nobody serves it")
 	addPinFlag(conductorCmd)
 	daemon := &cobra.Command{
 		Use:    "_daemon",
@@ -198,14 +198,14 @@ func NewRootCmd() *cobra.Command {
 		Short: "Elect this laptop's harness CLI as the conductor runner for a remote/cloud box",
 		Long: "For a cloud box someone else owns, elect this machine as the conductor runner.\n" +
 			"AI roles shell out to your local harness CLI (Claude Code / Codex / Cursor) under\n" +
-			"your subscription — login never lands on the box. Local/mesh hosts do not need election.",
+			"your subscription — login never lands on the box. Local machines do not need election.",
 		RunE: runElect,
 	}
 	elect.Flags().String("name", "", "elector name (default: session branch or $USER)")
 	elect.Flags().String("harness", "", "harness CLI: claude|codex|grok (default: first installed)")
 	elect.Flags().String("model", "", "optional model override")
 	elect.Flags().Bool("revoke", false, "revoke the current harness-runner election")
-	elect.Flags().Bool("self", false, "self-elect as local conductor (no remote box; host-leave path)")
+	elect.Flags().Bool("self", false, "self-elect as local conductor (no remote box)")
 	elect.Flags().String("box", "", "remote box work root to install the runner marker into")
 	addPinFlag(elect)
 
@@ -264,14 +264,14 @@ func addHostFlags(cmd *cobra.Command) {
 	cmd.Flags().String("stack", "", "`<id>` of the starter project to start from, e.g. nextjs, fastapi, go-nethttp (club stacks lists them; empty for none)")
 	cmd.Flags().String("prompt", "", "one line saying what we're building (e.g. \"a todo app with auth\"); with --stack the setup role builds it on top of the starter, without it the setup role scaffolds from it; every joined agent's contract quotes it")
 	cmd.Flags().String("brief", "", "same as --prompt")
-	cmd.Flags().String("seed", "", "optional local directory to seed canonical from")
-	cmd.Flags().String("seed-url", "", "optional git remote URL to seed canonical from")
+	cmd.Flags().String("seed", "", "optional local directory to seed main from")
+	cmd.Flags().String("seed-url", "", "optional git remote URL to seed main from")
 	cmd.Flags().String("conductor", "", "harness CLI for the conductor fleet: claude|codex|grok")
 	cmd.Flags().String("model", "", "optional model override for the harness CLI")
 	cmd.Flags().Bool("once", false, "start session, print join info, and exit (tests / scripting)")
-	cmd.Flags().Bool("serve-only", false, "cloud-box mode: serve canonical + track main, but defer merging to the elected conductor (no local harness)")
-	cmd.Flags().String("dev", "", "dev-server command to supervise on canonical main (e.g. \"npm run dev\"); its logs are served at /logs for the error-watcher")
-	cmd.Flags().String("install", "", "dependency-install command to run in canonical/work before the supervised --dev process (e.g. \"npm install\"); empty with --dev auto-detects from lockfiles")
+	cmd.Flags().Bool("serve-only", false, "cloud-box mode: serve git + track main, but defer merging to the elected conductor (no local harness)")
+	cmd.Flags().String("dev", "", "dev-server command to supervise on main (e.g. \"npm run dev\"); its logs are served at /logs for the error-watcher")
+	cmd.Flags().String("install", "", "dependency-install command to run in the checkout of main before the supervised --dev process (e.g. \"npm install\"); empty with --dev auto-detects from lockfiles")
 	addConsoleFlag(cmd)
 }
 
@@ -287,7 +287,7 @@ func newBoxCmd() *cobra.Command {
 
 	add := &cobra.Command{
 		Use:   "add <user@host>",
-		Short: "Provision a container on the target, seed the session, and start hosting on it",
+		Short: "Provision a container on the target, seed the session, and serve it from there",
 		Long: "Default: docker pull the published multi-arch image matching this CLI's version\n" +
 			"(ghcr.io/nwylynko/clubhouse-box:<version>, or --image) and run it.\n" +
 			"No binary is shipped and nothing is built on the box.\n\n" +
@@ -305,16 +305,16 @@ func newBoxCmd() *cobra.Command {
 	add.Flags().String("image", "", "image ref to pull (default: ghcr.io/nwylynko/clubhouse-box:<CLI-version>); with --build-local, the local tag to build (default clubhouse-box)")
 	add.Flags().String("pull", "always", "when to docker pull on the default path: always|missing")
 	add.Flags().Bool("require-version-match", false, "error when the container's club --version differs from this CLI (default: warn)")
-	add.Flags().String("seed", "", "local directory to seed the box's canonical from")
-	add.Flags().String("seed-url", "", "override the git URL the box seeds its canonical from (default: the session's live canonical, resolved from the control plane)")
-	add.Flags().Bool("serve-only", false, "box serves canonical + tracks main but runs no on-box merger")
+	add.Flags().String("seed", "", "local directory to seed the box's main from")
+	add.Flags().String("seed-url", "", "override the git URL the box seeds main from (default: the session's live git, resolved from the control plane)")
+	add.Flags().Bool("serve-only", false, "box serves git + tracks main but runs no on-box merger")
 	add.Flags().String("dev", "", "dev-server command the box supervises (e.g. \"npm run dev\"); its logs are served at /logs for the elected conductor's error-watcher")
-	add.Flags().String("install", "", "dependency-install command the box runs in canonical/work before --dev (e.g. \"npm install\"); empty with --dev auto-detects from lockfiles")
+	add.Flags().String("install", "", "dependency-install command the box runs in its checkout of main before --dev (e.g. \"npm install\"); empty with --dev auto-detects from lockfiles")
 	add.Flags().String("brief", "", "one line saying what we're building; the box records it on main and the setup role scaffolds from it")
 	add.Flags().String("volume", "", "host path to mount at the box's $HOME/.club (persist across restarts)")
 	add.Flags().Bool("local", false, "provision on this machine instead of over ssh (you are already on the box)")
 	add.Flags().String("name", "", "container name (default clubhouse-<pin>)")
-	add.Flags().Bool("drain", false, "quiesce expectation: catch-up main from --seed-url / current host before flipping rendezvous")
+	add.Flags().Bool("drain", false, "quiesce expectation: catch-up main from --seed-url / whoever serves git now before flipping rendezvous")
 	add.Flags().Bool("no-cutover", false, "provision only — do not flip the session rendezvous onto the box")
 	addPinFlag(add)
 

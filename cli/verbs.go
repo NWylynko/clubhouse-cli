@@ -98,21 +98,12 @@ func resolvePath(p string) string {
 }
 
 func workDir(p session.Paths) string {
-	if _, err := os.Stat(filepath.Join(p.Work, ".git")); err == nil {
-		return p.Work
-	}
-	if st, err := os.Stat(p.Canonical); err == nil && st.IsDir() {
-		cand := filepath.Join(p.Canonical, canonical.WorkDir)
-		if _, err := os.Stat(cand); err == nil {
-			return cand
-		}
-	}
 	return p.Work
 }
 
 func mirrorDir(p session.Paths) string {
-	if st, err := os.Stat(p.Mirror); err == nil && st.IsDir() {
-		return p.Mirror
+	if session.IsBareRepo(p.Main) {
+		return p.Main
 	}
 	return ""
 }
@@ -179,6 +170,18 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		return standUpOnBox(ctx, cmd, plan, once)
 	}
 
+	if cmd.Name() != "_host" && !serveOnly && !takeover {
+		req := startRequest{
+			plan: plan, wizard: wizard, once: once, pin: pin, seed: seed, seedURL: seedURL,
+			cond: cond, model: modelStr,
+			install: strings.Fields(installCmd), dev: strings.Fields(devCmd),
+		}
+		if wizard {
+			req.install, req.dev = nil, nil
+		}
+		return runStart(ctx, cmd, req)
+	}
+
 	startInstall, startDev := strings.Fields(installCmd), strings.Fields(devCmd)
 	if wizard {
 		startInstall, startDev = nil, nil
@@ -220,7 +223,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 			return nil
 		}
 
-		log := logx.New("host")
+		log := logx.New("serve")
 		mode := "conductor"
 		if serveOnly {
 			mode = "serve-only (elected conductor merges off-box)"
@@ -246,11 +249,11 @@ func runHost(cmd *cobra.Command, _ []string) error {
 			select {
 			case <-ctx.Done():
 				log.Infof("stopping")
-				fmt.Fprintln(out, "host stopping")
+				fmt.Fprintln(out, "stopping")
 				return nil
 			case <-r.Demoted():
-				log.Infof("this machine is no longer the host for %s — stopping the fleet", r.PIN)
-				fmt.Fprintln(out, "no longer the host — hosting moved to another machine; run `club join "+r.PIN+"` to follow it")
+				log.Infof("this machine no longer serves git for %s — stopping the fleet", r.PIN)
+				fmt.Fprintln(out, "no longer serving git — another member serves it now; run `club join "+r.PIN+"` to follow it")
 				return nil
 			case <-t.C:
 				tick++
@@ -261,7 +264,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 				}
 				old, err := sbGit.Output(ctx, r.Host.Work, "rev-parse", "HEAD")
 				if err != nil {
-					log.Warnf("tick %d: read work HEAD: %v", tick, err)
+					tickWarn(ctx, log, "tick %d: read work HEAD: %v", tick, err)
 				}
 				old = strings.TrimSpace(old)
 
@@ -276,7 +279,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 				}
 				if runsFleet {
 					if ahead, err := r.Host.BranchesAheadOfMain(ctx); err != nil {
-						log.Warnf("tick %d: list branches ahead: %v", tick, err)
+						tickWarn(ctx, log, "tick %d: list branches ahead: %v", tick, err)
 					} else if now := strings.Join(ahead, ", "); now != lastAhead {
 						lastAhead = now
 						if len(ahead) > 0 {
@@ -286,18 +289,18 @@ func runHost(cmd *cobra.Command, _ []string) error {
 						}
 					}
 					if err := r.Fleet.TickRoles(ctx); err != nil {
-						log.Warnf("tick %d: fleet tick: %v", tick, err)
+						tickWarn(ctx, log, "tick %d: fleet tick: %v", tick, err)
 					}
 				} else {
 					log.Debugf("tick %d: not running the fleet here", tick)
 				}
 
 				if err := r.Host.SyncWorkToMain(ctx); err != nil {
-					log.Warnf("tick %d: sync work to main: %v", tick, err)
+					tickWarn(ctx, log, "tick %d: sync work to main: %v", tick, err)
 				}
 				newH, err := sbGit.Output(ctx, r.Host.Work, "rev-parse", "HEAD")
 				if err != nil {
-					log.Warnf("tick %d: read new work HEAD: %v", tick, err)
+					tickWarn(ctx, log, "tick %d: read new work HEAD: %v", tick, err)
 				}
 				newH = strings.TrimSpace(newH)
 				advanced := old != "" && newH != "" && old != newH
@@ -306,16 +309,16 @@ func runHost(cmd *cobra.Command, _ []string) error {
 				}
 
 				if err := r.AdoptDeclaredRun(ctx); err != nil {
-					log.Warnf("tick %d: adopt declared run commands: %v", tick, err)
+					tickWarn(ctx, log, "tick %d: adopt declared run commands: %v", tick, err)
 				}
 
 				if err := devserver.PostMergeInstall(ctx, r.Host.Work, old, newH, r.InstallCommand, sbGit.Output,
 					r.Dev.Logs.Writer(devserver.StreamStderr, devserver.PhaseInstall)); err != nil {
-					log.Warnf("tick %d: post-merge install: %v", tick, err)
+					tickWarn(ctx, log, "tick %d: post-merge install: %v", tick, err)
 				}
 				if r.Runtime != nil {
 					if _, err := r.Runtime.ReconcileFromTo(ctx, old, newH); err != nil {
-						log.Warnf("tick %d: runtime reconcile: %v", tick, err)
+						tickWarn(ctx, log, "tick %d: runtime reconcile: %v", tick, err)
 					}
 				}
 				r.KeepDevAlive(ctx, advanced)
@@ -332,11 +335,11 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintln(cmd.ErrOrStderr(), joinAs.Message)
 		if devCmd != "" {
 			fmt.Fprintf(cmd.ErrOrStderr(),
-				"warning: joining as a client, so --dev %q will NOT run here — the dev server belongs to whoever hosts canonical\n", devCmd)
+				"warning: joining as a client, so --dev %q will NOT run here — the dev server runs wherever the session places it\n", devCmd)
 		}
 		if installCmd != "" {
 			fmt.Fprintf(cmd.ErrOrStderr(),
-				"warning: joining as a client, so --install %q will NOT run here — installs belong to whoever hosts canonical\n", installCmd)
+				"warning: joining as a client, so --install %q will NOT run here — installs run wherever the session places the dev server\n", installCmd)
 		}
 		joinPIN := pin
 		if joinAs.Session.PIN != "" {
@@ -361,6 +364,14 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		farewell(context.Background(), cmd.OutOrStdout(), controlClient(cmd), pin)
 	}
 	return err
+}
+
+func tickWarn(ctx context.Context, log *logx.Logger, format string, args ...any) {
+	if ctx.Err() != nil {
+		log.Debugf(format, args...)
+		return
+	}
+	log.Warnf(format, args...)
 }
 
 func short(sha string) string {
@@ -415,9 +426,6 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 	log := logx.New("join")
 	log.Debugf("joining %s via control plane %s", pin, client.Base)
 	ctx := context.Background()
-	if err := checkOrphanedCanonical(ctx, client, pin); err != nil {
-		return err
-	}
 	knockCtx, stopKnock := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	j, err := joindaemon.Join(knockCtx, joindaemon.Options{
 		PIN: pin, Name: name, Control: client,
@@ -473,27 +481,6 @@ func waitForSignal(ctx context.Context) {
 	case <-ch:
 	case <-ctx.Done():
 	}
-}
-
-func checkOrphanedCanonical(ctx context.Context, client *controlplane.Client, pin string) error {
-	p := session.ForPin(pin)
-	if _, err := os.Stat(filepath.Join(p.Canonical, canonical.BareDir)); err != nil {
-		return nil
-	}
-	sess, err := client.Session(ctx, pin)
-	if err == nil {
-		// raw endpoint ok: presence check only — is anybody serving canonical.
-		if ep, ok := sess.Endpoints[controlplane.EndpointGit]; ok && ep.URL != "" {
-			return nil
-		}
-	}
-	if errors.Is(err, controlplane.ErrUpgradeRequired) {
-		return controlplane.ErrUpgradeRequired
-	}
-	return fmt.Errorf("session %s: this machine holds canonical at %s, but the control plane %s shows no live host serving it — "+
-		"there is nothing to join. Re-host it onto a box with `club box add <user@host> --pin %s`, "+
-		"which takes the session over and serves this canonical again",
-		pin, p.Canonical, client.Base, pin)
 }
 
 func runSync(cmd *cobra.Command, _ []string) error {
@@ -647,17 +634,12 @@ func runConductor(cmd *cobra.Command, _ []string) error {
 	defer stop()
 
 	remote, _ := cmd.Flags().GetString("remote")
-	localCanonical := false
-	if remote == "" {
-		if _, err := os.Stat(filepath.Join(p.Canonical, "bare.git")); err == nil {
-			localCanonical = true
-		} else if url := resolveCanonicalRemote(ctx, s.PIN); url != "" {
-			remote = url
-		}
+	if remote == "" && (gitServedNow(ctx, s.PIN) || !session.IsBareRepo(p.Main)) {
+		remote = resolveCanonicalRemote(ctx, s.PIN)
 	}
 
 	var host *canonical.Host
-	if remote != "" && !localCanonical {
+	if remote != "" {
 		published := remote
 		client := controlClient(cmd)
 		if sess, serr := client.Session(ctx, s.PIN); serr != nil {
@@ -667,13 +649,16 @@ func runConductor(cmd *cobra.Command, _ []string) error {
 		} else {
 			remote = dialed
 		}
-		host, err = canonical.OpenRemote(ctx, filepath.Join(p.Root, "replica"), s.PIN, remote)
+		host, err = canonical.OpenRemote(ctx, p.Replica, s.PIN, remote)
 		if err != nil {
 			return canonical.ExplainRemoteOpenFailure(s.PIN, published, err)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "conductor driving remote canonical: %s\n", published)
+		fmt.Fprintf(cmd.OutOrStdout(), "conductor driving the session's git at %s\n", published)
 	} else {
-		host, err = canonical.Open(p.Canonical, s.PIN)
+		host, err = canonical.OpenAt(p.Main, p.Checkout, s.PIN)
+		if err == nil {
+			err = host.EnsureWork(ctx)
+		}
 		if err != nil {
 			return err
 		}
@@ -780,10 +765,25 @@ func ResolveSeedURL(ctx context.Context, pin, target, container string) string {
 	if !ok || ep.URL == "" {
 		return ""
 	}
-	if s.Box != nil && s.Box.Target == target && s.Box.Container == container {
+	if s.Box != nil && s.Box.Container == container && boxTargetOf(pin, s.Box) == target {
 		return ""
 	}
 	return ep.URL
+}
+
+func boxTargetOf(pin string, b *controlplane.BoxFacts) string {
+	if b != nil && b.Target != "" {
+		return b.Target
+	}
+	return session.ReadBoxTarget(pin)
+}
+
+func gitServedNow(ctx context.Context, pin string) bool {
+	s, err := controlClient(nil).Session(ctx, pin)
+	if err != nil {
+		return true
+	}
+	return s.Leases[controlplane.ServiceGit].Live(time.Now())
 }
 
 func resolveCanonicalRemote(ctx context.Context, pin string) string {
@@ -809,7 +809,7 @@ func runDaemon(cmd *cobra.Command, _ []string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		followHost(ctx, s, p, id)
-		return sbGit.Run(ctx, p.Mirror, "fetch", "origin", "+refs/heads/main:refs/heads/main")
+		return sbGit.Run(ctx, p.Main, "fetch", "origin", "+refs/heads/main:refs/heads/main")
 	}
 	once, _ := cmd.Flags().GetBool("once")
 	if once {
@@ -993,8 +993,8 @@ func BoxAddOptions(cmd *cobra.Command, pin string) (box.Options, error) {
 		if devCmd != "" {
 			dropped = append(dropped, fmt.Sprintf("--dev %q", devCmd))
 		}
-		warn("--no-cutover leaves hosting where it is, so the box joins as a client and %s will not run there.\n"+
-			"         drop --no-cutover to have the box host + install deps + supervise the dev server, or start it yourself with `club box run`",
+		warn("--no-cutover leaves git where it is served now, so the box joins as a client and %s will not run there.\n"+
+			"         drop --no-cutover to have the box serve git + install deps + supervise the dev server, or start it yourself with `club box run`",
 			strings.Join(dropped, " and "))
 	}
 
@@ -1071,10 +1071,10 @@ func provisionAndCutover(ctx context.Context, cmd *cobra.Command, r box.Runner, 
 		opt.SeedURL = ResolveSeedURL(ctx, pin, r.Target(), opt.Container)
 		switch {
 		case opt.SeedURL != "":
-			fmt.Fprintf(cmd.ErrOrStderr(), "seeding box canonical from %s\n", opt.SeedURL)
+			fmt.Fprintf(cmd.ErrOrStderr(), "seeding the box's main from %s\n", opt.SeedURL)
 		case resolveCanonicalRemote(ctx, pin) != "":
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: the session's only canonical is the container being replaced — the new box starts blank.\n"+
-				"         pass --seed-url <url>, or --volume <path> to persist canonical across re-provisions\n")
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: the only copy of main the session has is in the container being replaced — the new box starts blank.\n"+
+				"         pass --seed-url <url>, or --volume <path> to keep main across re-provisions\n")
 		}
 	}
 	seedURL := opt.SeedURL
@@ -1095,10 +1095,10 @@ func provisionAndCutover(ctx context.Context, cmd *cobra.Command, r box.Runner, 
 	fmt.Fprintf(out, "box provisioned on %s (container %s)\n\n", b.Target, b.Container)
 
 	if seedDir != "" {
-		if err := canonical.SeedRemote(ctx, b.GitURL, seedDir, sbGit.SessionIdentity("host", pin)); err != nil {
-			return nil, fmt.Errorf("seed the box's canonical from %s: %w", seedDir, err)
+		if err := canonical.SeedRemote(ctx, b.GitURL, seedDir, sbGit.SessionIdentity("club", pin)); err != nil {
+			return nil, fmt.Errorf("seed the box's main from %s: %w", seedDir, err)
 		}
-		fmt.Fprintf(out, "seeded canonical from %s\n\n", seedDir)
+		fmt.Fprintf(out, "seeded main from %s\n\n", seedDir)
 	}
 
 	if !noCutover {
@@ -1124,6 +1124,7 @@ func provisionAndCutover(ctx context.Context, cmd *cobra.Command, r box.Runner, 
 		_ = client.PutBox(ctx, pin, controlplane.BoxFacts{
 			Target: b.Target, Container: b.Container, Image: opt.ImageRef, Version: Version,
 		})
+		_ = session.WriteBoxTarget(pin, b.Target)
 		fmt.Fprintf(out, "cutover: control plane flipped → %s (gen %d)", res.DialAddr, res.Generation)
 		if res.CaughtUp {
 			fmt.Fprint(out, " (main caught up)")

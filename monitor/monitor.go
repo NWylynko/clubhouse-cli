@@ -90,23 +90,14 @@ func statusFor(ctx context.Context, home, pin string, client *controlplane.Clien
 	st.Branch = meta.Branch
 	paths := forPin(home, pin)
 
-	bare := filepath.Join(paths.Canonical, "bare.git")
 	work := paths.Work
-	if isDir(filepath.Join(paths.Canonical, "work")) {
-		work = filepath.Join(paths.Canonical, "work")
-	}
-	if isDir(bare) {
-		st.Main = shortSha(ctx, bare, "main")
-		st.AheadNames = branchesAhead(ctx, bare)
+	if isDir(paths.Main) {
+		st.Main = shortSha(ctx, paths.Main, "main")
+		st.AheadNames = branchesAhead(ctx, paths.Main)
 		st.Ahead = len(st.AheadNames)
-	} else if isDir(paths.Mirror) {
-		st.Main = shortSha(ctx, paths.Mirror, "main")
 	}
 	if isDir(work) {
 		st.Head = shortSha(ctx, work, "HEAD")
-	}
-	if isDir(filepath.Join(paths.Root, "replica")) {
-		st.Remote = "remote canonical (replica present)"
 	}
 
 	if m, live := session.LiveAt(paths.Root); live {
@@ -229,10 +220,9 @@ func loadSession(home, pin string) (session.Session, error) {
 func forPin(home, pin string) session.Paths {
 	root := filepath.Join(home, "sessions", pin)
 	return session.Paths{
-		Root:      root,
-		Canonical: filepath.Join(root, "canonical"),
-		Mirror:    filepath.Join(root, "mirror"),
-		Work:      filepath.Join(root, "work"),
+		Root: root,
+		Main: filepath.Join(root, "main"),
+		Work: filepath.Join(root, "work"),
 	}
 }
 

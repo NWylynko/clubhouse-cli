@@ -660,7 +660,7 @@ func describe(e controlplane.Event) string {
 	case controlplane.EventSessionEnded:
 		return styleWarn.Render(payloadString(e, "name") + " ended the session")
 	case "host.cutover":
-		line := "hosting moved"
+		line := "git moved"
 		if from := payloadString(e, "from"); from != "" {
 			line += " from " + from
 		}

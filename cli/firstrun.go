@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -244,7 +243,7 @@ func scaffoldNow(ctx context.Context, cmd *cobra.Command, out io.Writer, host *c
 
 func recordRunCommands(ctx context.Context, cmd *cobra.Command, out io.Writer, host *canonical.Host, pin string, plan firstrun.Plan) firstrun.Plan {
 	if err := host.Refresh(ctx); err != nil {
-		fmt.Fprintf(out, "warning: could not refresh canonical: %v\n", err)
+		fmt.Fprintf(out, "warning: could not refresh main: %v\n", err)
 	}
 	_ = host.SyncWorkToMain(ctx)
 	plan = firstrun.ResolveCommands(plan, host.Work)
@@ -253,9 +252,9 @@ func recordRunCommands(ctx context.Context, cmd *cobra.Command, out io.Writer, h
 	}
 	fmt.Fprintf(out, "  detected: install %q  dev %q\n",
 		strings.Join(plan.Install, " "), strings.Join(plan.Dev, " "))
-	if err := runfile.Commit(ctx, host, sbGit.SessionIdentity("host", pin),
+	if err := runfile.Commit(ctx, host, sbGit.SessionIdentity("club", pin),
 		plan.Install, plan.Dev); err != nil {
-		fmt.Fprintf(out, "warning: could not record %s (a future host will re-detect): %v\n", runfile.Path, err)
+		fmt.Fprintf(out, "warning: could not record %s (whoever runs the dev server will re-detect): %v\n", runfile.Path, err)
 	}
 	return plan
 }
@@ -300,13 +299,13 @@ func standUpOnBox(ctx context.Context, cmd *cobra.Command, plan firstrun.Plan, o
 		}
 		gitURL, err := client.Dialable(ctx, sess, b.GitURL)
 		if err != nil {
-			return fmt.Errorf("reach the box's canonical at %s: %w", b.GitURL, err)
+			return fmt.Errorf("reach the box's git at %s: %w", b.GitURL, err)
 		}
 		if seedDir, _ := cmd.Flags().GetString("seed"); seedDir != "" {
-			if err := canonical.SeedRemote(ctx, gitURL, seedDir, sbGit.SessionIdentity("host", pin)); err != nil {
-				return fmt.Errorf("seed the box's canonical from %s: %w", seedDir, err)
+			if err := canonical.SeedRemote(ctx, gitURL, seedDir, sbGit.SessionIdentity("club", pin)); err != nil {
+				return fmt.Errorf("seed the box's main from %s: %w", seedDir, err)
 			}
-			fmt.Fprintf(out, "seeded canonical from %s\n", seedDir)
+			fmt.Fprintf(out, "seeded main from %s\n", seedDir)
 		}
 
 		fmt.Fprint(out, hoststart.ShareBlock(pin))
@@ -324,9 +323,9 @@ func standUpOnBox(ctx context.Context, cmd *cobra.Command, plan firstrun.Plan, o
 			return fmt.Errorf("elect this machine as the harness runner: %w", err)
 		}
 
-		remote, err := canonical.OpenRemote(ctx, filepath.Join(session.ForPin(pin).Root, "replica"), pin, gitURL)
+		remote, err := canonical.OpenRemote(ctx, session.ForPin(pin).Replica, pin, gitURL)
 		if err != nil {
-			return fmt.Errorf("open the box's canonical: %w", err)
+			return fmt.Errorf("open the box's git: %w", err)
 		}
 		defer remote.Close(context.Background())
 		scaffoldNow(ctx, cmd, out, remote, pin, plan)
@@ -369,7 +368,7 @@ func electSelf(cmd *cobra.Command, pin string, plan firstrun.Plan) error {
 	p := session.ForPin(pin)
 	name := os.Getenv("USER")
 	if name == "" {
-		name = "host"
+		name = "member"
 	}
 	primary := plan.Merger
 	if primary.Harness == "" {
@@ -467,6 +466,7 @@ func provisionSessionBox(ctx context.Context, cmd *cobra.Command, client *contro
 		_ = client.PutBox(ctx, pin, controlplane.BoxFacts{
 			Target: b.Target, Container: b.Container, Image: b.Image, Version: Version,
 		})
+		_ = session.WriteBoxTarget(pin, b.Target)
 		return b, nil
 	}
 

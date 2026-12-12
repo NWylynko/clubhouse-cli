@@ -16,6 +16,7 @@ import (
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/devserver"
+	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/session"
 )
@@ -98,13 +99,23 @@ func TestTheNewDevHolderStartsDevOnceTheOldHoldersOrphanLetsGoOfThePort(t *testi
 	if err := os.WriteFile(filepath.Join(work, ".club", "run.json"), run, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	paths := session.ForPin("devhnd")
+	gc := &sbGit.Cmd{Dir: work, Env: sbGit.SessionIdentity("bo", "devhnd").EnvVars()}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-q", "-m", "run"}} {
+		if err := gc.Run(context.Background(), args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := sbGit.Run(context.Background(), "", "clone", "-q", "--bare", work, paths.Main); err != nil {
+		t.Fatal(err)
+	}
 
 	cp := &fakeControl{sess: controlplane.Session{PIN: "devhnd", Generation: 3, Status: "live"}}
 	srv := httptest.NewServer(cp)
 	defer srv.Close()
 	j := &Joined{
 		Session: session.Session{PIN: "devhnd", Branch: "client/bo"},
-		Paths:   session.Paths{Work: work},
+		Paths:   paths,
 		Control: controlplane.NewClient(srv.URL),
 		stop:    make(chan struct{}), log: logx.New("join"),
 	}
