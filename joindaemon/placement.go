@@ -157,13 +157,19 @@ func (j *Joined) serveGit(ctx context.Context) error {
 	if su := host.SessionRemoteURL(); su != "" {
 		url = su
 	}
+	j.mu.Lock()
+	j.served = host
+	j.mu.Unlock()
 	if err := j.publishGit(ctx, url, host.Srv.SessionDirect()); err != nil {
+		j.mu.Lock()
+		j.served = nil
+		j.mu.Unlock()
 		_ = host.Close(ctx)
 		return fmt.Errorf("serve git: %w", err)
 	}
 	mech := j.newMechanicalMerger(ctx)
 	j.mu.Lock()
-	j.served, j.mechanical = host, mech
+	j.mechanical = mech
 	j.mu.Unlock()
 	j.startDurableMirror(ctx)
 	j.log.Infof("serving git for %s from %s — %s", pin, host.Bare, url)
