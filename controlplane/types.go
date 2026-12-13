@@ -331,6 +331,8 @@ type ClaimRequest struct {
 
 	Capability *MemberCapability `json:"capability,omitempty"`
 	ServesDev  bool              `json:"servesDev,omitempty"`
+
+	Revive bool `json:"revive,omitempty"`
 }
 
 type ClaimResponse struct {

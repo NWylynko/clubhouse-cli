@@ -96,7 +96,7 @@ func runEnd(cmd *cobra.Command, _ []string) error {
 		_ = stopDaemon(pin, m.PID, 30*time.Second)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "ended %s. Every member's club stops within seconds, and the PIN no longer works.\n"+
-		"Your copy of the code stays in %s.\n", pin, session.ForPin(pin).Work)
+		"Your copy of the code stays in %s, and `club resume %s` brings the session back from it.\n", pin, session.ForPin(pin).Work, pin)
 	return nil
 }
 
@@ -129,7 +129,7 @@ func farewell(ctx context.Context, out io.Writer, client *controlplane.Client, p
 	defer cancel()
 	sess, err := client.Session(ctx, pin)
 	if errors.Is(err, controlplane.ErrUnauthorized) || errors.Is(err, controlplane.ErrNoSession) {
-		fmt.Fprintf(out, "%s has ended. Your copy of the code stays in %s.\n", pin, work)
+		fmt.Fprintf(out, "%s has ended. Your copy of the code stays in %s, and `club resume %s` brings the session back from it.\n", pin, work, pin)
 		return
 	}
 	if err != nil {
@@ -155,5 +155,6 @@ func farewellText(sess controlplane.Session, work string, now time.Time) string 
 		until = sess.ExpiresAt.Local().Format("Mon 15:04")
 	}
 	return s + fmt.Sprintf("Nobody is in %s now. Anyone who was in it can come back with `club join %s` until %s,\n"+
-		"and the first one back brings it up again from their copy. `club end` ends it for good.\n", sess.PIN, sess.PIN, until)
+		"and the first one back brings it up again from their copy. `club end` ends it now; after it ends,\n"+
+		"`club resume %s` brings it back from a member's copy.\n", sess.PIN, sess.PIN, until, sess.PIN)
 }

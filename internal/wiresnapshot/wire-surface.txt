@@ -152,6 +152,7 @@ type ClaimRequest struct
 	Starter string `json:"starter,omitempty"`
 	Capability *MemberCapability `json:"capability,omitempty"`
 	ServesDev bool `json:"servesDev,omitempty"`
+	Revive bool `json:"revive,omitempty"`
 type ClaimResponse struct
 	Session Session `json:"session"`
 	Created bool `json:"created"`

@@ -32,6 +32,8 @@ var ErrNoSession = errors.New("can't join this session: the PIN is wrong, expire
 
 var ErrUnauthorized = errors.New("unauthorized")
 
+var ErrSessionLive = errors.New("the session is live")
+
 var ErrBadRequest = errors.New("bad request")
 
 var ErrUpgradeRequired = errors.New("club is too old for this control plane — re-run install.sh, then rejoin")
@@ -218,6 +220,37 @@ func (c *Client) Claim(ctx context.Context, req ClaimRequest) (ClaimResponse, er
 		c.useTelemetry(res.Session.PIN, mid, &res.Session)
 	}
 	return res, err
+}
+
+func (c *Client) Revive(ctx context.Context, req ClaimRequest) (ClaimResponse, error) {
+	req.Revive = true
+	req.LocalGeneration, req.Takeover = 0, false
+	var res ClaimResponse
+	err := c.doWithAccount(ctx, http.MethodPost, "/v1/sessions", "", req, &res)
+	if errors.Is(err, ErrDemoted) {
+		return res, ErrSessionLive
+	}
+	if err != nil {
+		return res, err
+	}
+	c.ForgetMembership(req.PIN)
+	c.mu.Lock()
+	c.cache[res.Session.PIN] = res.Session
+	c.mu.Unlock()
+	if err := session.WriteMembership(res.Session.PIN, res.MemberID, res.Secret); err != nil {
+		return res, fmt.Errorf("persist membership: %w", err)
+	}
+	c.RememberMembership(res.Session.PIN, res.MemberID, res.Secret)
+	c.RememberRelayTickets(res.Session.PIN, res.RelayTickets)
+	c.useTelemetry(res.Session.PIN, res.MemberID, &res.Session)
+	return res, nil
+}
+
+func (c *Client) ForgetMembership(pin string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.secrets, strings.TrimSpace(pin))
+	delete(c.cache, strings.TrimSpace(pin))
 }
 
 func (c *Client) PutEndpoint(ctx context.Context, pin, kind string, put EndpointPut) error {
