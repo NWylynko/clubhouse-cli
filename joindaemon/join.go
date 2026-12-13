@@ -244,7 +244,10 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	if mid, err := client.JoinMember(ctx, opt.PIN, controlplane.MemberJoinRequest{
 		Name: name, Role: controlplane.RoleClient, Branch: branch, Machine: hostname,
 		Harness: localHarness(), Capability: controlplane.CapFromProfile(detect.Probe()),
-	}); err != nil {
+	}); errors.Is(err, controlplane.ErrUpgradeRequired) {
+		joinErr = controlplane.ErrUpgradeRequired
+		return nil, joinErr
+	} else if err != nil {
 		log.Warnf("member join: %v", err)
 	} else if mid != "" {
 		memberID = mid
