@@ -24,6 +24,16 @@ func WriteMembership(pin, memberID, secret string) error {
 	return os.WriteFile(p.MemberID(), []byte(memberID), 0o600)
 }
 
+func ClearMembership(pin string) error {
+	p := ForPin(pin)
+	for _, f := range []string{p.Secret(), p.MemberID()} {
+		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
 func ReadMembership(pin string) (memberID, secret string) {
 	return ReadMemberID(pin), ReadMemberSecret(pin)
 }

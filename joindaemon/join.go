@@ -532,19 +532,20 @@ func orUnknown(s string) string {
 func resolveJoinSession(ctx context.Context, client *controlplane.Client, pin, name, machine string, log *logx.Logger) (controlplane.Session, string, error) {
 	if session.ReadMemberSecret(pin) != "" {
 		sess, err := client.Session(ctx, pin)
-		if err != nil {
-			if errors.Is(err, controlplane.ErrUpgradeRequired) {
-				return controlplane.Session{}, "", controlplane.ErrUpgradeRequired
+		switch {
+		case err == nil:
+			return sess, "", nil
+		case errors.Is(err, controlplane.ErrUpgradeRequired):
+			return controlplane.Session{}, "", controlplane.ErrUpgradeRequired
+		case errors.Is(err, controlplane.ErrUnauthorized) || errors.Is(err, controlplane.ErrNoSession):
+			log.Debugf("the saved membership of %s is not accepted (%v) — knocking as a new member", pin, err)
+			if cerr := session.ClearMembership(pin); cerr != nil {
+				return controlplane.Session{}, "", fmt.Errorf("forget the old membership of %s: %w", pin, cerr)
 			}
-			if errors.Is(err, controlplane.ErrUnauthorized) || errors.Is(err, controlplane.ErrNoSession) {
-				if localSessionState(pin) {
-					return controlplane.Session{}, "", fmt.Errorf("this session has ended")
-				}
-				return controlplane.Session{}, "", err
-			}
+			client.ForgetMembership(pin)
+		default:
 			return controlplane.Session{}, "", fmt.Errorf("resolve pin %s via control plane %s: %w", pin, client.Base, err)
 		}
-		return sess, "", nil
 	}
 	reqID, err := knockID(pin)
 	if err != nil {
@@ -593,7 +594,7 @@ func resolveJoinSession(ctx context.Context, client *controlplane.Client, pin, n
 		}
 		if errors.Is(err, controlplane.ErrNoSession) {
 			if localSessionState(pin) {
-				return controlplane.Session{}, "", fmt.Errorf("this session has ended")
+				return controlplane.Session{}, "", errors.New(endedText(pin))
 			}
 			return controlplane.Session{}, "", err
 		}
