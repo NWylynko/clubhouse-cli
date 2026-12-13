@@ -118,6 +118,16 @@ from the list `club` offers), the request that creates the session names that
 starter's id, so the recorded request carries it. The id is always one of the
 fixed list `club stacks` prints. It is never text you typed.
 
+When a session ends, because it went idle, because a member ran `club end`, or
+because the people running the service stopped it, the control plane keeps a
+small record of its PIN for 30 days. It holds the PIN, when the session ended,
+how it ended (`expired`, `ended` or `killed`), and what kind of box it had: none,
+one of your own, or a managed box's provider and size. It holds no member names,
+no machines and no code. It is there so that `club resume <pin>` can bring the
+session back from a member's copy, and so that the PIN is not handed to someone
+else's session in the meantime. It is deleted after 30 days, or as soon as the
+session is resumed.
+
 If a session has a durability mirror and the member serving git cannot push to
 it, that member tells the control plane, and tells it again once pushes succeed, so the recorded
 request carries that report. It is one code from a fixed list (`auth_failed`,
