@@ -278,8 +278,8 @@ membership to your account, in its own database. The link never decides
 anything: the same requests succeed or fail the same way without it. A
 machine someone invites and a managed box are never linked. Deleting or
 suspending the account removes the link's effect from every session. The
-account id itself is never sent to anyone else and is not recorded in the
-telemetry database; the token header is left out as described above.
+account id itself is never sent to anyone but the operator (below) and is not
+recorded in the telemetry database; the token header is left out as described above.
 
 What a linked membership does show: everyone in that session sees your
 account's display name and a ✓ beside your member name, and a join request
@@ -287,6 +287,11 @@ says whether the person knocking is signed in. Those two facts travel in the
 same session state and events as member names do, so the telemetry database
 records them the same way it records names, in the response bodies and event
 payloads described above. Never your email, and never the account id.
+
+The operator who runs the deployment sees, on its Admin page, the display name,
+Clerk account id and suspension of each signed-in member of a live session, so
+they can look the account up in Clerk; that page reads the operator API, whose
+requests and responses are not recorded in the telemetry database.
 
 ## Turning it off
 
