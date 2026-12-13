@@ -20,6 +20,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.14.0
+
+### Additive — an already-installed client is unaffected
+
+- An old client keeps working: a claim may carry revive, which only `club resume` sends, and a claim without it is handled as before.
+
 ## v1.13.0
 
 ### Additive — an already-installed client is unaffected
