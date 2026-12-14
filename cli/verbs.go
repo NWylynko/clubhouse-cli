@@ -450,9 +450,7 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 	})
 	stopKnock()
 	if errors.Is(err, controlplane.ErrNoSession) {
-		return plainError(fmt.Sprintf("  can't join %s: the PIN is wrong, expired, or the session isn't letting people in.\n"+
-			"  double-check it with whoever shared it — a PIN stops working once its session ends.\n"+
-			"  starting your own session instead? just run `club`.", pin))
+		return plainError(noSessionText(pin))
 	}
 	if err != nil {
 		return err
@@ -1316,4 +1314,11 @@ func seedRepoFlags(cmd *cobra.Command) (string, string) {
 		branch = "main"
 	}
 	return repo, branch
+}
+
+func noSessionText(pin string) string {
+	return fmt.Sprintf("  can't join %s: the PIN is wrong, expired, or the session isn't letting people in.\n"+
+		"  double-check it with whoever shared it — a PIN stops working when its session ends, until a member\n"+
+		"  brings it back with `club resume`.\n"+
+		"  starting your own session instead? just run `club`.", pin)
 }

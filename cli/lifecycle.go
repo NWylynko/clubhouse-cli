@@ -30,9 +30,13 @@ func newLeaveCmd() *cobra.Command {
 func newEndCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "end",
-		Short: "End the session for everyone: every member is disconnected and the PIN stops working",
-		Args:  cobra.NoArgs,
-		RunE:  runEnd,
+		Short: "End the session for everyone; nobody can join until a member brings it back with club resume",
+		Long: "Ends the session for everyone. Every member's club stops within seconds, and each member keeps\n" +
+			"their copy of the code. Nobody can join with the PIN until a member brings the session back from\n" +
+			"their copy with `club resume <pin>`, within 30 days. The same PIN comes back, and everyone else\n" +
+			"knocks again to get in. To step away yourself and keep the session running, use `club leave`.",
+		Args: cobra.NoArgs,
+		RunE: runEnd,
 	}
 	c.Flags().Bool("yes", false, "don't ask for confirmation (needed when there is no terminal)")
 	addPinFlag(c)
@@ -76,7 +80,7 @@ func runEnd(cmd *cobra.Command, _ []string) error {
 			return plainError(fmt.Sprintf("  `club end` ends %s for everyone, so it asks first. Pass --yes to confirm.\n"+
 				"  agents: only run it when your human asked you to end the session.", pin))
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "End %s for everyone? Every member is disconnected and the PIN stops working. [y/N] ", pin)
+		fmt.Fprint(cmd.OutOrStdout(), endPrompt(pin))
 		line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
 			fmt.Fprintln(cmd.OutOrStdout(), "not ended.")
@@ -95,9 +99,19 @@ func runEnd(cmd *cobra.Command, _ []string) error {
 	if m, running := session.LiveHere(pin); running {
 		_ = stopDaemon(pin, m.PID, 30*time.Second)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "ended %s. Every member's club stops within seconds, and the PIN no longer works.\n"+
-		"Your copy of the code stays in %s, and `club resume %s` brings the session back from it.\n", pin, session.ForPin(pin).Work, pin)
+	fmt.Fprint(cmd.OutOrStdout(), endedText(pin, session.ForPin(pin).Work))
 	return nil
+}
+
+func endPrompt(pin string) string {
+	return fmt.Sprintf("End %s for everyone? Every member is disconnected, and nobody can join until a member runs `club resume %s`\n"+
+		"(within 30 days; then everyone else knocks again). [y/N] ", pin, pin)
+}
+
+func endedText(pin, work string) string {
+	return fmt.Sprintf("ended %s. Every member's club stops within seconds, and nobody can join until it's brought back.\n"+
+		"Your copy of the code stays in %s. Within 30 days, `club resume %s` brings the session back from it\n"+
+		"with the same PIN, and everyone else knocks again to get in.\n", pin, work, pin)
 }
 
 func stopDaemon(pin string, pid int, wait time.Duration) error {
