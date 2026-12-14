@@ -1,14 +1,18 @@
 # Clubhouse CLI
 
-> **Installing club?** Run `curl -fsSL https://clubhouse.sh | sh`. You don't need to clone or build this repo.
+> **Installing club?** Run `curl -fsSL https://clubhouse.sh | sh` or `npm install -g clubhouse.sh`. You don't need to clone or build this repo.
 
 `club` is the command-line client for [Clubhouse](https://clubhouse.sh): several people, each with their own AI coding agent (Claude Code, Codex, Cursor), build into one shared, always-running project. This repo is the source of that binary. For what Clubhouse is and how to use it, start at **[clubhouse.sh](https://clubhouse.sh)**; this README is about how it works.
+
+Try it now: `npx clubhouse.sh` in your project folder starts a session from it and prints a join link for your team (Node 18+).
+
+Install it to keep using it:
 
 ```
 curl -fsSL https://clubhouse.sh | sh
 ```
 
-macOS and Linux, amd64 and arm64. A single static binary with git bundled inside it.
+or `npm install -g clubhouse.sh`. macOS and Linux, amd64 and arm64. A single static binary with git bundled inside it.
 
 ## How it works
 

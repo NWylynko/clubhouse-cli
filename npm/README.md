@@ -1,6 +1,8 @@
 # clubhouse.sh
 
-Share the repo you're in with your hackathon team in one step:
+Share the repo you're in with your hackathon team in one step.
+
+Try it now:
 
 ```sh
 npx clubhouse.sh
@@ -11,8 +13,17 @@ link to paste in the team chat. It shares the committed work on one branch, with
 Uncommitted changes stay on your machine until you run `club sync`. Env and secret files
 (`.env*`, keys, credentials) are left out and listed. No sign-in needed.
 
-A coding agent (no terminal) is never prompted. It gets every question with its default and the
-exact command to rerun, e.g. `npx clubhouse.sh --agent --yes`.
+A coding agent (no terminal) is never prompted. `npx clubhouse.sh` starts the session in the
+background and prints the join link. It stops to ask only when a person has to answer: which branch
+to share, whether to commit first, or what to do with a folder that isn't a git repo.
+
+Install it to keep using it:
+
+```sh
+npm install -g clubhouse.sh
+```
+
+or, without npm, `curl -fsSL https://clubhouse.sh | sh`. Either gives you the `club` command.
 
 ## What this package is
 
@@ -23,6 +34,4 @@ it in `~/.club/npm/`, and runs it.
 
 - `npx clubhouse.sh` with no arguments, or with flags only, runs `club share`.
 - `npx clubhouse.sh <command>` runs `club <command>`, e.g. `npx clubhouse.sh join <pin>`.
-- Installed (`npm i -g clubhouse.sh`), the `club` command is exactly the Clubhouse CLI.
-
-Without npm: `curl -fsSL https://clubhouse.sh | sh`.
+- Installed (`npm install -g clubhouse.sh`), the `club` command is exactly the Clubhouse CLI.
