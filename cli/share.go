@@ -27,8 +27,10 @@ func newShareCmd() *cobra.Command {
 			"Shares what's committed (one branch). Uncommitted changes stay on this machine. Env and\n" +
 			"secret files (.env*, keys, credentials) are left out and listed. No sign-in needed.\n\n" +
 			"A person gets one prompt. A coding agent (no terminal, or an agent environment) is never\n" +
-			"prompted: without the flags it needs, it gets every question with its default and the exact\n" +
-			"command to rerun. --agent forces agent mode; --yes accepts the defaults.",
+			"prompted: when the defaults are safe it starts the session in the background and prints the\n" +
+			"join link; when only a person can answer (which branch, commit first, which folder) it prints\n" +
+			"the one question to ask and the exact command to run after. --agent forces agent mode; --yes\n" +
+			"accepts the defaults.",
 		Args: cobra.NoArgs,
 		RunE: runShare,
 	}
@@ -41,6 +43,8 @@ func newShareCmd() *cobra.Command {
 	c.Flags().String("from", "", "outside a git repo: folder (make this folder a repo and share it) or new (start a new blank app)")
 	c.Flags().String("stack", "", "with --from=new: starter to build from (club stacks lists them)")
 	c.Flags().String("prompt", "", "with --from=new: one line saying what you're building")
+	c.Flags().Bool("foreground", false, "run the session in this process even in agent mode")
+	_ = c.Flags().MarkHidden("foreground")
 	return c
 }
 
@@ -56,6 +60,7 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	}
 	yes, _ := cmd.Flags().GetBool("yes")
 	asJSON, _ := cmd.Flags().GetBool("json")
+	foreground, _ := cmd.Flags().GetBool("foreground")
 
 	wd, err := os.Getwd()
 	if err != nil {
@@ -85,11 +90,13 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	if invoked == "" {
 		invoked = "club share"
 	}
+	if cmd.Flags().Changed("agent") && agent {
+		invoked += " --agent"
+	}
 
 	switch {
-	case yes:
-	case agent:
-		if len(sit.Unanswered(set)) > 0 {
+	case agent && !foreground:
+		if !yes && len(sit.NeedsHuman(set)) > 0 {
 			if asJSON {
 				fmt.Fprint(out, share.AgentJSON(sit, invoked, preview, hint))
 			} else {
@@ -97,6 +104,11 @@ func runShare(cmd *cobra.Command, _ []string) error {
 			}
 			return nil
 		}
+		if ans.Host == share.HostBox && sit.BoxesOff != "" {
+			return fmt.Errorf("hosted boxes are unavailable right now: %s — rerun with --host=laptop", sit.BoxesOff)
+		}
+		return startShareInBackground(ctx, out, sit.Flags(ans), asJSON)
+	case yes, agent:
 	default:
 		fmt.Fprint(out, share.HumanPrompt(sit, preview, hint))
 		line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')

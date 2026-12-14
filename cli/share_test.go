@@ -3,7 +3,9 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -83,23 +85,141 @@ func hasArg(args []string, want ...string) bool {
 	return strings.Contains(joined, " "+strings.Join(want, " ")+" ")
 }
 
-func TestShareInAgentModeWithoutFlagsPrintsTheQuestionsAndStartsNothing(t *testing.T) {
-	shareRepo(t)
+type bgStart struct {
+	args []string
+	dir  string
+}
+
+func fakeBackgroundShare(t *testing.T, script string) *[]bgStart {
+	t.Helper()
+	var got []bgStart
+	prev := spawnSelf
+	var procs []*exec.Cmd
+	spawnSelf = func(args []string) *exec.Cmd {
+		wd, _ := os.Getwd()
+		got = append(got, bgStart{args: args, dir: wd})
+		c := exec.Command("sh", "-c", script)
+		procs = append(procs, c)
+		return c
+	}
+	t.Cleanup(func() {
+		spawnSelf = prev
+		for _, c := range procs {
+			if c.Process != nil {
+				_ = c.Process.Kill()
+			}
+		}
+	})
+	return &got
+}
+
+const liveSessionScript = `printf 'sharing main · 2 files, with its history\n\nsession live. share with your team:\n\n    club join 482913\n    curl -fsSL https://clubhouse.sh/482913 | sh    # for anyone without club yet\n\nyou are alex — edit here: /x\n\ngit:       http://g\ncontrol:   http://c\n'; exec sleep 60`
+
+func TestShareInAgentModeOnAPlainRepoStartsTheSessionInTheBackgroundAndPrintsTheJoinLink(t *testing.T) {
+	dir := shareRepo(t)
 	t.Setenv(shareInvokedEnv, "npx clubhouse.sh")
+	bg := fakeBackgroundShare(t, liveSessionScript)
 	out, calls := runShareCmd(t, "", "--agent")
 	if len(calls) != 0 {
-		t.Fatalf("agent mode without flags must not start a session: %v", calls)
+		t.Fatalf("the session runs in a background process, not in this one: %v", calls)
 	}
-	for _, want := range []string{"nohup npx clubhouse.sh --host=laptop --yes > club.log 2>&1 &", "Not shared: .env.local", "1 uncommitted change"} {
+	if len(*bg) != 1 {
+		t.Fatalf("expected one background start, got %v\n%s", *bg, out)
+	}
+	args := (*bg)[0].args
+	if !hasArg(args, "share", "--foreground") || !hasArg(args, "--yes") || !hasArg(args, "--host=laptop") ||
+		!hasArg(args, "--control", "http://127.0.0.1:1") {
+		t.Fatalf("background args %v", args)
+	}
+	for _, want := range []string{"club join 482913", "https://clubhouse.sh/482913", "keeps running in the background"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+	for _, bad := range []string{"answers needed", "Rerun", "nohup", "club.log"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("output still says %q:\n%s", bad, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "club.log")); err == nil {
+		t.Fatal("the log went into the user's repo")
+	}
+}
+
+func TestShareInAgentModeWithYesStillRunsInTheBackground(t *testing.T) {
+	shareRepo(t)
+	bg := fakeBackgroundShare(t, liveSessionScript)
+	out, calls := runShareCmd(t, "", "--agent", "--yes")
+	if len(calls) != 0 || len(*bg) != 1 || !strings.Contains(out, "https://clubhouse.sh/482913") {
+		t.Fatalf("an agent's --yes must not block its shell: calls %v, bg %v\n%s", calls, *bg, out)
+	}
+}
+
+func TestShareInAgentModeWithJSONPrintsTheStartedSessionAsJSON(t *testing.T) {
+	shareRepo(t)
+	fakeBackgroundShare(t, liveSessionScript)
+	out, _ := runShareCmd(t, "", "--agent", "--json")
+	var got struct {
+		Started  bool   `json:"started"`
+		PIN      string `json:"pin"`
+		JoinLink string `json:"join_link"`
+		Log      string `json:"log"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	if !got.Started || got.PIN != "482913" || got.JoinLink != "https://clubhouse.sh/482913" || got.Log == "" {
+		t.Fatalf("json %+v", got)
+	}
+}
+
+func TestShareInAgentModeSaysWhyWhenTheBackgroundStartFails(t *testing.T) {
+	shareRepo(t)
+	fakeBackgroundShare(t, `echo 'error: control plane http://127.0.0.1:1 unreachable'; exit 1`)
+	root := NewRootCmd()
+	var out bytes.Buffer
+	root.SetArgs([]string{"share", "--control", "http://127.0.0.1:1", "--agent"})
+	root.SetOut(&out)
+	root.SetErr(&out)
+	err := root.Execute()
+	if err == nil || !strings.Contains(err.Error(), "control plane http://127.0.0.1:1 unreachable") {
+		t.Fatalf("err = %v\n%s", err, out.String())
+	}
+}
+
+func TestShareInAgentModeAsksForTheBranchInOneSentenceAndStartsNothing(t *testing.T) {
+	dir := shareRepo(t)
+	id := sbGit.Identity{Name: "t", Email: "t@example.invalid"}
+	if err := (&sbGit.Cmd{Dir: dir, Env: id.EnvVars()}).Run(context.Background(), "branch", "feat"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(shareInvokedEnv, "npx clubhouse.sh")
+	bg := fakeBackgroundShare(t, liveSessionScript)
+	out, calls := runShareCmd(t, "", "--agent")
+	if len(calls) != 0 || len(*bg) != 0 {
+		t.Fatalf("a real question starts nothing: %v %v", calls, *bg)
+	}
+	lines := strings.Split(out, "\n")
+	if !strings.HasPrefix(lines[0], "Ask your human: ") || !strings.Contains(lines[0], "Which one should the team start from (feat or main)?") {
+		t.Fatalf("the block leads with what to ask:\n%s", out)
+	}
+	if !strings.Contains(out, "npx clubhouse.sh --agent --branch=main --host=laptop\n") {
+		t.Fatalf("the exact command to run after:\n%s", out)
+	}
+	for _, bad := range []string{"answers needed", "nohup", "club.log"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("block still says %q:\n%s", bad, out)
+		}
+	}
+	_, calls = runShareCmd(t, "", "--agent", "--branch=feat")
+	if len(*bg) != 1 || !hasArg((*bg)[0].args, "--branch=feat") {
+		t.Fatalf("with the answer it starts: %v", *bg)
 	}
 }
 
 func TestShareWithEveryAnswerRunsStraightThroughAndSeedsFromTheBranchHistory(t *testing.T) {
 	dir := shareRepo(t)
-	out, calls := runShareCmd(t, "", "--agent", "--host=laptop")
+	out, calls := runShareCmd(t, "", "--agent", "--foreground", "--host=laptop")
 	if len(calls) != 1 {
 		t.Fatalf("expected one start, got %v\n%s", calls, out)
 	}
@@ -136,7 +256,7 @@ func TestShareFallsBackToACopyWhenASecretWasEverCommittedAndSaysWhich(t *testing
 	g("commit", "-q", "-m", "oops")
 	g("rm", "-q", "--cached", ".env")
 	g("commit", "-q", "-m", "remove it")
-	out, calls := runShareCmd(t, "", "--agent", "--host=laptop")
+	out, calls := runShareCmd(t, "", "--agent", "--foreground", "--host=laptop")
 	if len(calls) != 1 || !hasArg(calls[0].args, "--seed") || hasArg(calls[0].args, "--seed-repo") {
 		t.Fatalf("calls %v\n%s", calls, out)
 	}
@@ -149,7 +269,7 @@ func TestShareFallsBackToACopyWhenASecretWasEverCommittedAndSaysWhich(t *testing
 	if !hasArg(calls[0].args, "--source-base") || !strings.Contains(out, "Sync is one-way here") || strings.Contains(out, "comes back") {
 		t.Fatalf("a copy seed records a base and says sync is one-way: %v\n%s", calls[0].args, out)
 	}
-	_, calls = runShareCmd(t, "", "--agent", "--yes", "--host=box")
+	_, calls = runShareCmd(t, "", "--agent", "--foreground", "--yes", "--host=box")
 	if len(calls) != 1 || !hasArg(calls[0].args, "--seed") || !hasArg(calls[0].args, "--box") || hasArg(calls[0].args, "--then-box") {
 		t.Fatalf("with a secret in the history, a box starts on the box from the copy: %v", calls)
 	}

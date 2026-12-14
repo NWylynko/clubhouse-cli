@@ -112,30 +112,48 @@ func (s Situation) Unanswered(set map[string]bool) []Question {
 	return out
 }
 
-func (s Situation) Rerun(invoked string, a Answers) string {
-	args := []string{invoked}
+func (s Situation) NeedsHuman(set map[string]bool) []Question {
+	var out []Question
+	for _, q := range s.Unanswered(set) {
+		if q.Flag != "--host" {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+func (s Situation) Flags(a Answers) []string {
+	var args []string
 	for _, q := range s.Questions() {
 		switch q.Flag {
 		case "--from":
 			args = append(args, "--from="+a.From)
 		case "--stack":
 			if a.From == FromNew {
-				args = append(args, "--stack="+shellQuote(a.Stack))
+				args = append(args, "--stack="+a.Stack)
 			}
 		case "--prompt":
 			if a.From == FromNew {
-				args = append(args, "--prompt="+shellQuote(a.Prompt))
+				args = append(args, "--prompt="+a.Prompt)
 			}
 		case "--commit-first":
 			args = append(args, fmt.Sprintf("--commit-first=%t", a.CommitFirst))
 		case "--branch":
-			args = append(args, "--branch="+shellQuote(a.Branch))
+			args = append(args, "--branch="+a.Branch)
 		case "--host":
 			args = append(args, "--host="+a.Host)
 		}
 	}
-	args = append(args, "--yes")
-	return "nohup " + strings.Join(args, " ") + " > club.log 2>&1 &"
+	return args
+}
+
+func (s Situation) Rerun(invoked string, a Answers) string {
+	args := []string{invoked}
+	for _, f := range s.Flags(a) {
+		name, val, _ := strings.Cut(f, "=")
+		args = append(args, name+"="+shellQuote(val))
+	}
+	return strings.Join(args, " ")
 }
 
 func shellQuote(s string) string {
@@ -221,14 +239,35 @@ func (p Preview) SecretNote() string {
 	return "Not shared: " + strings.Join(secrets, ", ") + ". Send secrets to teammates directly (a password manager or a DM), never through the repo."
 }
 
+func AskHuman(qs []Question) string {
+	var parts []string
+	for _, q := range qs {
+		ask := q.Ask
+		if len(q.Options) > 0 {
+			ask = strings.TrimSuffix(ask, "?") + " (" + strings.Join(q.Options, " or ") + ")?"
+		}
+		if q.Only != "" {
+			ask = "With " + q.Only + ": " + ask
+		}
+		parts = append(parts, ask)
+	}
+	return strings.Join(parts, " ")
+}
+
+const afterRerun = "the command starts the session in the background and prints the join link (https://clubhouse.sh/<PIN>); give it to your human to paste in the team chat. Sign-in is not needed."
+
 func AgentBlock(s Situation, invoked string, p Preview, uncommitted string) string {
 	var b strings.Builder
 	d := s.Defaults()
-	b.WriteString("clubhouse: answers needed before starting (agent mode, so nothing was asked interactively).\n")
-	b.WriteString("Rerun with these flags (defaults filled in; change any you know better):\n\n")
+	need := s.NeedsHuman(nil)
+	b.WriteString("Ask your human: " + AskHuman(need) + "\n")
+	b.WriteString("Then run this, with their answer in place of the default:\n\n")
 	fmt.Fprintf(&b, "  %s\n\n", s.Rerun(invoked, d))
-	b.WriteString("Questions:\n")
+	b.WriteString("Details:\n")
 	for _, q := range s.Questions() {
+		if q.Flag == "--host" {
+			continue
+		}
 		val := q.Default
 		if val == "" {
 			val = "<none>"
@@ -244,6 +283,10 @@ func AgentBlock(s Situation, invoked string, p Preview, uncommitted string) stri
 			fmt.Fprintf(&b, "      - %s\n", n)
 		}
 	}
+	b.WriteString("  --host=laptop is the default: free, and the session runs on this machine. Use --host=box only if your human asks for a hosted box.\n")
+	if s.BoxesOff != "" {
+		b.WriteString("      - hosted boxes are unavailable right now: " + s.BoxesOff + "\n")
+	}
 	b.WriteString("\nWill share: " + p.Summary() + "\n")
 	if n := p.SecretNote(); n != "" {
 		b.WriteString(n + "\n")
@@ -251,13 +294,12 @@ func AgentBlock(s Situation, invoked string, p Preview, uncommitted string) stri
 	if uncommitted != "" {
 		b.WriteString(uncommitted + "\n")
 	}
-	b.WriteString("\nAfter the rerun: the session keeps running in the background. When club.log shows\n" +
-		"\"session live\", give your human the join link printed under it (https://clubhouse.sh/<PIN>)\n" +
-		"to paste in the team chat. Sign-in is not needed.\n")
+	b.WriteString("\nAfter you run it: " + afterRerun + "\n")
 	return b.String()
 }
 
 type agentJSON struct {
+	Ask         string     `json:"ask_human"`
 	Rerun       string     `json:"rerun"`
 	Questions   []Question `json:"questions"`
 	Share       jsonShare  `json:"will_share"`
@@ -282,11 +324,12 @@ func AgentJSON(s Situation, invoked string, p Preview, uncommitted string) strin
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(agentJSON{
+		Ask:         AskHuman(s.NeedsHuman(nil)),
 		Rerun:       s.Rerun(invoked, s.Defaults()),
 		Questions:   s.Questions(),
 		Share:       jsonShare{Branch: p.Branch, Files: p.Files, LeftOut: left, Note: p.SecretNote()},
 		Uncommitted: uncommitted,
-		Next:        "the session keeps running in the background; when club.log shows \"session live\", give your human the join link printed under it (https://clubhouse.sh/<PIN>)",
+		Next:        afterRerun,
 	})
 	return buf.String()
 }
