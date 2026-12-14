@@ -23,6 +23,7 @@ const myAgents = "# My project\n\nUse pnpm.\n"
 type fakeSession struct {
 	src, bare, work string
 	source          Source
+	prev            *string
 }
 
 func isolatedHome(t *testing.T) {
@@ -52,7 +53,7 @@ func newTwoWaySession(t *testing.T) fakeSession {
 	work := filepath.Join(root, "member")
 	gitIn(t, "", "clone", "-q", host.Bare, work)
 	gitIn(t, work, "checkout", "-q", "-b", "client/me")
-	return fakeSession{src: src, bare: host.Bare, work: work, source: Source{Dir: src, Branch: "main", TwoWay: true}}
+	return fakeSession{src: src, bare: host.Bare, work: work, source: Source{Dir: src, Branch: "main", TwoWay: true}, prev: new(string)}
 }
 
 func teammateLands(t *testing.T, bare, rel, body string) {
@@ -108,7 +109,7 @@ func up(t *testing.T, s fakeSession) Snapshot {
 	if err := CheckBranch(ctx, s.source); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := TakeSnapshot(ctx, s.src)
+	snap, err := TakeSnapshot(ctx, s.src, *s.prev)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +122,7 @@ func up(t *testing.T, s fakeSession) Snapshot {
 	if err := MergeIncoming(ctx, s.work, testID); err != nil {
 		t.Fatal(err)
 	}
+	*s.prev = snap.Commit
 	return snap
 }
 
@@ -170,7 +172,7 @@ func TestSyncingDownMergesTeammatesWorkIntoTheirBranchAndKeepsTheirAgentsFile(t 
 	teammateLands(t, s.bare, "t.js", "teammate\n")
 	gitIn(t, s.work, "fetch", "-q", "origin")
 
-	d, err := MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", nil)
+	d, err := MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", "", nil)
 	if err != nil || d.Merged == "" {
 		t.Fatalf("merge down: %+v %v", d, err)
 	}
@@ -193,7 +195,7 @@ func TestSyncingDownMergesTeammatesWorkIntoTheirBranchAndKeepsTheirAgentsFile(t 
 	if st := strings.TrimSpace(gitIn(t, s.src, "status", "--porcelain")); st != "" {
 		t.Fatalf("a clean merge leaves a clean folder: %s", st)
 	}
-	again, err := MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", nil)
+	again, err := MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", "", nil)
 	if err != nil || !again.UpToDate {
 		t.Fatalf("a second sync has nothing to bring: %+v %v", again, err)
 	}
@@ -206,7 +208,7 @@ func TestSyncingDownStopsWhenTeammatesWorkTouchesAFileWithUncommittedEdits(t *te
 	gitIn(t, s.work, "fetch", "-q", "origin")
 	writeFiles(t, s.src, map[string]string{"b.js": "my uncommitted b\n"})
 	before := folderState(t, s.src)
-	_, err := MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", nil)
+	_, err := MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", "", nil)
 	var stop *StopError
 	if !errors.As(err, &stop) || !strings.Contains(stop.Msg, "b.js") || !strings.Contains(stop.Msg, "git commit") {
 		t.Fatalf("want a clear stop naming b.js, got %v", err)
@@ -224,7 +226,7 @@ func TestAnAgentsMdConflictGoesToTheAgentAndWithoutOneIsHandedBack(t *testing.T)
 	gitIn(t, s.src, "commit", "-qam", "my rule")
 	head := strings.TrimSpace(gitIn(t, s.src, "rev-parse", "HEAD"))
 
-	d, err := MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", nil)
+	d, err := MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", "", nil)
 	var stop *StopError
 	if !errors.As(err, &stop) || !reflect.DeepEqual(d.Conflicted, []string{"AGENTS.md"}) ||
 		!strings.Contains(stop.Msg, "git merge --abort") || !strings.Contains(stop.Msg, "git commit") {
@@ -248,7 +250,7 @@ func TestAnAgentsMdConflictGoesToTheAgentAndWithoutOneIsHandedBack(t *testing.T)
 	broken := func(ctx context.Context, dir string, conflicted []string) (map[string]string, error) {
 		return map[string]string{"AGENTS.md": "<<<<<<< still broken\n"}, nil
 	}
-	if _, err := MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", broken); !errors.As(err, &stop) {
+	if _, err := MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", "", broken); !errors.As(err, &stop) {
 		t.Fatalf("an agent that leaves markers falls back to handing it back: %v", err)
 	}
 	if body, _ := os.ReadFile(filepath.Join(s.src, "AGENTS.md")); !strings.Contains(string(body), "<<<<<<< ") || strings.Contains(string(body), "still broken") {
@@ -263,7 +265,7 @@ func TestAnAgentsMdConflictGoesToTheAgentAndWithoutOneIsHandedBack(t *testing.T)
 		theirs := strings.SplitN(strings.SplitN(string(body), "=======\n", 2)[1], ">>>>>>> ", 2)[0]
 		return map[string]string{"AGENTS.md": ours[0] + ours[1] + "\n" + theirs}, nil
 	}
-	d, err = MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", agent)
+	d, err = MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", "", agent)
 	if err != nil || !reflect.DeepEqual(d.Resolved, []string{"AGENTS.md"}) || !reflect.DeepEqual(asked, []string{"AGENTS.md"}) {
 		t.Fatalf("with an agent the conflict is resolved and committed: %+v %v", d, err)
 	}
@@ -300,7 +302,7 @@ func TestASecretCommittedAfterTheStartIsCaughtBeforeAnythingIsShared(t *testing.
 	gitIn(t, s.src, "commit", "-qm", "oops")
 	gitIn(t, s.src, "rm", "-q", "--cached", ".env")
 	gitIn(t, s.src, "commit", "-qm", "untrack it")
-	snap, err := TakeSnapshot(ctx, s.src)
+	snap, err := TakeSnapshot(ctx, s.src, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +337,7 @@ func TestOneWaySyncCarriesChangesUpAndNeverTouchesTheFolder(t *testing.T) {
 
 	writeFiles(t, src, map[string]string{"a.js": "a edited\n", "c.js": "c\n", ".env": "CHANGED=1\n"})
 	before := folderState(t, src)
-	snap, err := TakeSnapshot(ctx, src)
+	snap, err := TakeSnapshot(ctx, src, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +359,7 @@ func TestOneWaySyncCarriesChangesUpAndNeverTouchesTheFolder(t *testing.T) {
 		t.Fatal(".env reached the session")
 	}
 
-	snap2, _ := TakeSnapshot(ctx, src)
+	snap2, _ := TakeSnapshot(ctx, src, "")
 	_ = PushToWork(ctx, src, work, snap2.Commit, IncomingRef)
 	if next, err := ApplyOneWay(ctx, src, work, src2, snap2, testID); err != nil || next != "" {
 		t.Fatalf("nothing new since the last sync: %q %v", next, err)
@@ -388,5 +390,156 @@ func TestTheStartHintSaysExactlyWhatSyncDoes(t *testing.T) {
 	one := SyncHint(0, false)
 	if !strings.Contains(one, "one-way") || !strings.Contains(one, "club open") || strings.Contains(one, "comes back") {
 		t.Fatalf("one-way: %q", one)
+	}
+}
+
+func syncOnce(t *testing.T, s fakeSession) (Down, error) {
+	t.Helper()
+	ctx := context.Background()
+	snap := up(t, s)
+	gitIn(t, s.work, "fetch", "-q", "origin")
+	gitIn(t, s.work, "merge", "-q", "--no-edit", "origin/main")
+	return MergeDown(ctx, s.src, s.work, "refs/remotes/origin/main", "abc123", snap.Commit, nil)
+}
+
+func mustSync(t *testing.T, s fakeSession) Down {
+	t.Helper()
+	d, err := syncOnce(t, s)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	return d
+}
+
+func TestSyncingAgainWithTheSameUncommittedEditsBringsTeammatesWorkIn(t *testing.T) {
+	s := newTwoWaySession(t)
+	writeFiles(t, s.src, map[string]string{"b.js": "my uncommitted b\n"})
+	mustSync(t, s)
+	mergerLands(t, s.work)
+	teammateLands(t, s.bare, "t.js", "teammate\n")
+
+	d := mustSync(t, s)
+
+	if d.Merged == "" {
+		t.Fatalf("teammates' work should have come in: %+v", d)
+	}
+	if body, _ := os.ReadFile(filepath.Join(s.src, "t.js")); string(body) != "teammate\n" {
+		t.Fatal("teammate's file did not arrive")
+	}
+	if body, _ := os.ReadFile(filepath.Join(s.src, "b.js")); string(body) != "my uncommitted b\n" {
+		t.Fatalf("their edit was not kept: %q", body)
+	}
+	if st := gitIn(t, s.src, "status", "--porcelain"); st != " M b.js\n" {
+		t.Fatalf("their edit should still be an uncommitted edit, and nothing else: %q", st)
+	}
+	if body := gitIn(t, s.src, "show", "HEAD:b.js"); body != "b\n" {
+		t.Fatalf("their uncommitted edit was committed for them: %q", body)
+	}
+}
+
+func TestStagedAndUntrackedWorkSurvivesBringingTeammatesWorkIn(t *testing.T) {
+	s := newTwoWaySession(t)
+	writeFiles(t, s.src, map[string]string{"a.js": "a staged\n", "new.js": "untracked\n"})
+	gitIn(t, s.src, "add", "a.js")
+	mustSync(t, s)
+	mergerLands(t, s.work)
+	teammateLands(t, s.bare, "t.js", "teammate\n")
+
+	if d := mustSync(t, s); d.Merged == "" {
+		t.Fatalf("teammates' work should have come in: %+v", d)
+	}
+	if body, _ := os.ReadFile(filepath.Join(s.src, "t.js")); string(body) != "teammate\n" {
+		t.Fatal("teammate's file did not arrive")
+	}
+	if st := gitIn(t, s.src, "status", "--porcelain"); st != "M  a.js\n?? new.js\n" {
+		t.Fatalf("staged and untracked work should be exactly as it was: %q", st)
+	}
+}
+
+func TestEditingTheSameFileAcrossSyncsNeverConflictsWithYourself(t *testing.T) {
+	s := newTwoWaySession(t)
+	writeFiles(t, s.src, map[string]string{"b.js": "b v1\n"})
+	mustSync(t, s)
+	mergerLands(t, s.work)
+	writeFiles(t, s.src, map[string]string{"b.js": "b v2\n"})
+	teammateLands(t, s.bare, "t.js", "teammate\n")
+
+	mustSync(t, s)
+
+	if body, _ := os.ReadFile(filepath.Join(s.work, "b.js")); string(body) != "b v2\n" {
+		t.Fatalf("the session should have their latest b.js: %q", body)
+	}
+	if body, _ := os.ReadFile(filepath.Join(s.src, "b.js")); string(body) != "b v2\n" {
+		t.Fatalf("their latest edit must stay in the folder: %q", body)
+	}
+	if body, _ := os.ReadFile(filepath.Join(s.src, "t.js")); string(body) != "teammate\n" {
+		t.Fatal("teammate's file did not arrive")
+	}
+	mergerLands(t, s.work)
+	writeFiles(t, s.src, map[string]string{"b.js": "b v3\n"})
+	mustSync(t, s)
+	if body, _ := os.ReadFile(filepath.Join(s.src, "b.js")); string(body) != "b v3\n" {
+		t.Fatalf("third round: %q", body)
+	}
+}
+
+func TestCommittingAfterASyncNeverConflictsWithYourOwnSyncedEdits(t *testing.T) {
+	s := newTwoWaySession(t)
+	writeFiles(t, s.src, map[string]string{"b.js": "b v1\n"})
+	mustSync(t, s)
+	mergerLands(t, s.work)
+	writeFiles(t, s.src, map[string]string{"b.js": "b v2\n"})
+	gitIn(t, s.src, "commit", "-qam", "b v2")
+	mine := strings.TrimSpace(gitIn(t, s.src, "rev-parse", "HEAD"))
+	teammateLands(t, s.bare, "t.js", "teammate\n")
+
+	mustSync(t, s)
+
+	if body, _ := os.ReadFile(filepath.Join(s.src, "b.js")); string(body) != "b v2\n" {
+		t.Fatalf("their committed b.js: %q", body)
+	}
+	if body, _ := os.ReadFile(filepath.Join(s.src, "t.js")); string(body) != "teammate\n" {
+		t.Fatal("teammate's file did not arrive")
+	}
+	if err := gitErr(s.src, "merge-base", "--is-ancestor", mine, "HEAD"); err != nil {
+		t.Fatal("their history was rewritten")
+	}
+	if st := strings.TrimSpace(gitIn(t, s.src, "status", "--porcelain")); st != "" {
+		t.Fatalf("folder should be clean: %s", st)
+	}
+}
+
+func TestATeammateChangingAFileYouAreEditingStopsAndSaysSo(t *testing.T) {
+	s := newTwoWaySession(t)
+	writeFiles(t, s.src, map[string]string{"b.js": "b v1\n"})
+	mustSync(t, s)
+	mergerLands(t, s.work)
+	mate := t.TempDir()
+	gitIn(t, "", "clone", "-q", s.bare, mate)
+	writeFiles(t, mate, map[string]string{"b.js": "b v1\nteammate line\n"})
+	gitIn(t, mate, "commit", "-qam", "teammate edits b")
+	gitIn(t, mate, "push", "-q", "origin", "HEAD:main")
+
+	snap := up(t, s)
+	gitIn(t, s.work, "fetch", "-q", "origin")
+	before := folderState(t, s.src)
+	_, err := MergeDown(context.Background(), s.src, s.work, "refs/remotes/origin/main", "abc123", snap.Commit, nil)
+	var stop *StopError
+	if !errors.As(err, &stop) || !strings.Contains(stop.Msg, "b.js") || !strings.Contains(stop.Msg, "teammates changed") {
+		t.Fatalf("want a stop saying teammates changed b.js, got %v", err)
+	}
+	if after := folderState(t, s.src); after != before {
+		t.Fatal("a stopped sync must not change the folder")
+	}
+
+	gitIn(t, s.src, "commit", "-qam", "b v1")
+	if d := mustSync(t, s); d.Merged == "" {
+		t.Fatalf("after committing, as the message says, teammates' work should come in: %+v", d)
+	}
+	if body, _ := os.ReadFile(filepath.Join(s.src, "b.js")); string(body) != "b v1\nteammate line\n" {
+		t.Fatalf("b.js after the merge: %q", body)
+	}
+	if st := strings.TrimSpace(gitIn(t, s.src, "status", "--porcelain")); st != "" {
+		t.Fatalf("folder should be clean: %s", st)
 	}
 }

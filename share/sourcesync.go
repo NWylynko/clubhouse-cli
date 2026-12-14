@@ -51,7 +51,7 @@ func CheckBranch(ctx context.Context, src Source) error {
 	return nil
 }
 
-func TakeSnapshot(ctx context.Context, dir string) (Snapshot, error) {
+func TakeSnapshot(ctx context.Context, dir, prev string) (Snapshot, error) {
 	head, err := srcCmd(dir).Output(ctx, "rev-parse", "HEAD")
 	if err != nil {
 		return Snapshot{}, err
@@ -102,18 +102,37 @@ func TakeSnapshot(ctx context.Context, dir string) (Snapshot, error) {
 	}
 	tree = strings.TrimSpace(tree)
 	headTree, _ := srcCmd(dir).Output(ctx, "rev-parse", "HEAD^{tree}")
-	if tree == strings.TrimSpace(headTree) {
-		snap.Commit = snap.Head
+	snap.Uncommitted = tree != strings.TrimSpace(headTree)
+	outstanding := prev != "" && prev != snap.Head && isCommit(ctx, dir, prev) &&
+		srcCmd(dir).Run(ctx, "merge-base", "--is-ancestor", prev, "HEAD") != nil
+	if !outstanding {
+		if !snap.Uncommitted {
+			snap.Commit = snap.Head
+			return snap, nil
+		}
+	} else if p, _ := srcCmd(dir).Output(ctx, "rev-parse", prev+"^{tree}", prev+"^1"); p == tree+"\n"+snap.Head+"\n" {
+		snap.Commit = prev
 		return snap, nil
 	}
+	args := []string{"commit-tree", tree, "-p", "HEAD"}
+	msg := "uncommitted work from " + filepath.Base(dir)
+	if outstanding {
+		args = append(args, "-p", prev)
+		if !snap.Uncommitted {
+			msg = "sync point from " + filepath.Base(dir)
+		}
+	}
 	id, _ := userIdentity(ctx, dir)
-	commit := srcCmd(dir, id.EnvVars()...)
-	sha, err := commit.Output(ctx, "commit-tree", tree, "-p", "HEAD", "-m", "uncommitted work from "+filepath.Base(dir))
+	sha, err := srcCmd(dir, id.EnvVars()...).Output(ctx, append(args, "-m", msg)...)
 	if err != nil {
 		return snap, err
 	}
-	snap.Commit, snap.Uncommitted = strings.TrimSpace(sha), true
+	snap.Commit = strings.TrimSpace(sha)
 	return snap, nil
+}
+
+func isCommit(ctx context.Context, dir, rev string) bool {
+	return srcCmd(dir).Run(ctx, "cat-file", "-e", rev+"^{commit}") == nil
 }
 
 func PushToWork(ctx context.Context, srcDir, work, commit, ref string) error {
@@ -229,7 +248,7 @@ type Down struct {
 	Conflicted []string
 }
 
-func MergeDown(ctx context.Context, srcDir, work, mainRef, pin string, resolve Resolver) (Down, error) {
+func MergeDown(ctx context.Context, srcDir, work, mainRef, pin, ours string, resolve Resolver) (Down, error) {
 	var d Down
 	if err := srcCmd(srcDir).Run(ctx, "fetch", "--no-tags", "--quiet", work, mainRef); err != nil {
 		return d, fmt.Errorf("read the session's main: %w", err)
@@ -243,32 +262,80 @@ func MergeDown(ctx context.Context, srcDir, work, mainRef, pin string, resolve R
 		d.UpToDate = true
 		return d, nil
 	}
-	base, err := srcCmd(srcDir).Output(ctx, "merge-base", "HEAD", theirs)
-	if err != nil {
+	if _, err := srcCmd(srcDir).Output(ctx, "merge-base", "HEAD", theirs); err != nil {
 		return d, stop("this folder's history and the session's main have nothing in common, so teammates' work can't be merged in here.")
 	}
-	incoming, _ := srcCmd(srcDir).Output(ctx, "diff", "--name-only", "-z", strings.TrimSpace(base), theirs)
-	dirty := dirtyPaths(ctx, srcDir)
-	var touched []string
-	for _, f := range nulList(incoming) {
-		if dirty[f] {
-			touched = append(touched, f)
+	head, err := srcCmd(srcDir).Output(ctx, "rev-parse", "HEAD")
+	if err != nil {
+		return d, err
+	}
+	head = strings.TrimSpace(head)
+	id, _ := userIdentity(ctx, srcDir)
+	from := head
+	if ours != "" && ours != head {
+		from, err = keepAside(ctx, srcDir, head, ours, id)
+		if err != nil {
+			return d, err
 		}
 	}
-	if len(touched) > 0 {
-		sort.Strings(touched)
-		return d, stop("teammates' work changes %s, which you have uncommitted edits in. Your changes were synced up; your folder was not updated. "+
-			"Commit them (`git commit`), then `club sync` again to bring teammates' work in.", strings.Join(touched, ", "))
+	merged, conflicts, err := dryMerge(ctx, srcDir, from, theirs)
+	if err != nil {
+		return d, err
 	}
-	id, _ := userIdentity(ctx, srcDir)
-	m := srcCmd(srcDir, id.EnvVars()...)
+	changes, _ := srcCmd(srcDir).Output(ctx, "diff", "--name-only", "-z", head, merged)
+	dirty := dirtyPaths(ctx, srcDir)
+	touchedSet := map[string]bool{}
+	for _, f := range append(nulList(changes), conflicts...) {
+		if dirty[f] {
+			touchedSet[f] = true
+		}
+	}
+	if touched := sortedKeys(touchedSet); len(touched) > 0 {
+		return d, stop("teammates changed %s, which you have uncommitted edits in. Your changes were synced up; your folder was not updated. "+
+			"Commit your edits (`git commit`), then `club sync` again to merge teammates' work in.", strings.Join(touched, ", "))
+	}
 	msg := "Merge teammates' work from club session " + pin
+	if len(conflicts) == 0 {
+		if headTree, _ := srcCmd(srcDir).Output(ctx, "rev-parse", "HEAD^{tree}"); strings.TrimSpace(headTree) == merged {
+			d.UpToDate = true
+			return d, nil
+		}
+		next := theirs
+		if from != head || srcCmd(srcDir).Run(ctx, "merge-base", "--is-ancestor", head, theirs) != nil {
+			sha, err := srcCmd(srcDir, id.EnvVars()...).Output(ctx, "commit-tree", merged, "-p", from, "-p", theirs, "-m", msg)
+			if err != nil {
+				return d, err
+			}
+			next = strings.TrimSpace(sha)
+		}
+		if err := srcCmd(srcDir).Run(ctx, "read-tree", "-m", "-u", head, next); err != nil {
+			return d, stop("git could not bring teammates' work into %s without touching your changes, so nothing was changed. Commit your changes, then `club sync` again.", srcDir)
+		}
+		if err := srcCmd(srcDir).Run(ctx, "update-ref", "-m", msg, "HEAD", next, head); err != nil {
+			return d, err
+		}
+		d.Merged = theirs
+		return d, nil
+	}
+	if srcCmd(srcDir).Run(ctx, "diff", "--cached", "--quiet") != nil {
+		return d, stop("teammates' work conflicts with yours in %s, and git can't start a merge while you have staged changes. Nothing was changed. "+
+			"Commit your changes (`git commit`), then `club sync` again.", strings.Join(conflicts, ", "))
+	}
+	if from != head {
+		if err := srcCmd(srcDir).Run(ctx, "update-ref", "-m", "club sync: record your synced work", "HEAD", from, head); err != nil {
+			return d, err
+		}
+	}
+	m := srcCmd(srcDir, id.EnvVars()...)
 	if err := m.Run(ctx, "merge", "--ff", "--no-edit", "-m", msg, theirs); err == nil {
 		d.Merged = theirs
 		return d, nil
 	}
 	conflicted := unmerged(ctx, srcDir)
 	if len(conflicted) == 0 {
+		if from != head {
+			_ = srcCmd(srcDir).Run(ctx, "update-ref", "HEAD", head, from)
+		}
 		return d, stop("git could not merge teammates' work into %s. Nothing was changed in your folder.", srcDir)
 	}
 	if resolve != nil {
@@ -294,6 +361,29 @@ func MergeDown(ctx context.Context, srcDir, work, mainRef, pin string, resolve R
 	d.Conflicted = conflicted
 	return d, stop("teammates' work conflicts with yours in %s. Your folder is mid-merge, with conflict markers in those files. "+
 		"Resolve them and `git commit`, or `git merge --abort` to undo the merge, then `club sync` again.", strings.Join(conflicted, ", "))
+}
+
+func keepAside(ctx context.Context, dir, head, ours string, id sbGit.Identity) (string, error) {
+	sha, err := srcCmd(dir, id.EnvVars()...).Output(ctx, "commit-tree", head+"^{tree}", "-p", head, "-p", ours,
+		"-m", "club sync: your synced work (uncommitted changes stay uncommitted here)")
+	return strings.TrimSpace(sha), err
+}
+
+func dryMerge(ctx context.Context, dir, ours, theirs string) (string, []string, error) {
+	out, err := srcCmd(dir).Output(ctx, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
+	fields := strings.Split(out, "\x00")
+	if len(fields) == 0 || len(strings.TrimSpace(fields[0])) < 40 {
+		return "", nil, fmt.Errorf("work out the merge of teammates' work: %v", err)
+	}
+	var conflicts []string
+	if err != nil {
+		for _, f := range fields[1:] {
+			if f != "" {
+				conflicts = append(conflicts, f)
+			}
+		}
+	}
+	return strings.TrimSpace(fields[0]), conflicts, nil
 }
 
 func resolvedAll(files map[string]string, conflicted []string) bool {

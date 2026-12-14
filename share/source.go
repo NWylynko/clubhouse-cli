@@ -16,6 +16,8 @@ type Source struct {
 	Branch string `json:"branch"`
 	TwoWay bool   `json:"two_way"`
 	Base   string `json:"base,omitempty"`
+
+	Snapshot string `json:"snapshot,omitempty"`
 }
 
 func SaveSource(sessionRoot string, s Source) error {

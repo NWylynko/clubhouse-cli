@@ -61,7 +61,11 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 	if err := share.CheckBranch(ctx, src); err != nil {
 		return err
 	}
-	snap, err := share.TakeSnapshot(ctx, src.Dir)
+	prev := ""
+	if src.TwoWay {
+		prev = src.Snapshot
+	}
+	snap, err := share.TakeSnapshot(ctx, src.Dir, prev)
 	if err != nil {
 		return err
 	}
@@ -86,6 +90,10 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 		if err := share.MergeIncoming(ctx, work, id); err != nil {
 			return err
 		}
+		src.Snapshot = snap.Commit
+		if err := share.SaveSource(p.Root, src); err != nil {
+			return err
+		}
 	} else if _, err := share.ApplyOneWay(ctx, src.Dir, work, src, snap, id); err != nil {
 		return err
 	}
@@ -103,7 +111,7 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 		fmt.Fprintf(out, "your changes are shared. Sync is one-way here: teammates' merged work is in `club open` (%s)\n", work)
 		return nil
 	}
-	d, err := share.MergeDown(ctx, src.Dir, work, "refs/remotes/origin/main", pin, sourceResolver(ctx))
+	d, err := share.MergeDown(ctx, src.Dir, work, "refs/remotes/origin/main", pin, snap.Commit, sourceResolver(ctx))
 	switch {
 	case err != nil:
 		var stop *share.StopError
