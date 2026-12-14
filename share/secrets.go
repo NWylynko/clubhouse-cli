@@ -27,11 +27,18 @@ var secretNames = map[string]bool{
 	"terraform.tfvars":       true,
 	".terraform.tfstate":     true,
 	"firebase-adminsdk.json": true,
+	".envrc":                 true,
+	".npmrc":                 true,
+	".pypirc":                true,
+	".yarnrc.yml":            true,
+	"credentials":            true,
+	".git-credentials":       true,
+	"serviceaccountkey.json": true,
 }
 
 var secretExts = map[string]bool{
 	".pem": true, ".key": true, ".p12": true, ".pfx": true,
-	".keystore": true, ".jks": true, ".tfstate": true,
+	".keystore": true, ".jks": true, ".tfstate": true, ".p8": true,
 }
 
 func IsSecret(rel string) bool {
@@ -48,7 +55,7 @@ func IsSecret(rel string) bool {
 	if secretNames[lower] {
 		return true
 	}
-	if strings.HasPrefix(lower, "service-account") && strings.HasSuffix(lower, ".json") {
+	if strings.HasSuffix(lower, ".json") && (strings.HasPrefix(lower, "service-account") || strings.Contains(lower, "-firebase-adminsdk-")) {
 		return true
 	}
 	if strings.HasSuffix(lower, ".pub") {

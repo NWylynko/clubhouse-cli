@@ -13,7 +13,6 @@ var agentEnv = []struct{ name, who string }{
 	{"GEMINI_CLI", "Gemini CLI"},
 	{"OPENCODE", "opencode"},
 	{"AIDER_MODEL", "Aider"},
-	{"AGENT", "an agent"},
 }
 
 type Getenv func(string) string
