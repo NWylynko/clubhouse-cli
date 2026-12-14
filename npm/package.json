@@ -1,0 +1,48 @@
+{
+  "name": "clubhouse.sh",
+  "version": "0.0.0",
+  "description": "Share the repo you're in with your hackathon team in one step. Installs and runs club, the Clubhouse CLI.",
+  "homepage": "https://clubhouse.sh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NWylynko/clubhouse-cli.git",
+    "directory": "npm"
+  },
+  "bugs": "https://github.com/NWylynko/clubhouse-cli/issues",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "bin": {
+    "clubhouse.sh": "bin/clubhouse.js",
+    "club": "bin/club.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "README.md",
+    "LICENSE.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ],
+  "scripts": {
+    "prepack": "node -e \"require('fs').copyFileSync('../LICENSE.md','LICENSE.md')\"",
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": [
+    "hackathon",
+    "share",
+    "collaboration",
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "cursor",
+    "git"
+  ]
+}

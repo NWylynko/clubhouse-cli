@@ -38,3 +38,13 @@ jobs:
           done
           ./dist/club-linux-amd64 --version
           ./dist/club-linux-amd64 --help >/dev/null
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test the npm wrapper and pack it
+        working-directory: npm
+        run: |
+          npm test
+          npm pack --dry-run
