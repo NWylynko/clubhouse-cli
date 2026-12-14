@@ -110,6 +110,10 @@ func NewRootCmd() *cobra.Command {
 	root.Flags().String("agent-merger", "", "agent for the merger role as harness[:model] (overrides --conductor)")
 	root.Flags().String("agent-watcher", "", "agent for the error-watcher role as harness[:model] (overrides --conductor)")
 	root.Flags().String("agent-setup", "", "agent for the setup role as harness[:model] (overrides --conductor)")
+	root.Flags().String("seed-repo", "", "start main from this repo's real history on --seed-branch (used by club share)")
+	root.Flags().String("seed-branch", "", "with --seed-repo: the branch whose history becomes main")
+	_ = root.Flags().MarkHidden("seed-repo")
+	_ = root.Flags().MarkHidden("seed-branch")
 	root.Flags().String("mirror", "", "git URL for the durability snapshot; the token is read from $GITHUB_TOKEN/$GH_TOKEN here and never published")
 	root.PersistentFlags().StringVar(&controlFlag, "control", "", "control plane URL (default: "+controlplane.DefaultURL+")")
 

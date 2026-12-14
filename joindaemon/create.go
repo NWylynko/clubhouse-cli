@@ -26,6 +26,8 @@ type CreateOptions struct {
 	Name           string
 	SeedDir        string
 	SeedURL        string
+	SeedRepo       string
+	SeedBranch     string
 	Brief          string
 	Starter        string
 	Conductor      string
@@ -58,6 +60,9 @@ func Create(ctx context.Context, opt CreateOptions) (*Created, error) {
 		if err := canonical.PreflightSeedDir(opt.SeedDir); err != nil {
 			return nil, err
 		}
+	}
+	if opt.SeedRepo != "" && (opt.SeedDir != "" || opt.SeedURL != "") {
+		return nil, fmt.Errorf("a session starts from one place: a repo's history (%s), a folder or a URL — not more than one", opt.SeedRepo)
 	}
 	name := opt.Name
 	if name == "" {
@@ -120,10 +125,14 @@ func firstCommit(ctx context.Context, client *controlplane.Client, claim control
 	id := sbGit.SessionIdentity("club", pin)
 	var host *canonical.Host
 	var err error
-	if opt.SeedURL != "" {
+	switch {
+	case opt.SeedURL != "":
 		log.Infof("seeding main for %s from %s", pin, opt.SeedURL)
 		host, err = hoststart.SeedFromRemote(ctx, paths, pin, opt.SeedURL)
-	} else {
+	case opt.SeedRepo != "":
+		log.Infof("seeding main for %s from %s's history on %s", pin, opt.SeedRepo, opt.SeedBranch)
+		host, err = canonical.CreateFromRepo(ctx, paths.Main, paths.Checkout, pin, opt.SeedRepo, opt.SeedBranch)
+	default:
 		host, err = canonical.CreateAt(ctx, paths.Main, paths.Checkout, pin)
 	}
 	if err != nil {

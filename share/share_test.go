@@ -450,3 +450,21 @@ func TestTheUncommittedHintIsOneLineAndPromisesNothingMore(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretsInHistoryFindsASecretThatWasCommittedAndLaterRemoved(t *testing.T) {
+	ctx := context.Background()
+	dir := newRepo(t, map[string]string{"a.js": "a\n"})
+	r, _ := Inspect(ctx, dir)
+	if got, err := SecretsInHistory(ctx, r, "main"); err != nil || len(got) != 0 {
+		t.Fatalf("a clean history: %v %v", got, err)
+	}
+	writeFiles(t, dir, map[string]string{"config/.env.production": "K=1\n", ".env.example": "K=\n"})
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "oops")
+	gitIn(t, dir, "rm", "-q", "config/.env.production")
+	gitIn(t, dir, "commit", "-q", "-m", "remove")
+	got, err := SecretsInHistory(ctx, r, "main")
+	if err != nil || !reflect.DeepEqual(got, []string{"config/.env.production"}) {
+		t.Fatalf("got %v %v", got, err)
+	}
+}

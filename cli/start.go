@@ -20,16 +20,18 @@ import (
 const startServeWait = 2 * time.Minute
 
 type startRequest struct {
-	plan    firstrun.Plan
-	wizard  bool
-	once    bool
-	pin     string
-	seed    string
-	seedURL string
-	cond    string
-	model   string
-	install []string
-	dev     []string
+	plan       firstrun.Plan
+	wizard     bool
+	once       bool
+	pin        string
+	seed       string
+	seedURL    string
+	seedRepo   string
+	seedBranch string
+	cond       string
+	model      string
+	install    []string
+	dev        []string
 }
 
 func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
@@ -42,6 +44,7 @@ func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
 	work := func(ctx context.Context, out io.Writer) error {
 		created, err := joindaemon.Create(ctx, joindaemon.CreateOptions{
 			PIN: req.pin, Name: name, SeedDir: req.seed, SeedURL: req.seedURL,
+			SeedRepo: req.seedRepo, SeedBranch: req.seedBranch,
 			Brief: req.plan.Brief, Starter: req.plan.Starter,
 			Conductor: req.cond, Model: req.model, Agents: agentsOption(req.plan),
 			DevCommand: req.dev, InstallCommand: req.install, MirrorURL: req.plan.MirrorURL,

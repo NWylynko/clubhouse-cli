@@ -139,8 +139,12 @@ func runHost(cmd *cobra.Command, _ []string) error {
 	if err := checkSeedFlags(seed, seedURL); err != nil {
 		return err
 	}
+	seedRepo, seedBranch := seedRepoFlags(cmd)
+	if seedRepo != "" && (seed != "" || seedURL != "") {
+		return fmt.Errorf("--seed-repo %s and --seed/--seed-url both name where the session starts from — pass one", seedRepo)
+	}
 
-	plan, wizard, err := resolveFirstRun(cmd, seedOrURL(seed, seedURL))
+	plan, wizard, err := resolveFirstRun(cmd, seedOrURL(seedOrURL(seed, seedURL), seedRepo))
 	if errors.Is(err, firstrun.ErrCancelled) {
 		return nil
 	}
@@ -167,12 +171,16 @@ func runHost(cmd *cobra.Command, _ []string) error {
 	warnMirrorCredential(cmd, plan)
 
 	if plan.Box || plan.BoxTarget != "" {
+		if seedRepo != "" {
+			return errors.New("--seed-repo starts on this machine; move the session to a box afterwards")
+		}
 		return standUpOnBox(ctx, cmd, plan, once)
 	}
 
 	if cmd.Name() != "_host" && !serveOnly && !takeover {
 		req := startRequest{
 			plan: plan, wizard: wizard, once: once, pin: pin, seed: seed, seedURL: seedURL,
+			seedRepo: seedRepo, seedBranch: seedBranch,
 			cond: cond, model: modelStr,
 			install: strings.Fields(installCmd), dev: strings.Fields(devCmd),
 		}
@@ -1276,4 +1284,16 @@ func enterLockdown(ctx context.Context, cmd *cobra.Command, pin string) error {
 		cancel()
 	}
 	return err
+}
+
+func seedRepoFlags(cmd *cobra.Command) (string, string) {
+	if cmd.Flags().Lookup("seed-repo") == nil {
+		return "", ""
+	}
+	repo, _ := cmd.Flags().GetString("seed-repo")
+	branch, _ := cmd.Flags().GetString("seed-branch")
+	if repo != "" && branch == "" {
+		branch = "main"
+	}
+	return repo, branch
 }

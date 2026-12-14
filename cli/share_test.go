@@ -95,21 +95,47 @@ func TestShareInAgentModeWithoutFlagsPrintsTheQuestionsAndStartsNothing(t *testi
 	}
 }
 
-func TestShareWithEveryAnswerRunsStraightThroughAndSeedsOnlyTheCommittedTree(t *testing.T) {
-	shareRepo(t)
+func TestShareWithEveryAnswerRunsStraightThroughAndSeedsFromTheBranchHistory(t *testing.T) {
+	dir := shareRepo(t)
 	out, calls := runShareCmd(t, "", "--agent", "--host=laptop")
 	if len(calls) != 1 {
 		t.Fatalf("expected one start, got %v\n%s", calls, out)
 	}
 	c := calls[0]
+	root, _ := filepath.EvalSymlinks(dir)
+	if !hasArg(c.args, "--seed-repo", root, "--seed-branch", "main") || hasArg(c.args, "--seed") {
+		t.Fatalf("delegated args %v, want --seed-repo %s --seed-branch main", c.args, root)
+	}
 	if !hasArg(c.args, "--no-console") || !hasArg(c.args, "--interactive=false") || hasArg(c.args, "--box") ||
 		!hasArg(c.args, "--control", "http://127.0.0.1:1") {
 		t.Fatalf("delegated args %v", c.args)
 	}
-	if strings.Join(c.files, ",") != ".gitignore,index.js" {
-		t.Fatalf("seeded %v, want the committed files only", c.files)
+	if !strings.Contains(out, "sharing main · 2 files · left out: .env.local, with its history") {
+		t.Fatalf("output:\n%s", out)
 	}
-	if !strings.Contains(out, "sharing main · 2 files · left out: .env.local") {
+}
+
+func TestShareFallsBackToACopyWhenASecretWasEverCommittedAndSaysWhich(t *testing.T) {
+	dir := shareRepo(t)
+	id := sbGit.Identity{Name: "t", Email: "t@example.invalid"}
+	g := func(args ...string) {
+		if err := (&sbGit.Cmd{Dir: dir, Env: id.EnvVars()}).Run(context.Background(), args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = os.WriteFile(filepath.Join(dir, ".env"), []byte("OOPS=1\n"), 0o644)
+	g("add", "-f", ".env")
+	g("commit", "-q", "-m", "oops")
+	g("rm", "-q", "--cached", ".env")
+	g("commit", "-q", "-m", "remove it")
+	out, calls := runShareCmd(t, "", "--agent", "--host=laptop")
+	if len(calls) != 1 || !hasArg(calls[0].args, "--seed") || hasArg(calls[0].args, "--seed-repo") {
+		t.Fatalf("calls %v\n%s", calls, out)
+	}
+	if strings.Join(calls[0].files, ",") != ".gitignore,index.js" {
+		t.Fatalf("seeded %v, want the committed files only", calls[0].files)
+	}
+	if !strings.Contains(out, "a copy of the files, not the history: .env was committed on this branch") {
 		t.Fatalf("output:\n%s", out)
 	}
 }
@@ -119,6 +145,9 @@ func TestSharePromptsAPersonOnceAndBForBoxHostsOnABox(t *testing.T) {
 	out, calls := runShareCmd(t, "b\n", "--agent=false")
 	if !strings.Contains(out, "Start a Clubhouse session from this folder?") || len(calls) != 1 || !hasArg(calls[0].args, "--box") {
 		t.Fatalf("calls %v\n%s", calls, out)
+	}
+	if !hasArg(calls[0].args, "--seed") || !strings.Contains(out, "On a hosted box the session starts from a copy of the files") {
+		t.Fatalf("a hosted box starts from a copy and says so: %v\n%s", calls[0].args, out)
 	}
 	if hasArg(calls[0].args, "--no-console") {
 		t.Fatal("a person gets the live console")

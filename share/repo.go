@@ -426,3 +426,17 @@ func userConfigEnv() []string {
 	}
 	return env
 }
+
+func SecretsInHistory(ctx context.Context, r Repo, branch string) ([]string, error) {
+	out, err := sbGit.Output(ctx, r.Root, "log", "--format=", "--name-only", "-z", "--no-renames", "refs/heads/"+branch)
+	if err != nil {
+		return nil, fmt.Errorf("read the history of %s: %w", branch, err)
+	}
+	found := map[string]bool{}
+	for _, f := range strings.FieldsFunc(out, func(r rune) bool { return r == 0 || r == '\n' }) {
+		if IsSecret(f) {
+			found[f] = true
+		}
+	}
+	return sortedKeys(found), nil
+}
