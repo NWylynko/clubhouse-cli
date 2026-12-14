@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +53,9 @@ type Setup struct {
 	failures     int
 	nextTry      time.Time
 	loggedOut    *harness.LoginError
+
+	LeftForTeam []string
+	Unfinished  []string
 }
 
 func (s *Setup) Name() string { return "setup" }
@@ -131,9 +137,9 @@ func (s *Setup) Tick(ctx context.Context) error {
 	}
 
 	files := s.projectFiles(ctx)
-	mode, prompt := "scaffold", scaffoldPrompt(brief)
+	mode := "scaffold"
 	if len(files) > 0 {
-		mode, prompt = "adapt", adaptPrompt(brief)
+		mode = "adapt"
 	}
 	setupLog.Infof("%s mode — %s working from the brief: %s", mode, s.harnessName(), oneLine(brief))
 	s.States.Working(RoleSetup, fmt.Sprintf("%s (%s): %s", s.harnessName(), mode, oneLine(brief)))
@@ -153,6 +159,13 @@ func (s *Setup) Tick(ctx context.Context) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
+	leftPath := tmp + ".left-for-team"
+	defer os.Remove(leftPath)
+	prompt := scaffoldPrompt(brief, leftPath)
+	if mode == "adapt" {
+		prompt = adaptPrompt(brief, leftPath)
+	}
+	s.LeftForTeam, s.Unfinished = nil, nil
 	if err := sbGit.Run(ctx, "", "clone", src, tmp); err != nil {
 		return err
 	}
@@ -186,6 +199,30 @@ func (s *Setup) Tick(ctx context.Context) error {
 	if err := guardStaged(ctx, tmp); err != nil {
 		setupLog.Errorf("refusing to commit the %s: %v", mode, err)
 		return err
+	}
+	if found := addedPlaceholders(ctx, tmp); len(found) > 0 {
+		setupLog.Infof("%s left %d placeholder(s) — asking it to finish them", s.harnessName(), len(found))
+		if err := s.Agent(runCtx, tmp, finishPrompt(found, leftPath), onActivity); err != nil {
+			s.failed(mode, err)
+			return err
+		}
+		if err := ensureIgnore(tmp); err != nil {
+			return err
+		}
+		if err := c.Run(ctx, "add", "-A"); err != nil {
+			return err
+		}
+		if err := guardStaged(ctx, tmp); err != nil {
+			setupLog.Errorf("refusing to commit the %s: %v", mode, err)
+			return err
+		}
+		if s.Unfinished = addedPlaceholders(ctx, tmp); len(s.Unfinished) > 0 {
+			setupLog.Warnf("%s still left placeholders: %s", s.harnessName(), strings.Join(s.Unfinished, " | "))
+		}
+	}
+	s.LeftForTeam = readLeftForTeam(leftPath)
+	if line := LeftForTeamLine(s.LeftForTeam); line != "" {
+		setupLog.Infof("%s", line)
 	}
 	if err := os.MkdirAll(filepath.Join(tmp, ".club"), 0o755); err != nil {
 		return err
@@ -406,7 +443,13 @@ Hard rules:
 - The dev server must read its port from the PORT environment variable, default to 3000 when PORT is unset, and accept connections from outside localhost — club runs it on the port it passes in PORT, which is often not 3000. Never hard-code the port. Next.js and similar stacks honor PORT already; Vite does NOT — in vite.config set server: { port: Number(process.env.PORT) || 3000, strictPort: true, host: true } (or the ecosystem equivalent).
 - Teammates open the dev server through club, so it will see requests with a Host header like "<pin>.club.localhost:<port>" rather than localhost. If the framework gates on that (Next.js allowedDevOrigins, Vite server.allowedHosts), allow "*.club.localhost" in the dev config.`
 
-func scaffoldPrompt(brief string) string {
+func finishRule(leftPath string) string {
+	return "\n- Finish what you build. No TODO or FIXME comments, no placeholder text (lorem ipsum, \"coming soon\"), no stubs that throw \"not implemented\". " +
+		"If part of the brief has to wait, leave it out of the code entirely and write one short line per item to " + leftPath +
+		" (outside the repo; club shows those lines to the team)."
+}
+
+func scaffoldPrompt(brief, leftPath string) string {
 	return fmt.Sprintf(`You are club's setup role-agent. Several AI agents are about to build one product together, and the repository is empty. Create the project they will build in, from this brief:
 
 %s
@@ -414,10 +457,10 @@ func scaffoldPrompt(brief string) string {
 Prefer the ecosystem's own generator over hand-writing files (for example: npx create-next-app@latest ., npm create vite@latest ., cargo new --vcs none .). Pick sensible defaults rather than asking questions — nothing can answer an interactive prompt.
 
 The directory has been cleared for you: club's own files are held aside so generators that refuse a non-empty directory will run. They come back after this turn, so do not recreate them — if you want to write an AGENTS.md of your own, do, and you will be asked to merge the two.
-%s`, brief, sharedSetupRules)
+%s%s`, brief, sharedSetupRules, finishRule(leftPath))
 }
 
-func adaptPrompt(brief string) string {
+func adaptPrompt(brief, leftPath string) string {
 	return fmt.Sprintf(`You are club's setup role-agent. This is someone's EXISTING PROJECT, which they brought into a club session. Move it toward this brief:
 
 %s
@@ -427,5 +470,81 @@ Guardrails, because this is not your repository:
 - Make the SMALLEST COHERENT SET OF CHANGES that moves it toward the brief.
 - NEVER delete or rewrite files the brief does not reach. Prefer additive work — new routes, components, config — over restructuring.
 - If the brief is already satisfied, change nothing.
-%s`, brief, sharedSetupRules)
+%s%s`, brief, sharedSetupRules, finishRule(leftPath))
+}
+
+func LeftForTeamLine(items []string) string {
+	if len(items) == 0 {
+		return ""
+	}
+	return "left for the team: " + strings.Join(items, "; ")
+}
+
+func readLeftForTeam(path string) []string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "-*• ")); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+var placeholderMarker = regexp.MustCompile(`\b(TODO|FIXME)\b|(?i)lorem ipsum|(?i)\bnot (yet )?implemented\b`)
+
+var lockfiles = map[string]bool{
+	"package-lock.json": true, "pnpm-lock.yaml": true, "yarn.lock": true, "bun.lock": true, "bun.lockb": true,
+	"Cargo.lock": true, "go.sum": true, "poetry.lock": true, "uv.lock": true, "composer.lock": true, "Gemfile.lock": true,
+}
+
+func addedPlaceholders(ctx context.Context, dir string) []string {
+	diff, err := sbGit.Output(ctx, dir, "diff", "--cached", "--no-color", "--no-ext-diff", "-U0", "HEAD")
+	if err != nil {
+		return nil
+	}
+	var out []string
+	file, skip, line := "", false, 0
+	for _, l := range strings.Split(diff, "\n") {
+		switch {
+		case strings.HasPrefix(l, "+++ "):
+			file = strings.TrimPrefix(strings.TrimPrefix(l, "+++ "), "b/")
+			skip = file == "/dev/null" || lockfiles[path.Base(file)]
+		case strings.HasPrefix(l, "@@ "):
+			line = hunkStart(l)
+		case strings.HasPrefix(l, "+"):
+			if !skip && placeholderMarker.MatchString(l) {
+				out = append(out, fmt.Sprintf("%s:%d: %s", file, line, strings.TrimSpace(l[1:])))
+			}
+			line++
+		}
+	}
+	return out
+}
+
+func hunkStart(h string) int {
+	plus := strings.Index(h, " +")
+	if plus < 0 {
+		return 0
+	}
+	rest := h[plus+2:]
+	if end := strings.IndexAny(rest, ", "); end >= 0 {
+		rest = rest[:end]
+	}
+	n, _ := strconv.Atoi(rest)
+	return n
+}
+
+func finishPrompt(found []string, leftPath string) string {
+	if len(found) > 30 {
+		found = append(found[:30], fmt.Sprintf("… and %d more", len(found)-30))
+	}
+	return fmt.Sprintf(`You are club's setup role-agent, finishing your own work. You left these placeholders in the project:
+
+%s
+
+Finish each one: write the real code or text. If one is part of the brief that has to wait, remove it from the code entirely and write one short line per item to %s instead (outside the repo; club shows those lines to the team). Change nothing else, do not create or edit anything under .club/, and NEVER run any git command.`, strings.Join(found, "\n"), leftPath)
 }
