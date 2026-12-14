@@ -301,7 +301,11 @@ payloads described above. Never your email, and never the account id.
 The operator who runs the deployment sees, on its Admin page, the display name,
 Clerk account id and suspension of each signed-in member of a live session, so
 they can look the account up in Clerk; that page reads the operator API, whose
-requests and responses are not recorded in the telemetry database.
+requests and responses are not recorded in the telemetry database. Its Realtime
+page shows the same three facts beside each signed-in member, looked up from the
+operator API at the moment the page shows them, by the session PIN and member id
+telemetry already carries; the account is still not recorded in the telemetry
+database, and a member whose session has ended shows only that member id.
 
 ## Turning it off
 
