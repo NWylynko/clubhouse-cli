@@ -13,6 +13,7 @@ import (
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/session"
 )
 
 var log = logx.New("update")
@@ -73,7 +74,11 @@ func Check(ctx context.Context, current string) string {
 	if !Behind(current, latest) {
 		return ""
 	}
-	return fmt.Sprintf("a newer club is out: %s (you are on %s) — run `club update` when you are done", latest, current)
+	how := "club update"
+	if dir, err := BinaryDir(); err == nil {
+		how = UpdateCommand(dir)
+	}
+	return fmt.Sprintf("a newer club is out: %s (you are on %s) — run `%s` when you are done", latest, current, how)
 }
 
 func StartCheck(ctx context.Context, current string) func() string {
@@ -139,4 +144,16 @@ func fetchScript(ctx context.Context, url string) (io.Reader, error) {
 		return nil, fmt.Errorf("fetch the updater from %s: %w", SiteURL, err)
 	}
 	return bytes.NewReader(body), nil
+}
+
+// The npm wrapper (npm/lib/club.js) runs club from <CLUB_HOME>/npm/<tag>/ and
+// puts that release back whenever the file there changes.
+func UpdateCommand(binDir string) string {
+	if os.Getenv(InvokedEnv) == "npx clubhouse.sh" {
+		return "npx clubhouse.sh@latest"
+	}
+	if filepath.Dir(filepath.Clean(binDir)) == filepath.Join(session.Home(), "npm") {
+		return "npm install -g clubhouse.sh@latest"
+	}
+	return "club update"
 }
