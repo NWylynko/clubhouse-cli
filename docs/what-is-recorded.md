@@ -122,10 +122,22 @@ When a session ends, because it went idle, because a member ran `club end`, or
 because the people running the service stopped it, the control plane keeps a
 small record of its PIN for 30 days. It holds the PIN, when the session ended,
 how it ended (`expired`, `ended` or `killed`), and what kind of box it had: none,
-one of your own, or a managed box's provider and size. It holds no member names,
-no machines and no code. It is there so that `club resume <pin>` can bring the
+one of your own, or a managed box's provider and size. It never holds member
+names or code, and after its first 7 days (below) it holds no machine names or
+addresses either. It is there so that `club resume <pin>` can bring the
 session back from a member's copy, and so that the PIN is not handed to someone
 else's session in the meantime. It is deleted after 30 days, or as soon as the
+session is resumed.
+
+For the first 7 days of those 30, the record also keeps, for the operator only,
+who started the session: when it started, the name of the machine that started
+it, the network address it was started from, how many members it had, and, if
+the person who started it was signed in, a link to their account (never its
+name or email, which are looked up from the account when the operator reads
+the record). These let the operator tell a session someone ran apart from one
+of their own tests after it has ended. They are shown on the operator's Admin
+page, read through the operator API, and are never recorded in the telemetry
+database. They are deleted 7 days after the session ended, or as soon as the
 session is resumed.
 
 If a session has a durability mirror and the member serving git cannot push to
