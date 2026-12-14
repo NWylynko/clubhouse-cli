@@ -144,6 +144,16 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("--seed-repo %s and --seed/--seed-url both name where the session starts from — pass one", seedRepo)
 	}
 
+	thenBox := false
+	if cmd.Flags().Lookup("then-box") != nil {
+		thenBox, _ = cmd.Flags().GetBool("then-box")
+		box, _ := cmd.Flags().GetBool("box")
+		boxSSH, _ := cmd.Flags().GetString("box-ssh")
+		if thenBox && (box || boxSSH != "") {
+			return errors.New("--then-box starts on this machine and moves to a hosted box once live — drop --box/--box-ssh")
+		}
+	}
+
 	plan, wizard, err := resolveFirstRun(cmd, seedOrURL(seedOrURL(seed, seedURL), seedRepo))
 	if errors.Is(err, firstrun.ErrCancelled) {
 		return nil
@@ -180,7 +190,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 	if cmd.Name() != "_host" && !serveOnly && !takeover {
 		req := startRequest{
 			plan: plan, wizard: wizard, once: once, pin: pin, seed: seed, seedURL: seedURL,
-			seedRepo: seedRepo, seedBranch: seedBranch, source: sourceFlags(cmd, seedRepo, seedBranch),
+			seedRepo: seedRepo, seedBranch: seedBranch, source: sourceFlags(cmd, seedRepo, seedBranch), thenBox: thenBox,
 			cond: cond, model: modelStr,
 			install: strings.Fields(installCmd), dev: strings.Fields(devCmd),
 		}

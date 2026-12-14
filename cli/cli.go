@@ -115,7 +115,8 @@ func NewRootCmd() *cobra.Command {
 	root.Flags().String("source-folder", "", "the folder the session was shared from, so `club sync` works there (used by club share)")
 	root.Flags().String("source-branch", "", "with --source-folder: the branch that folder shares")
 	root.Flags().String("source-base", "", "with --source-folder: the commit the session's files were copied from")
-	for _, f := range []string{"source-folder", "source-branch", "source-base"} {
+	root.Flags().Bool("then-box", false, "once the session is live on this machine, move it onto a hosted box (used by club share)")
+	for _, f := range []string{"source-folder", "source-branch", "source-base", "then-box"} {
 		_ = root.Flags().MarkHidden(f)
 	}
 	_ = root.Flags().MarkHidden("seed-repo")
@@ -152,13 +153,15 @@ func NewRootCmd() *cobra.Command {
 			"In a folder you shared with `club share`, it carries your commits and uncommitted changes up\n" +
 			"(env/secret files left out), syncs, then merges teammates' work into your current branch with a\n" +
 			"normal git merge. It never resets or rewrites your history. It stops and says why if you're on\n" +
-			"another branch or teammates' work touches files you have uncommitted edits in. A session started\n" +
-			"from a copy of the files (a hosted box, or a secret in the history) syncs one way only.",
+			"another branch, teammates changed files you have uncommitted edits in, or the sync would take back\n" +
+			"changes you synced earlier (you discarded them here; --yes to remove them for the team too).\n" +
+			"A session started from a copy of the files (a secret in the history) syncs one way only.",
 		RunE: runSync,
 	}
 	addPinFlag(syncCmd)
 	addIntentFlag(syncCmd)
 	addDuringDemoFlag(syncCmd)
+	syncCmd.Flags().Bool("yes", false, "in a folder you shared: sync even if it removes changes you synced from here earlier")
 
 	push := &cobra.Command{
 		Use:   "push",

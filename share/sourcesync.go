@@ -131,6 +131,33 @@ func TakeSnapshot(ctx context.Context, dir, prev string) (Snapshot, error) {
 	return snap, nil
 }
 
+func UndoneSynced(ctx context.Context, dir, prev, next string) []string {
+	if prev == "" || prev == next || !isCommit(ctx, dir, prev) || !isCommit(ctx, dir, prev+"^1") {
+		return nil
+	}
+	layer, err := srcCmd(dir).Output(ctx, "diff", "--name-only", "-z", "--no-renames", prev+"^1", prev)
+	if err != nil {
+		return nil
+	}
+	var undone []string
+	for _, f := range nulList(layer) {
+		was, now := blobAt(ctx, dir, prev+"^1", f), blobAt(ctx, dir, next, f)
+		if was == now && blobAt(ctx, dir, prev, f) != now {
+			undone = append(undone, f)
+		}
+	}
+	sort.Strings(undone)
+	return undone
+}
+
+func blobAt(ctx context.Context, dir, rev, path string) string {
+	out, err := srcCmd(dir).Output(ctx, "rev-parse", "-q", "--verify", rev+":"+path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
 func isCommit(ctx context.Context, dir, rev string) bool {
 	return srcCmd(dir).Run(ctx, "cat-file", "-e", rev+"^{commit}") == nil
 }

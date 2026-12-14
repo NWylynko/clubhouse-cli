@@ -1,14 +1,17 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
+	"github.com/nwylynko/clubhouse-cli/logx"
 )
 
 type fakeBoxPlane struct {
@@ -91,5 +94,47 @@ func TestBoxAddWithNoTargetOutsideASessionSaysSo(t *testing.T) {
 	code, out, errb := run("box", "add")
 	if code == 0 || !strings.Contains(out+errb, "not in a session") {
 		t.Fatalf("exit %d:\n%s%s", code, out, errb)
+	}
+}
+
+func TestAShareStartedForABoxMovesOntoOneOnceLiveAndLogsIt(t *testing.T) {
+	outsideAnySession(t)
+	var mu sync.Mutex
+	var lines []string
+	defer logx.AddSink(func(_ time.Time, _, _, msg string) { mu.Lock(); lines = append(lines, msg); mu.Unlock() })()
+
+	f := &fakeBoxPlane{boxes: controlplane.BoxesAvailable}
+	srv := f.serve(t)
+	was := controlFlag
+	controlFlag = srv.URL
+	t.Cleanup(func() { controlFlag = was })
+	thenHostedBox(context.Background(), logx.New("start"), controlClient(nil), "box123")
+	if len(f.requested) != 1 || f.requested[0].SeedURL != "http://laptop.example/box123.git" {
+		t.Fatalf("the box starts from the session's live git, so it keeps the history: %+v", f.requested)
+	}
+	mu.Lock()
+	got := strings.Join(lines, "\n")
+	mu.Unlock()
+	if !strings.Contains(got, "now has a hosted box (hosted-7)") {
+		t.Fatalf("log:\n%s", got)
+	}
+
+	lines = nil
+	off := &fakeBoxPlane{boxes: controlplane.BoxesFull}
+	controlFlag = off.serve(t).URL
+	thenHostedBox(context.Background(), logx.New("start"), controlClient(nil), "box123")
+	mu.Lock()
+	got = strings.Join(lines, "\n")
+	mu.Unlock()
+	if len(off.requested) != 0 || !strings.Contains(got, "keeps running on this laptop") || !strings.Contains(got, "club box add") {
+		t.Fatalf("with no box free it says the session stays on the laptop:\n%s", got)
+	}
+}
+
+func TestThenBoxRefusesToAlsoStartOnABox(t *testing.T) {
+	outsideAnySession(t)
+	code, out, errb := run("--then-box", "--box", "--control", "http://127.0.0.1:1", "--interactive=false")
+	if code == 0 || !strings.Contains(out+errb, "--then-box starts on this machine") {
+		t.Fatalf("exit %d: %s%s", code, out, errb)
 	}
 }

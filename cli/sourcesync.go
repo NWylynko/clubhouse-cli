@@ -69,6 +69,16 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 	if err != nil {
 		return err
 	}
+	if src.TwoWay {
+		if undone := share.UndoneSynced(ctx, src.Dir, src.Snapshot, snap.Commit); len(undone) > 0 {
+			files := strings.Join(undone, ", ")
+			if yes, _ := cmd.Flags().GetBool("yes"); !yes {
+				return plainError(fmt.Sprintf("nothing was synced: this sync would remove your earlier synced changes to %s from the session (they're no longer in this folder), "+
+					"even if teammates built on them. If you didn't mean to discard them, `git stash pop` or redo them first. To remove them for the team too, `club sync --yes`.", files))
+			}
+			fmt.Fprintf(out, "this removes your earlier synced changes to %s from the session, as --yes asked\n", files)
+		}
+	}
 	if len(snap.LeftOut) > 0 {
 		fmt.Fprintf(out, "left out: %s\n", strings.Join(snap.LeftOut, ", "))
 	}

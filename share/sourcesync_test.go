@@ -543,3 +543,58 @@ func TestATeammateChangingAFileYouAreEditingStopsAndSaysSo(t *testing.T) {
 		t.Fatalf("folder should be clean: %s", st)
 	}
 }
+
+func TestDiscardingSyncedEditsLocallyIsCaughtBeforeTheyLeaveTheSession(t *testing.T) {
+	ctx := context.Background()
+	s := newTwoWaySession(t)
+	writeFiles(t, s.src, map[string]string{"b.js": "b v1\n", "new.js": "new\n"})
+	mustSync(t, s)
+	mergerLands(t, s.work)
+	teammateLands(t, s.bare, "t.js", "builds on b v1\n")
+	gitIn(t, s.work, "fetch", "-q", "origin")
+
+	for _, tc := range []struct {
+		name string
+		edit func()
+		want []string
+	}{
+		{"nothing changed", func() {}, nil},
+		{"edited further", func() { writeFiles(t, s.src, map[string]string{"b.js": "b v2\n"}) }, nil},
+		{"discarded", func() {
+			gitIn(t, s.src, "checkout", "--", "b.js")
+			_ = os.Remove(filepath.Join(s.src, "new.js"))
+		}, []string{"b.js", "new.js"}},
+	} {
+		tc.edit()
+		snap, err := TakeSnapshot(ctx, s.src, *s.prev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := UndoneSynced(ctx, s.src, *s.prev, snap.Commit); !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s: undone = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	gitIn(t, s.src, "checkout", "--", ".")
+	writeFiles(t, s.src, map[string]string{"b.js": "b v1\n", "new.js": "new\n"})
+	gitIn(t, s.src, "add", "-A")
+	gitIn(t, s.src, "commit", "-qm", "commit what I synced")
+	snap, _ := TakeSnapshot(ctx, s.src, *s.prev)
+	if got := UndoneSynced(ctx, s.src, *s.prev, snap.Commit); got != nil {
+		t.Fatalf("committing the synced edits undoes nothing: %v", got)
+	}
+}
+
+func TestWithoutTheCheckADiscardTravelsUpAndRemovesTheEditFromTheSession(t *testing.T) {
+	s := newTwoWaySession(t)
+	writeFiles(t, s.src, map[string]string{"b.js": "b v1\n"})
+	mustSync(t, s)
+	mergerLands(t, s.work)
+	gitIn(t, s.src, "checkout", "--", "b.js")
+
+	mustSync(t, s)
+
+	if body, _ := os.ReadFile(filepath.Join(s.work, "b.js")); string(body) != "b\n" {
+		t.Fatalf("session b.js = %q", body)
+	}
+}

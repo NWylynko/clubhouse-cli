@@ -73,7 +73,7 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	preview := share.PreviewShare(ctx, repo, ans.Branch)
 	hint := share.UncommittedHint(repo.Uncommitted)
 	if agent && !yes {
-		twoWay := ans.Host != share.HostBox
+		twoWay := true
 		if repo.IsRepo && repo.HasCommits {
 			if c, err := share.SecretsInHistory(ctx, repo, ans.Branch); err == nil && len(c) > 0 {
 				twoWay = false
@@ -121,15 +121,18 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	if controlFlag != "" {
 		base = append(base, "--control", controlFlag)
 	}
-	if ans.Host == share.HostBox {
-		base = append(base, "--box")
-	}
 	if agent {
 		base = append(base, "--no-console")
 	}
+	onBox := func(args []string) []string {
+		if ans.Host == share.HostBox {
+			return append(args, "--box")
+		}
+		return args
+	}
 
 	if !repo.IsRepo && ans.From == share.FromNew {
-		args := base
+		args := onBox(base)
 		if ans.Stack != "" {
 			args = append(args, "--stack", ans.Stack)
 		}
@@ -162,12 +165,17 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if ans.Host != share.HostBox && len(committed) == 0 {
+	if len(committed) == 0 {
 		shared := share.PreviewShare(ctx, repo, ans.Branch)
 		fmt.Fprintf(out, "sharing %s, with its history\n", shared.Summary())
+		args := append(base, "--seed-repo", repo.Root, "--seed-branch", ans.Branch,
+			"--source-folder", repo.Root, "--source-branch", ans.Branch, "--interactive=false")
+		if ans.Host == share.HostBox {
+			fmt.Fprintln(out, share.ThenBoxLine)
+			args = append(args, "--then-box")
+		}
 		printShareNotes(out, shared, share.SyncHint(repo.Uncommitted, true))
-		return delegateRoot(ctx, cmd, append(base, "--seed-repo", repo.Root, "--seed-branch", ans.Branch,
-			"--source-folder", repo.Root, "--source-branch", ans.Branch, "--interactive=false"))
+		return delegateRoot(ctx, cmd, args)
 	}
 
 	ex, err := share.Export(ctx, repo, ans.Branch)
@@ -177,13 +185,13 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	defer ex.Cleanup()
 	shared := share.Preview{Branch: ans.Branch, Files: ex.Files, LeftOut: mergeSorted(ex.LeftOut, share.LocalSecrets(ctx, repo))}
 	fmt.Fprintf(out, "sharing %s\n", shared.Summary())
-	fmt.Fprintln(out, share.CopySeedLine(ans.Host == share.HostBox, committed))
+	fmt.Fprintln(out, share.CopySeedLine(committed))
 	printShareNotes(out, shared, share.SyncHint(repo.Uncommitted, false))
 	tip, err := sbGit.Output(ctx, repo.Root, "rev-parse", "refs/heads/"+ans.Branch)
 	if err != nil {
 		return err
 	}
-	return delegateRoot(ctx, cmd, append(base, "--seed", ex.Dir, "--source-folder", repo.Root, "--source-branch", ans.Branch,
+	return delegateRoot(ctx, cmd, append(onBox(base), "--seed", ex.Dir, "--source-folder", repo.Root, "--source-branch", ans.Branch,
 		"--source-base", strings.TrimSpace(tip), "--interactive=false"))
 }
 
