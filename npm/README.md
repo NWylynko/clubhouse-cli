@@ -1,6 +1,8 @@
 # clubhouse.sh
 
-Share the repo you're in with your hackathon team in one step:
+Share the repo you're in with your hackathon team in one step.
+
+Try it now:
 
 ```sh
 npx clubhouse.sh
@@ -14,6 +16,14 @@ Uncommitted changes stay on your machine until you run `club sync`. Env and secr
 A coding agent (no terminal) is never prompted. It gets every question with its default and the
 exact command to rerun, e.g. `npx clubhouse.sh --agent --yes`.
 
+Install it to keep using it:
+
+```sh
+npm install -g clubhouse.sh
+```
+
+or, without npm, `curl -fsSL https://clubhouse.sh | sh`. Either gives you the `club` command.
+
 ## What this package is
 
 A thin wrapper. It downloads the `club` release binary for your platform (macOS or Linux, x64 or
@@ -23,6 +33,4 @@ it in `~/.club/npm/`, and runs it.
 
 - `npx clubhouse.sh` with no arguments, or with flags only, runs `club share`.
 - `npx clubhouse.sh <command>` runs `club <command>`, e.g. `npx clubhouse.sh join <pin>`.
-- Installed (`npm i -g clubhouse.sh`), the `club` command is exactly the Clubhouse CLI.
-
-Without npm: `curl -fsSL https://clubhouse.sh | sh`.
+- Installed (`npm install -g clubhouse.sh`), the `club` command is exactly the Clubhouse CLI.
