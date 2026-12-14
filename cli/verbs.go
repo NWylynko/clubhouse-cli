@@ -492,11 +492,18 @@ func waitForSignal(ctx context.Context) {
 }
 
 func runSync(cmd *cobra.Command, _ []string) error {
+	if pin, src, ok := sourceSession(cmd); ok {
+		return runSourceSync(cmd, pin, src)
+	}
 	s, p, err := sessionCtx(cmd)
 	if err != nil {
 		return err
 	}
 	intent, _ := cmd.Flags().GetString("intent")
+	return syncWorkTree(cmd, s, p, intent)
+}
+
+func syncWorkTree(cmd *cobra.Command, s session.Session, p session.Paths, intent string) error {
 	id := sbGit.SessionIdentity(s.Branch, s.PIN)
 	if s.Branch == "" {
 		id = sbGit.SessionIdentity("agent", s.PIN)

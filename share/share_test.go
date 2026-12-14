@@ -444,13 +444,12 @@ func TestTheHumanAnswersOnePrompt(t *testing.T) {
 	}
 }
 
-func TestTheUncommittedHintIsOneLineAndPromisesNothingMore(t *testing.T) {
+func TestTheUncommittedHintIsOneLine(t *testing.T) {
 	if UncommittedHint(0) != "" {
 		t.Fatal("no hint without changes")
 	}
 	for _, n := range []int{1, 3} {
-		h := UncommittedHint(n)
-		if strings.Contains(h, "\n") || !strings.Contains(h, "stay") || !strings.Contains(h, "not shared") {
+		if h := UncommittedHint(n); strings.Contains(h, "\n") || !strings.Contains(h, "stay") {
 			t.Errorf("hint(%d) = %q", n, h)
 		}
 	}

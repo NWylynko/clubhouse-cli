@@ -148,7 +148,13 @@ func NewRootCmd() *cobra.Command {
 	syncCmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Pull + integrate the latest main, then push your finished work (run at each task boundary)",
-		RunE:  runSync,
+		Long: "Pull + integrate the latest main, then push your finished work (run at each task boundary).\n\n" +
+			"In a folder you shared with `club share`, it carries your commits and uncommitted changes up\n" +
+			"(env/secret files left out), syncs, then merges teammates' work into your current branch with a\n" +
+			"normal git merge. It never resets or rewrites your history. It stops and says why if you're on\n" +
+			"another branch or teammates' work touches files you have uncommitted edits in. A session started\n" +
+			"from a copy of the files (a hosted box, or a secret in the history) syncs one way only.",
+		RunE: runSync,
 	}
 	addPinFlag(syncCmd)
 	addIntentFlag(syncCmd)

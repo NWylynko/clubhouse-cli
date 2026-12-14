@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/session"
+	"github.com/nwylynko/clubhouse-cli/share"
 )
 
 type delegated struct {
@@ -113,6 +115,12 @@ func TestShareWithEveryAnswerRunsStraightThroughAndSeedsFromTheBranchHistory(t *
 	if !strings.Contains(out, "sharing main · 2 files · left out: .env.local, with its history") {
 		t.Fatalf("output:\n%s", out)
 	}
+	if !hasArg(c.args, "--source-folder", root, "--source-branch", "main") || hasArg(c.args, "--source-base") {
+		t.Fatalf("the start records the folder for club sync: %v", c.args)
+	}
+	if !strings.Contains(out, "1 uncommitted change stays on this machine for now. Run `club sync` in this folder when ready, and teammates' merged work comes back into this folder.") {
+		t.Fatalf("two-way hint:\n%s", out)
+	}
 }
 
 func TestShareFallsBackToACopyWhenASecretWasEverCommittedAndSaysWhich(t *testing.T) {
@@ -137,6 +145,9 @@ func TestShareFallsBackToACopyWhenASecretWasEverCommittedAndSaysWhich(t *testing
 	}
 	if !strings.Contains(out, "a copy of the files, not the history: .env was committed on this branch") {
 		t.Fatalf("output:\n%s", out)
+	}
+	if !hasArg(calls[0].args, "--source-base") || !strings.Contains(out, "Sync is one-way here") || strings.Contains(out, "comes back") {
+		t.Fatalf("a copy seed records a base and says sync is one-way: %v\n%s", calls[0].args, out)
 	}
 }
 
@@ -165,5 +176,16 @@ func TestShareRejectsAnUnknownBranch(t *testing.T) {
 	root.SetOut(&bytes.Buffer{})
 	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "no such local branch") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSyncInASharedFolderWhoseSessionIsGoneSaysSo(t *testing.T) {
+	dir := shareRepo(t)
+	if err := share.SaveSource(filepath.Join(session.Home(), "sessions", "gone12"), share.Source{Dir: dir, Branch: "main", TwoWay: true}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errb := run("sync")
+	if code == 0 || !strings.Contains(out+errb, "shared to session gone12, which isn't on this machine any more") {
+		t.Fatalf("exit %d:\n%s%s", code, out, errb)
 	}
 }
