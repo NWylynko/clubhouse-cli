@@ -1041,6 +1041,9 @@ func BoxAddOptions(cmd *cobra.Command, pin string) (box.Options, error) {
 }
 
 func runBoxAdd(cmd *cobra.Command, args []string) error {
+	if local, _ := cmd.Flags().GetBool("local"); len(args) == 0 && !local && testHooks().BoxRunner == nil {
+		return runHostedBoxAdd(cmd)
+	}
 	r, err := boxRunnerFn(cmd, args)
 	if err != nil {
 		return err

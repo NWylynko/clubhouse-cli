@@ -292,9 +292,13 @@ func newBoxCmd() *cobra.Command {
 	}
 
 	add := &cobra.Command{
-		Use:   "add <user@host>",
-		Short: "Provision a container on the target, seed the session, and serve it from there",
-		Long: "Default: docker pull the published multi-arch image matching this CLI's version\n" +
+		Use:   "add [user@host]",
+		Short: "Move the running session onto a box: a hosted one with no target, or your own machine over ssh",
+		Long: "With no target: ask Clubhouse for a hosted box for the running session. It starts from the\n" +
+			"session's live git (history included), keeps running when every laptop closes, and git and the\n" +
+			"dev server move to it on their own. Counts against the box limits.\n\n" +
+			"With a target (user@host, or --local): provision a container there.\n" +
+			"Default: docker pull the published multi-arch image matching this CLI's version\n" +
 			"(ghcr.io/nwylynko/clubhouse-box:<version>, or --image) and run it.\n" +
 			"No binary is shipped and nothing is built on the box.\n\n" +
 			"No registry needed: if the pull fails but the box already holds that image,\n" +
