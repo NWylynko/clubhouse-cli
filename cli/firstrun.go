@@ -239,6 +239,12 @@ func scaffoldNow(ctx context.Context, cmd *cobra.Command, out io.Writer, host *c
 		return
 	}
 	fmt.Fprintln(out, "  setup: committed to main")
+	if line := conductor.LeftForTeamLine(role.LeftForTeam); line != "" {
+		fmt.Fprintf(out, "  %s\n", line)
+	}
+	if len(role.Unfinished) > 0 {
+		fmt.Fprintf(out, "  setup left %d placeholder(s) it could not finish: %s\n", len(role.Unfinished), strings.Join(role.Unfinished, " | "))
+	}
 }
 
 func recordRunCommands(ctx context.Context, cmd *cobra.Command, out io.Writer, host *canonical.Host, pin string, plan firstrun.Plan) firstrun.Plan {

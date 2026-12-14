@@ -72,6 +72,9 @@ func startShareInBackground(ctx context.Context, out io.Writer, flags []string, 
 			fmt.Fprint(out, shown)
 			fmt.Fprintf(out, "\njoin link for the team chat: %s\n", link)
 			fmt.Fprintf(out, "The session keeps running in the background on this machine (pid %d, log: %s).\n", c.Process.Pid, logPath)
+			if hasFlag(flags, "--from=new") {
+				fmt.Fprintln(out, "Setup is still building the app. When it's done, the log says \"landed on main\", and \"left for the team: …\" if part of the brief had to wait.")
+			}
 			return nil
 		}
 		select {
@@ -124,4 +127,13 @@ func logTail(log string) string {
 		lines = lines[len(lines)-8:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+func hasFlag(flags []string, want string) bool {
+	for _, f := range flags {
+		if f == want {
+			return true
+		}
+	}
+	return false
 }
