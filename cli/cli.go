@@ -112,6 +112,12 @@ func NewRootCmd() *cobra.Command {
 	root.Flags().String("agent-setup", "", "agent for the setup role as harness[:model] (overrides --conductor)")
 	root.Flags().String("seed-repo", "", "start main from this repo's real history on --seed-branch (used by club share)")
 	root.Flags().String("seed-branch", "", "with --seed-repo: the branch whose history becomes main")
+	root.Flags().String("source-folder", "", "the folder the session was shared from, so `club sync` works there (used by club share)")
+	root.Flags().String("source-branch", "", "with --source-folder: the branch that folder shares")
+	root.Flags().String("source-base", "", "with --source-folder: the commit the session's files were copied from")
+	for _, f := range []string{"source-folder", "source-branch", "source-base"} {
+		_ = root.Flags().MarkHidden(f)
+	}
 	_ = root.Flags().MarkHidden("seed-repo")
 	_ = root.Flags().MarkHidden("seed-branch")
 	root.Flags().String("mirror", "", "git URL for the durability snapshot; the token is read from $GITHUB_TOKEN/$GH_TOKEN here and never published")

@@ -121,7 +121,7 @@ func PushToWork(ctx context.Context, srcDir, work, commit, ref string) error {
 }
 
 func SecretsIncoming(ctx context.Context, work string) ([]string, error) {
-	out, err := sbGit.Output(ctx, work, "log", "--format=", "--name-only", "-z", "--no-renames", IncomingRef, "--not", "--remotes=origin")
+	out, err := sbGit.Output(ctx, work, "log", "-m", "--format=", "--name-only", "-z", "--no-renames", IncomingRef, "--not", "--remotes=origin")
 	if err != nil {
 		return nil, err
 	}

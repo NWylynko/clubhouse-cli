@@ -523,3 +523,28 @@ func TestExportLeavesOutSymlinksThatPointOutsideTheRepoOrAtASecretAndTheSeedCopy
 		t.Fatalf("an in-repo link seeds as its file's content: %q", body)
 	}
 }
+
+func TestSecretsInHistoryFindsASecretAddedOnlyInAMergeCommit(t *testing.T) {
+	ctx := context.Background()
+	dir := newRepo(t, map[string]string{"a.js": "a\n"})
+	gitIn(t, dir, "checkout", "-q", "-b", "side")
+	writeFiles(t, dir, map[string]string{"b.js": "b\n"})
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "side")
+	gitIn(t, dir, "checkout", "-q", "main")
+	writeFiles(t, dir, map[string]string{"c.js": "c\n"})
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "main")
+	gitIn(t, dir, "merge", "-q", "--no-ff", "--no-commit", "side")
+	writeFiles(t, dir, map[string]string{".env": "ADDED_IN_MERGE=1\n"})
+	gitIn(t, dir, "add", "-f", ".env")
+	gitIn(t, dir, "commit", "-q", "-m", "merge side")
+	if only := gitIn(t, dir, "log", "--format=", "--name-only", "main"); strings.Contains(only, ".env") {
+		t.Fatalf("precondition: .env appears only in the merge commit's own changes, but a plain log shows it:\n%s", only)
+	}
+	r, _ := Inspect(ctx, dir)
+	got, err := SecretsInHistory(ctx, r, "main")
+	if err != nil || !reflect.DeepEqual(got, []string{".env"}) {
+		t.Fatalf("a .env added only while resolving a merge must be found: %v %v", got, err)
+	}
+}

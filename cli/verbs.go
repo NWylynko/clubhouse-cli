@@ -180,7 +180,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 	if cmd.Name() != "_host" && !serveOnly && !takeover {
 		req := startRequest{
 			plan: plan, wizard: wizard, once: once, pin: pin, seed: seed, seedURL: seedURL,
-			seedRepo: seedRepo, seedBranch: seedBranch,
+			seedRepo: seedRepo, seedBranch: seedBranch, source: sourceFlags(cmd, seedRepo, seedBranch),
 			cond: cond, model: modelStr,
 			install: strings.Fields(installCmd), dev: strings.Fields(devCmd),
 		}

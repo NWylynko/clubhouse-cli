@@ -285,6 +285,7 @@ func standUpOnBox(ctx context.Context, cmd *cobra.Command, plan firstrun.Plan, o
 			return fmt.Errorf("claim the session before asking for a box: %w", err)
 		}
 		pin = claim.Session.PIN
+		recordSource(out, session.ForPin(pin).Root, sourceFlags(cmd, "", ""))
 		opt.PIN = pin
 		ann.Announce(console.MemberMsg{PIN: pin})
 		b, err := provisionSessionBox(ctx, cmd, client, pin, plan, opt)
