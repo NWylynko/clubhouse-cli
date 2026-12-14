@@ -24,6 +24,7 @@ type Snapshot struct {
 	Head        string
 	Uncommitted bool
 	LeftOut     []string
+	NotSynced   []string
 }
 
 type StopError struct{ Msg string }
@@ -69,14 +70,38 @@ func TakeSnapshot(ctx context.Context, dir, prev string) (Snapshot, error) {
 	if err := c().Run(ctx, "read-tree", "HEAD"); err != nil {
 		return snap, err
 	}
-	if err := c().Run(ctx, "add", "-A"); err != nil {
+	if err := c().Run(ctx, "add", "-u"); err != nil {
 		return snap, fmt.Errorf("read your uncommitted changes: %w", err)
 	}
+	if staged, err := srcCmd(dir).Output(ctx, "diff", "--cached", "--no-renames", "--name-only", "-z", "--diff-filter=A", "HEAD"); err != nil {
+		return snap, err
+	} else if added := onDisk(dir, nulList(staged)); len(added) > 0 {
+		a := c()
+		a.Stdin = []byte(strings.Join(added, "\x00"))
+		if err := a.Run(ctx, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+			return snap, fmt.Errorf("read your staged files: %w", err)
+		}
+	}
+	left := map[string]bool{}
+	untracked, err := srcCmd(dir).Output(ctx, "ls-files", "-z", "--others", "--exclude-standard")
+	if err != nil {
+		return snap, err
+	}
+	for _, f := range nulList(untracked) {
+		switch {
+		case DependencyDir(f) != "":
+			left[dirOf(f, DependencyDir(f))] = true
+		case IsSecret(f):
+			left[f] = true
+		default:
+			snap.NotSynced = append(snap.NotSynced, f)
+		}
+	}
+	sort.Strings(snap.NotSynced)
 	ls, err := c().Output(ctx, "ls-files", "-z")
 	if err != nil {
 		return snap, err
 	}
-	left := map[string]bool{}
 	var drop []string
 	for _, f := range nulList(ls) {
 		switch {
@@ -453,4 +478,29 @@ func SyncHint(n int, twoWay bool) string {
 		b.WriteString("Run `club sync` in this folder when ready to share your changes. Sync is one-way here: teammates' work stays in `club open`.")
 	}
 	return b.String()
+}
+
+func NotSyncedLine(files []string) string {
+	if len(files) == 0 {
+		return ""
+	}
+	if len(files) == 1 {
+		return "not synced: 1 new file: " + files[0] + " — `git add` it to share it"
+	}
+	shown := files
+	more := ""
+	if len(files) > 5 {
+		shown, more = files[:5], fmt.Sprintf(" and %d more", len(files)-5)
+	}
+	return fmt.Sprintf("not synced: %d new files: %s%s — `git add` them to share them", len(files), strings.Join(shown, ", "), more)
+}
+
+func onDisk(dir string, rels []string) []string {
+	var out []string
+	for _, r := range rels {
+		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(r))); err == nil {
+			out = append(out, r)
+		}
+	}
+	return out
 }

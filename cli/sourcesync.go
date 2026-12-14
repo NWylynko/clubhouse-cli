@@ -82,6 +82,9 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 	if len(snap.LeftOut) > 0 {
 		fmt.Fprintf(out, "left out: %s\n", strings.Join(snap.LeftOut, ", "))
 	}
+	if line := share.NotSyncedLine(snap.NotSynced); line != "" {
+		fmt.Fprintln(out, line)
+	}
 	id := sbGit.SessionIdentity(s.Branch, s.PIN)
 	if s.Branch == "" {
 		id = sbGit.SessionIdentity("agent", s.PIN)
