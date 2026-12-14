@@ -44,7 +44,7 @@ func Env(extra ...string) []string {
 		"GIT_COMMITTER_EMAIL=" + HermeticIdentity.Email,
 		"LANG=C",
 		"LC_ALL=C",
-		"PATH=/usr/bin:/bin",
+		"PATH=" + userPath(),
 	}
 	if h := os.Getenv("HOME"); h != "" {
 		env = append(env, "HOME="+h)
@@ -125,4 +125,11 @@ func Run(ctx context.Context, dir string, args ...string) error {
 
 func Output(ctx context.Context, dir string, args ...string) (string, error) {
 	return (&Cmd{Dir: dir}).Output(ctx, args...)
+}
+
+func userPath() string {
+	if p := os.Getenv("PATH"); strings.TrimSpace(p) != "" {
+		return p
+	}
+	return "/usr/bin:/bin"
 }
