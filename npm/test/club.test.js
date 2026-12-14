@@ -1,0 +1,124 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+
+const club = require("../lib/club.js");
+
+const FAKE = "#!/bin/sh\necho \"args:$* invoked:$CLUB_INVOKED_AS\"\nexit 7\n";
+function runNode(args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { env });
+    let stdout = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.resume();
+    child.on("error", reject);
+    child.on("close", (status) => resolve({ status, stdout }));
+  });
+}
+
+const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+
+function release(t, { sums } = {}) {
+  const name = club.asset();
+  const hits = [];
+  const server = http.createServer((req, res) => {
+    hits.push(req.url);
+    if (req.url === "/" + name) return res.end(FAKE);
+    if (req.url === "/SHA256SUMS") return res.end(sums ?? `${sha(FAKE)}  ${name}\n${"0".repeat(64)}  club-other-arch\n`);
+    res.statusCode = 404;
+    res.end();
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      t.after(() => { server.closeAllConnections(); server.close(); });
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), "clubhouse-npm-"));
+      t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+      resolve({ base: `http://127.0.0.1:${server.address().port}`, home, hits, name });
+    });
+  });
+}
+
+function withEnv(t, vars) {
+  const old = {};
+  for (const [k, v] of Object.entries(vars)) {
+    old[k] = process.env[k];
+    process.env[k] = v;
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(old)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+}
+
+test("asset names match the release matrix", () => {
+  assert.equal(club.asset("darwin", "arm64"), "club-darwin-arm64");
+  assert.equal(club.asset("darwin", "x64"), "club-darwin-amd64");
+  assert.equal(club.asset("linux", "arm64"), "club-linux-arm64");
+  assert.equal(club.asset("linux", "x64"), "club-linux-amd64");
+  assert.throws(() => club.asset("win32", "x64"), /no club release is built for win32/);
+  assert.throws(() => club.asset("linux", "riscv64"), /no club release is built for riscv64/);
+});
+
+test("the release version is the package version, so npm and GitHub releases match", (t) => {
+  withEnv(t, { CLUB_VERSION: "" });
+  delete process.env.CLUB_VERSION;
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
+  assert.equal(club.version(), "v" + pkg.version);
+  process.env.CLUB_VERSION = "1.14.0";
+  assert.equal(club.version(), "v1.14.0");
+});
+
+test("no arguments, or leading flags, run the one-step share; anything else passes through", () => {
+  assert.deepEqual(club.shareArgs([]), ["share"]);
+  assert.deepEqual(club.shareArgs(["--agent", "--yes"]), ["share", "--agent", "--yes"]);
+  assert.deepEqual(club.shareArgs(["join", "abc123"]), ["join", "abc123"]);
+  assert.deepEqual(club.shareArgs(["--version"]), ["--version"]);
+  assert.deepEqual(club.shareArgs(["--help"]), ["--help"]);
+});
+
+test("downloads, verifies and caches the binary", async (t) => {
+  const r = await release(t);
+  withEnv(t, { CLUB_RELEASE_BASE: r.base, CLUB_HOME: r.home, CLUB_VERSION: "v9.9.9" });
+  const bin = await club.ensure(() => {});
+  assert.equal(fs.readFileSync(bin, "utf8"), FAKE);
+  assert.ok(fs.statSync(bin).mode & 0o111, "executable");
+  assert.equal(bin, path.join(r.home, "npm", "v9.9.9", "club"));
+  const before = r.hits.length;
+  await club.ensure(() => {});
+  assert.equal(r.hits.length, before, "a verified cached binary is reused without downloading");
+  fs.writeFileSync(bin, "tampered");
+  await club.ensure(() => {});
+  assert.equal(fs.readFileSync(bin, "utf8"), FAKE, "a cached binary that no longer matches is fetched again");
+});
+
+test("refuses a binary whose checksum does not match", async (t) => {
+  const r = await release(t, { sums: `${"a".repeat(64)}  ${club.asset()}\n` });
+  withEnv(t, { CLUB_RELEASE_BASE: r.base, CLUB_HOME: r.home, CLUB_VERSION: "v9.9.9" });
+  await assert.rejects(club.ensure(() => {}), /refusing to run it/);
+  assert.ok(!fs.existsSync(path.join(r.home, "npm", "v9.9.9", "club")));
+});
+
+test("refuses a release with no checksum for this platform", async (t) => {
+  const r = await release(t, { sums: `${"a".repeat(64)}  club-other-arch\n` });
+  withEnv(t, { CLUB_RELEASE_BASE: r.base, CLUB_HOME: r.home, CLUB_VERSION: "v9.9.9" });
+  await assert.rejects(club.ensure(() => {}), /no entry for/);
+});
+
+test("npx clubhouse.sh with no arguments runs club share and says how it was invoked", async (t) => {
+  const r = await release(t);
+  const env = { ...process.env, CLUB_RELEASE_BASE: r.base, CLUB_HOME: r.home, CLUB_VERSION: "v9.9.9", npm_command: "exec" };
+  const out = await runNode([path.join(__dirname, "..", "bin", "clubhouse.js")], env);
+  assert.equal(out.status, 7, "the exit code is club's");
+  assert.match(out.stdout, /args:share invoked:npx clubhouse\.sh/);
+  const pass = await runNode([path.join(__dirname, "..", "bin", "club.js"), "join", "abc123"], env);
+  assert.match(pass.stdout, /args:join abc123 invoked:$/m, "the club bin is plain club");
+});

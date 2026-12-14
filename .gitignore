@@ -6,3 +6,7 @@
 # Build outputs. The release matrix is rebuilt by CI from the tag; a dist/
 # committed here would be a stale binary somebody eventually runs.
 /dist/
+
+# Copied in from the repo root by the npm package's prepack script.
+/npm/LICENSE.md
+/npm/*.tgz
