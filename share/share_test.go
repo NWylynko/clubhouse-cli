@@ -326,13 +326,11 @@ func TestTheQuestionsMatchTheRepoState(t *testing.T) {
 	}
 }
 
-func TestTheRerunCommandAnswersEveryQuestionAndNeverBlocks(t *testing.T) {
+func TestTheRerunCommandAnswersEveryQuestion(t *testing.T) {
 	s := repoSituation([]string{"feat x", "main"}, "main", true)
 	got := s.Rerun("npx clubhouse.sh", s.Defaults())
-	for _, want := range []string{"nohup npx clubhouse.sh ", "--branch=main", "--host=laptop", "--yes", "> club.log 2>&1 &"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("rerun %q lacks %q", got, want)
-		}
+	if got != "npx clubhouse.sh --branch=main --host=laptop" {
+		t.Errorf("rerun %q", got)
 	}
 	a := s.Defaults()
 	a.Branch = "feat x"
@@ -347,24 +345,26 @@ func TestTheRerunCommandAnswersEveryQuestionAndNeverBlocks(t *testing.T) {
 	}
 }
 
-func TestTheAgentBlockListsEveryQuestionWithItsDefault(t *testing.T) {
+func TestTheAgentBlockLeadsWithWhatToAskTheHuman(t *testing.T) {
 	s := repoSituation([]string{"feat", "main"}, "main", true)
 	p := Preview{Branch: "main", Files: 12, LeftOut: []string{".env.local", "node_modules/"}}
 	hint := UncommittedHint(3)
 	block := AgentBlock(s, "club share", p, hint)
 	for _, want := range []string{
-		"nohup club share --branch=main --host=laptop --yes",
+		"Ask your human: This repo has more than one local branch. Which one should the team start from (feat or main)?\n",
+		"\n  club share --branch=main --host=laptop\n",
 		"--branch=main", "options: feat, main",
-		"--host=laptop", "options: laptop, box", "stops serving when this laptop sleeps", "keeps running when every laptop closes",
+		"--host=laptop is the default", "Use --host=box only if your human asks",
 		"main · 12 files · left out: .env.local, node_modules/",
 		"Not shared: .env.local.", "3 uncommitted changes stay on this machine",
-		"session live", "https://clubhouse.sh/<PIN>",
+		"starts the session in the background", "https://clubhouse.sh/<PIN>",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("agent block lacks %q:\n%s", want, block)
 		}
 	}
 	var parsed struct {
+		Ask       string `json:"ask_human"`
 		Rerun     string `json:"rerun"`
 		Questions []struct {
 			Flag    string `json:"flag"`
@@ -377,7 +377,7 @@ func TestTheAgentBlockListsEveryQuestionWithItsDefault(t *testing.T) {
 	if err := json.Unmarshal([]byte(AgentJSON(s, "club share", p, hint)), &parsed); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(parsed.Rerun, "> club.log 2>&1 &") || len(parsed.Questions) != 2 || parsed.Questions[0].Default != "main" ||
+	if parsed.Rerun != "club share --branch=main --host=laptop" || !strings.HasPrefix(parsed.Ask, "This repo has more than one local branch.") || len(parsed.Questions) != 2 || parsed.Questions[0].Default != "main" ||
 		len(parsed.Share.LeftOut) != 2 {
 		t.Fatalf("json: %+v", parsed)
 	}
