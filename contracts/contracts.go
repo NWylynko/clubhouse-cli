@@ -82,11 +82,63 @@ session. Read it before you touch anything.
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		existing, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(Merge(string(existing), body)), 0o644); err != nil {
 			return err
 		}
 	}
 	return removeLegacy(workDir)
+}
+
+const (
+	SectionBegin = "<!-- club:begin (written by club for this session; edit outside these markers) -->"
+	SectionEnd   = "<!-- club:end -->"
+)
+
+var clubHeaders = []string{"# club agent contract", "# club (Claude)"}
+
+func clubOwned(existing string) bool {
+	for _, h := range clubHeaders {
+		if strings.HasPrefix(existing, h) {
+			return true
+		}
+	}
+	return false
+}
+
+func isBegin(line string) bool { return strings.HasPrefix(strings.TrimSpace(line), "<!-- club:begin") }
+func isEnd(line string) bool   { return strings.TrimSpace(line) == SectionEnd }
+
+func Merge(existing, body string) string {
+	if strings.TrimSpace(existing) == "" || clubOwned(existing) {
+		return body
+	}
+	section := SectionBegin + "\n" + strings.TrimRight(body, "\n") + "\n" + SectionEnd + "\n"
+	lines := strings.SplitAfter(existing, "\n")
+	begin, end, begins, ends := -1, -1, 0, 0
+	for i, l := range lines {
+		switch {
+		case isBegin(l):
+			begins++
+			begin = i
+		case isEnd(l):
+			ends++
+			end = i
+		}
+	}
+	if begins == 1 && ends == 1 && begin < end {
+		return strings.Join(lines[:begin], "") + section + strings.Join(lines[end+1:], "")
+	}
+	var kept []string
+	for _, l := range lines {
+		if !isBegin(l) && !isEnd(l) {
+			kept = append(kept, l)
+		}
+	}
+	return strings.TrimRight(strings.Join(kept, ""), "\n") + "\n\n" + section
 }
 
 func removeLegacy(workDir string) error {

@@ -148,6 +148,17 @@ func runShare(cmd *cobra.Command, _ []string) error {
 		ans.Branch = repo.DefaultBranch()
 	}
 
+	committed, err := share.SecretsInHistory(ctx, repo, ans.Branch)
+	if err != nil {
+		return err
+	}
+	if ans.Host != share.HostBox && len(committed) == 0 {
+		shared := share.PreviewShare(ctx, repo, ans.Branch)
+		fmt.Fprintf(out, "sharing %s, with its history\n", shared.Summary())
+		printShareNotes(out, shared, hint)
+		return delegateRoot(ctx, cmd, append(base, "--seed-repo", repo.Root, "--seed-branch", ans.Branch, "--interactive=false"))
+	}
+
 	ex, err := share.Export(ctx, repo, ans.Branch)
 	if err != nil {
 		return err
@@ -155,14 +166,19 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	defer ex.Cleanup()
 	shared := share.Preview{Branch: ans.Branch, Files: ex.Files, LeftOut: mergeSorted(ex.LeftOut, share.LocalSecrets(ctx, repo))}
 	fmt.Fprintf(out, "sharing %s\n", shared.Summary())
-	if n := shared.SecretNote(); n != "" {
+	fmt.Fprintln(out, share.CopySeedLine(ans.Host == share.HostBox, committed))
+	printShareNotes(out, shared, hint)
+	return delegateRoot(ctx, cmd, append(base, "--seed", ex.Dir, "--interactive=false"))
+}
+
+func printShareNotes(out io.Writer, p share.Preview, hint string) {
+	if n := p.SecretNote(); n != "" {
 		fmt.Fprintln(out, n)
 	}
 	if hint != "" {
 		fmt.Fprintln(out, hint)
 	}
 	fmt.Fprintln(out)
-	return delegateRoot(ctx, cmd, append(base, "--seed", ex.Dir, "--interactive=false"))
 }
 
 func shareAnswers(cmd *cobra.Command, sit share.Situation) (share.Answers, map[string]bool, error) {

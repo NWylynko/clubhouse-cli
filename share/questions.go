@@ -381,3 +381,14 @@ func LocalSecrets(ctx context.Context, r Repo) []string {
 	}
 	return out
 }
+
+func CopySeedLine(box bool, committedSecrets []string) string {
+	if len(committedSecrets) > 0 {
+		return "The session starts from a copy of the files, not the history: " +
+			strings.Join(committedSecrets, ", ") + " was committed on this branch at some point, so the history stays here."
+	}
+	if box {
+		return "On a hosted box the session starts from a copy of the files, not the history."
+	}
+	return ""
+}
