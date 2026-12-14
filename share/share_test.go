@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nwylynko/clubhouse-cli/canonical"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 )
 
@@ -78,6 +79,7 @@ func TestAgentDetection(t *testing.T) {
 		{"Cursor agent", map[string]string{"CURSOR_AGENT": "1"}, true, true, true, "Cursor"},
 		{"Gemini CLI", map[string]string{"GEMINI_CLI": "1"}, true, true, true, "Gemini"},
 		{"CI", map[string]string{"CI": "true"}, true, true, true, "CI"},
+		{"a generic $AGENT is not a signal", map[string]string{"AGENT": "1"}, true, true, false, ""},
 		{"CI=false is a person", map[string]string{"CI": "false"}, true, true, false, ""},
 		{"no stdin terminal", nil, false, true, true, "no terminal"},
 		{"no stdout terminal", nil, true, false, true, "no terminal"},
@@ -92,9 +94,12 @@ func TestAgentDetection(t *testing.T) {
 
 func TestSecretFilesAreRecognisedAndTemplatesAreNot(t *testing.T) {
 	secret := []string{".env", ".env.local", "apps/web/.env.production", "prod.env", ".dev.vars",
-		"certs/server.pem", "tls.key", "credentials.json", "service-account-prod.json", "id_ed25519", ".netrc"}
+		"certs/server.pem", "tls.key", "credentials.json", "service-account-prod.json", "id_ed25519", ".netrc",
+		".envrc", "web/.npmrc", ".pypirc", ".yarnrc.yml", "credentials", ".aws/credentials", ".git-credentials",
+		"serviceAccountKey.json", "myapp-firebase-adminsdk-x1y2z-0123456789.json", "AuthKey_ABC123.p8"}
 	shared := []string{".env.example", ".env.sample", "apps/web/.env.local.template", "README.md",
-		"src/env.ts", "id_ed25519.pub", "keys.ts", "environment.json"}
+		"src/env.ts", "id_ed25519.pub", "id_rsa.pub", "keys.ts", "environment.json", "src/credentials.ts",
+		"docs/credentials.md", ".yarnrc", "firebase.json"}
 	for _, p := range secret {
 		if !IsSecret(p) {
 			t.Errorf("%s should be left out as a secret", p)
@@ -448,5 +453,55 @@ func TestTheUncommittedHintIsOneLineAndPromisesNothingMore(t *testing.T) {
 		if strings.Contains(h, "\n") || !strings.Contains(h, "stay") || !strings.Contains(h, "not shared") {
 			t.Errorf("hint(%d) = %q", n, h)
 		}
+	}
+}
+
+func TestExportLeavesOutSymlinksThatPointOutsideTheRepoOrAtASecretAndTheSeedCopyStaysInside(t *testing.T) {
+	ctx := context.Background()
+	outside := t.TempDir()
+	writeFiles(t, outside, map[string]string{"id_rsa": "PRIVATE KEY\n"})
+	dir := newRepo(t, map[string]string{"src/app.js": "app\n", ".gitignore": ".env\n"})
+	writeFiles(t, dir, map[string]string{".env": "S=1\n"})
+	for name, target := range map[string]string{
+		"inside.js":      "src/app.js",
+		"up.txt":         "../../etc/hostname",
+		"key":            filepath.Join(outside, "id_rsa"),
+		"env":            ".env",
+		"srcdir":         "src",
+		"src/sibling.js": "app.js",
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, filepath.FromSlash(name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "links")
+	r, _ := Inspect(ctx, dir)
+	ex, err := Export(ctx, r, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ex.Cleanup()
+	if want := []string{"env", "key", "srcdir", "up.txt"}; !reflect.DeepEqual(ex.LeftOut, want) {
+		t.Fatalf("left out %v, want %v", ex.LeftOut, want)
+	}
+	for _, kept := range []string{"inside.js", "src/sibling.js"} {
+		if target, err := os.Readlink(filepath.Join(ex.Dir, filepath.FromSlash(kept))); err != nil || target == "" {
+			t.Fatalf("a link to a file inside the repo is kept as a link: %s %v", kept, err)
+		}
+	}
+
+	seeded := t.TempDir()
+	if err := canonical.CopyTree(ex.Dir, seeded); err != nil {
+		t.Fatalf("the seed copy of the export: %v", err)
+	}
+	for _, f := range treeFiles(t, seeded) {
+		body, _ := os.ReadFile(filepath.Join(seeded, f))
+		if strings.Contains(string(body), "PRIVATE KEY") || strings.Contains(string(body), "S=1") {
+			t.Fatalf("a secret from behind a symlink reached the seed: %s", f)
+		}
+	}
+	if body, _ := os.ReadFile(filepath.Join(seeded, "inside.js")); string(body) != "app\n" {
+		t.Fatalf("an in-repo link seeds as its file's content: %q", body)
 	}
 }

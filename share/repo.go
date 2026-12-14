@@ -156,6 +156,8 @@ func Export(ctx context.Context, r Repo, branch string) (Exported, error) {
 		return Exported{}, err
 	}
 	leftOut := map[string]bool{}
+	type link struct{ rel, dst, target string }
+	var links []link
 	tr := tar.NewReader(&tarball)
 	for {
 		h, err := tr.Next()
@@ -190,9 +192,7 @@ func Export(ctx context.Context, r Repo, branch string) (Exported, error) {
 		case tar.TypeDir:
 			err = os.MkdirAll(dst, 0o755)
 		case tar.TypeSymlink:
-			_ = os.MkdirAll(filepath.Dir(dst), 0o755)
-			err = os.Symlink(h.Linkname, dst)
-			ex.Files++
+			links = append(links, link{rel: rel, dst: dst, target: h.Linkname})
 		case tar.TypeReg:
 			_ = os.MkdirAll(filepath.Dir(dst), 0o755)
 			err = writeFile(dst, tr, fs.FileMode(h.Mode)&0o777)
@@ -203,8 +203,32 @@ func Export(ctx context.Context, r Repo, branch string) (Exported, error) {
 			return Exported{}, err
 		}
 	}
+	for _, l := range links {
+		if !safeLink(ex.Dir, l.rel, l.target) {
+			leftOut[l.rel] = true
+			continue
+		}
+		_ = os.MkdirAll(filepath.Dir(l.dst), 0o755)
+		if err := os.Symlink(l.target, l.dst); err != nil {
+			ex.Cleanup()
+			return Exported{}, err
+		}
+		ex.Files++
+	}
 	ex.LeftOut = sortedKeys(leftOut)
 	return ex, nil
+}
+
+func safeLink(root, rel, target string) bool {
+	if target == "" || path.IsAbs(target) || filepath.IsAbs(target) {
+		return false
+	}
+	resolved := path.Clean(path.Join(path.Dir(rel), filepath.ToSlash(target)))
+	if resolved == "." || resolved == ".." || strings.HasPrefix(resolved, "../") || IsSecret(resolved) || DependencyDir(resolved+"/x") != "" {
+		return false
+	}
+	st, err := os.Lstat(filepath.Join(root, filepath.FromSlash(resolved)))
+	return err == nil && st.Mode().IsRegular()
 }
 
 func dirOf(rel, dep string) string {
