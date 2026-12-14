@@ -3,6 +3,7 @@ package git
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,7 +24,10 @@ var hermeticConfig = []string{
 	"rerere.autoupdate=false",
 	"advice.detachedHead=false",
 	"init.defaultBranch=main",
+	noProjectHooks,
 }
+
+const noProjectHooks = "core.hooksPath=/dev/null"
 
 func HermeticConfig() []string {
 	out := make([]string, len(hermeticConfig))
@@ -61,7 +65,18 @@ type Cmd struct {
 	Stdin  []byte
 	Stdout *bytes.Buffer
 	Stderr *bytes.Buffer
+	ProjectHooks bool
 }
+
+type HookError struct {
+	Hook string
+	Path string
+	Said string
+	Err  error
+}
+
+func (e *HookError) Error() string { return e.Err.Error() }
+func (e *HookError) Unwrap() error { return e.Err }
 
 func (c *Cmd) Run(ctx context.Context, args ...string) error {
 	bin, err := Bin()
@@ -70,6 +85,9 @@ func (c *Cmd) Run(ctx context.Context, args ...string) error {
 	}
 	full := make([]string, 0, len(hermeticConfig)*2+len(args))
 	for _, kv := range hermeticConfig {
+		if c.ProjectHooks && kv == noProjectHooks {
+			continue
+		}
 		full = append(full, "-c", kv)
 	}
 	full = append(full, args...)
@@ -77,6 +95,15 @@ func (c *Cmd) Run(ctx context.Context, args ...string) error {
 	cmd := exec.CommandContext(ctx, bin, full...)
 	cmd.Dir = c.Dir
 	cmd.Env = Env(c.Env...)
+	var hookTrace string
+	if c.ProjectHooks {
+		if f, err := os.CreateTemp("", "club-hooks-*.json"); err == nil {
+			hookTrace = f.Name()
+			f.Close()
+			defer os.Remove(hookTrace)
+			cmd.Env = append(cmd.Env, "GIT_TRACE2_EVENT="+hookTrace)
+		}
+	}
 	if c.Stdin != nil {
 		cmd.Stdin = bytes.NewReader(c.Stdin)
 	}
@@ -104,9 +131,60 @@ func (c *Cmd) Run(ctx context.Context, args ...string) error {
 		if msg == "" {
 			msg = runErr.Error()
 		}
-		return fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
+		err := fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
+		if hook, path, ok := failedHook(hookTrace); ok {
+			return &HookError{Hook: hook, Path: path, Said: strings.TrimSpace(errW.String()), Err: err}
+		}
+		return err
 	}
 	return nil
+}
+
+func failedHook(trace string) (hook, path string, ok bool) {
+	if trace == "" {
+		return "", "", false
+	}
+	body, err := os.ReadFile(trace)
+	if err != nil {
+		return "", "", false
+	}
+	type event struct {
+		Event    string   `json:"event"`
+		SID      string   `json:"sid"`
+		ChildID  int      `json:"child_id"`
+		ChildCls string   `json:"child_class"`
+		HookName string   `json:"hook_name"`
+		Argv     []string `json:"argv"`
+		Code     int      `json:"code"`
+	}
+	var top string
+	started := map[int]event{}
+	for _, line := range strings.Split(string(body), "\n") {
+		var e event
+		if json.Unmarshal([]byte(line), &e) != nil {
+			continue
+		}
+		if top == "" {
+			top = e.SID
+		}
+		if e.SID != top {
+			continue
+		}
+		switch e.Event {
+		case "child_start":
+			if e.ChildCls == "hook" {
+				started[e.ChildID] = e
+			}
+		case "child_exit":
+			if s, isHook := started[e.ChildID]; isHook && e.Code != 0 {
+				if len(s.Argv) > 0 {
+					path = s.Argv[0]
+				}
+				return s.HookName, path, true
+			}
+		}
+	}
+	return "", "", false
 }
 
 func (c *Cmd) Output(ctx context.Context, args ...string) (string, error) {

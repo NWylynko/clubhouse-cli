@@ -16,6 +16,7 @@ import (
 
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/session"
+	"github.com/nwylynko/clubhouse-cli/update"
 )
 
 type Repo struct {
@@ -324,13 +325,33 @@ func CommitFirst(ctx context.Context, r Repo) (Repo, Prepared, error) {
 	if err := add.Run(ctx, "add", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
 		return r, p, err
 	}
-	commit := &sbGit.Cmd{Dir: r.Root, Env: id.EnvVars()}
+	commit := &sbGit.Cmd{Dir: r.Root, Env: id.EnvVars(), ProjectHooks: true}
 	if err := commit.Run(ctx, "commit", "-q", "-m", "Initial commit"); err != nil {
+		var hook *sbGit.HookError
+		if errors.As(err, &hook) {
+			return r, p, hookStopped(r.Root, hook)
+		}
 		return r, p, fmt.Errorf("commit what's in %s: %w", r.Root, err)
 	}
 	p.Committed = len(files)
 	nr, err := Inspect(ctx, r.Root)
 	return nr, p, err
+}
+
+func hookStopped(root string, h *sbGit.HookError) error {
+	path := h.Path
+	if filepath.IsAbs(path) {
+		if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") {
+			path = rel
+		}
+	}
+	said := ""
+	if h.Said != "" {
+		said = ":\n  " + strings.ReplaceAll(h.Said, "\n", "\n  ")
+	}
+	return fmt.Errorf("your project's %s hook (%s) stopped the first commit in %s%s\n"+
+		"Fix what it says and run `%s` again, or make the first commit yourself (`git commit`, or `git commit --no-verify` to skip the hook) and then `%s`.",
+		h.Hook, filepath.ToSlash(path), root, said, update.Club("share"), update.Club("share"))
 }
 
 func candidateFiles(ctx context.Context, r Repo) ([]string, []string) {
