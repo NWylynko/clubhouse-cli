@@ -1,0 +1,253 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/nwylynko/clubhouse-cli/controlplane"
+	"github.com/nwylynko/clubhouse-cli/share"
+	"github.com/spf13/cobra"
+)
+
+const shareInvokedEnv = "CLUB_INVOKED_AS"
+
+func newShareCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "share",
+		Short: "Share this folder with your team in one step: start a session from it and print the join link",
+		Long: "Starts a Clubhouse session from the repo you're in and prints the join link for the team chat.\n" +
+			"Shares what's committed (one branch). Uncommitted changes stay on this machine. Env and\n" +
+			"secret files (.env*, keys, credentials) are left out and listed. No sign-in needed.\n\n" +
+			"A person gets one prompt. A coding agent (no terminal, or an agent environment) is never\n" +
+			"prompted: without the flags it needs, it gets every question with its default and the exact\n" +
+			"command to rerun. --agent forces agent mode; --yes accepts the defaults.",
+		Args: cobra.NoArgs,
+		RunE: runShare,
+	}
+	c.Flags().Bool("agent", false, "agent mode: never prompt; print the questions and the rerun command (default: auto-detected)")
+	c.Flags().BoolP("yes", "y", false, "accept the defaults for every question not given as a flag")
+	c.Flags().Bool("json", false, "in agent mode, print the questions as JSON")
+	c.Flags().String("branch", "", "local branch to share (default: the current branch)")
+	c.Flags().String("host", share.HostLaptop, "where the session's server runs: laptop or box")
+	c.Flags().Bool("commit-first", true, "when the repo has no commits yet, commit what's here first (env/secret files left out)")
+	c.Flags().String("from", "", "outside a git repo: folder (make this folder a repo and share it) or new (start a new blank app)")
+	c.Flags().String("stack", "", "with --from=new: starter to build from (club stacks lists them)")
+	c.Flags().String("prompt", "", "with --from=new: one line saying what you're building")
+	return c
+}
+
+func runShare(cmd *cobra.Command, _ []string) error {
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	out := cmd.OutOrStdout()
+	agent := share.DetectAgent(os.Getenv, isCharDevice(os.Stdin), isCharDevice(os.Stdout)).Agent
+	if cmd.Flags().Changed("agent") {
+		agent, _ = cmd.Flags().GetBool("agent")
+	}
+	yes, _ := cmd.Flags().GetBool("yes")
+	asJSON, _ := cmd.Flags().GetBool("json")
+
+	wd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	repo, err := share.Inspect(ctx, wd)
+	if err != nil {
+		return err
+	}
+	sit := share.Situation{Repo: repo, BoxesOff: boxesOff(ctx, cmd)}
+	ans, set, err := shareAnswers(cmd, sit)
+	if err != nil {
+		return err
+	}
+	preview := share.PreviewShare(ctx, repo, ans.Branch)
+	hint := share.UncommittedHint(repo.Uncommitted)
+	invoked := os.Getenv(shareInvokedEnv)
+	if invoked == "" {
+		invoked = "club share"
+	}
+
+	switch {
+	case yes:
+	case agent:
+		if len(sit.Unanswered(set)) > 0 {
+			if asJSON {
+				fmt.Fprint(out, share.AgentJSON(sit, invoked, preview, hint))
+			} else {
+				fmt.Fprint(out, share.AgentBlock(sit, invoked, preview, hint))
+			}
+			return nil
+		}
+	default:
+		fmt.Fprint(out, share.HumanPrompt(sit, preview, hint))
+		line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		reply, err := share.ParseReply(sit, ans, line)
+		if err != nil {
+			return err
+		}
+		if reply.Cancel {
+			fmt.Fprintln(out, "cancelled — nothing was started")
+			return nil
+		}
+		ans = reply.Answers
+	}
+	if ans.Host == share.HostBox && sit.BoxesOff != "" {
+		return fmt.Errorf("hosted boxes are unavailable right now: %s — rerun with --host=laptop", sit.BoxesOff)
+	}
+
+	base := []string{}
+	if controlFlag != "" {
+		base = append(base, "--control", controlFlag)
+	}
+	if ans.Host == share.HostBox {
+		base = append(base, "--box")
+	}
+	if agent {
+		base = append(base, "--no-console")
+	}
+
+	if !repo.IsRepo && ans.From == share.FromNew {
+		args := base
+		if ans.Stack != "" {
+			args = append(args, "--stack", ans.Stack)
+		}
+		if ans.Prompt != "" {
+			args = append(args, "--prompt", ans.Prompt)
+		}
+		if agent || ans.Stack != "" || ans.Prompt != "" {
+			args = append(args, "--interactive=false")
+		}
+		return delegateRoot(ctx, cmd, args)
+	}
+
+	if !repo.HasCommits {
+		if !ans.CommitFirst {
+			return plainError("a session starts from a commit, and this folder has none — rerun with --commit-first, or commit yourself first")
+		}
+		var prep share.Prepared
+		repo, prep, err = share.CommitFirst(ctx, repo)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "committed %d files in %s\n", prep.Committed, repo.Root)
+		if len(prep.Ignored) > 0 {
+			fmt.Fprintf(out, "added to .gitignore: %s\n", strings.Join(prep.Ignored, ", "))
+		}
+		ans.Branch = repo.DefaultBranch()
+	}
+
+	ex, err := share.Export(ctx, repo, ans.Branch)
+	if err != nil {
+		return err
+	}
+	defer ex.Cleanup()
+	shared := share.Preview{Branch: ans.Branch, Files: ex.Files, LeftOut: mergeSorted(ex.LeftOut, share.LocalSecrets(ctx, repo))}
+	fmt.Fprintf(out, "sharing %s\n", shared.Summary())
+	if n := shared.SecretNote(); n != "" {
+		fmt.Fprintln(out, n)
+	}
+	if hint != "" {
+		fmt.Fprintln(out, hint)
+	}
+	fmt.Fprintln(out)
+	return delegateRoot(ctx, cmd, append(base, "--seed", ex.Dir, "--interactive=false"))
+}
+
+func shareAnswers(cmd *cobra.Command, sit share.Situation) (share.Answers, map[string]bool, error) {
+	a := sit.Defaults()
+	set := map[string]bool{}
+	for _, f := range []string{"branch", "host", "commit-first", "from", "stack", "prompt"} {
+		set[f] = cmd.Flags().Changed(f)
+	}
+	if set["branch"] {
+		a.Branch, _ = cmd.Flags().GetString("branch")
+		if !sit.Repo.HasBranch(a.Branch) {
+			return a, set, fmt.Errorf("--branch %s: no such local branch (have: %s)", a.Branch, strings.Join(sit.Repo.Branches, ", "))
+		}
+	}
+	if set["host"] {
+		a.Host, _ = cmd.Flags().GetString("host")
+		if a.Host != share.HostLaptop && a.Host != share.HostBox {
+			return a, set, fmt.Errorf("--host %s: want laptop or box", a.Host)
+		}
+	}
+	if set["commit-first"] {
+		a.CommitFirst, _ = cmd.Flags().GetBool("commit-first")
+	}
+	if set["from"] {
+		a.From, _ = cmd.Flags().GetString("from")
+		if a.From != share.FromFolder && a.From != share.FromNew {
+			return a, set, fmt.Errorf("--from %s: want folder or new", a.From)
+		}
+		if sit.Repo.IsRepo {
+			return a, set, fmt.Errorf("--from only applies outside a git repo, and %s is one", sit.Repo.Root)
+		}
+	}
+	a.Stack, _ = cmd.Flags().GetString("stack")
+	a.Prompt, _ = cmd.Flags().GetString("prompt")
+	if (a.Stack != "" || a.Prompt != "") && sit.Repo.IsRepo {
+		return a, set, fmt.Errorf("--stack and --prompt start a new blank app; this folder is already a repo (run `club --stack` elsewhere for a new app)")
+	}
+	if a.Stack != "" || a.Prompt != "" {
+		if set["from"] && a.From != share.FromNew {
+			return a, set, errors.New("--stack and --prompt go with --from=new")
+		}
+		a.From, set["from"] = share.FromNew, true
+	}
+	return a, set, nil
+}
+
+func boxesOff(ctx context.Context, cmd *cobra.Command) string {
+	hctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	h, err := controlClient(cmd).Health(hctx)
+	if err != nil {
+		return ""
+	}
+	if h.Boxes == controlplane.BoxesOff || h.Boxes == controlplane.BoxesFull {
+		if h.BoxesReason != "" {
+			return h.BoxesReason
+		}
+		return "none free"
+	}
+	return ""
+}
+
+var shareDelegate func(args []string) error
+
+func delegateRoot(ctx context.Context, cmd *cobra.Command, args []string) error {
+	if shareDelegate != nil {
+		return shareDelegate(args)
+	}
+	root := NewRootCmd()
+	root.SetArgs(args)
+	root.SetIn(cmd.InOrStdin())
+	root.SetOut(cmd.OutOrStdout())
+	root.SetErr(cmd.ErrOrStderr())
+	return root.ExecuteContext(ctx)
+}
+
+func mergeSorted(a, b []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range append(append([]string{}, a...), b...) {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}

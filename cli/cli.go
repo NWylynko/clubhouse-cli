@@ -62,6 +62,8 @@ const agentHelp = `For coding agents (no terminal): start in the background with
 a log file. Your club keeps running for the whole session, so never start it in
 the foreground of a tool call.
 
+  Share: club share --agent   shares the repo you're in with your team: prints the
+         questions with their defaults and the exact command to rerun with answers.
   Start: nohup club --no-console --prompt "what we're building" > club.log 2>&1 &
          The PIN is on the log line "session minted as <PIN>"; the session is
          ready at "session <PIN> live".
@@ -256,7 +258,7 @@ func NewRootCmd() *cobra.Command {
 		RunE:  runUpdate,
 	}
 
-	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newBriefCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd(), newResumeCmd(), newDemoCmd())
+	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newBriefCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd(), newResumeCmd(), newDemoCmd(), newShareCmd())
 	return root
 }
 
