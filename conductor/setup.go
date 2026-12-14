@@ -135,6 +135,13 @@ func (s *Setup) Tick(ctx context.Context) error {
 	if s.waiting(ctx) {
 		return nil
 	}
+	if err := s.Host.Refresh(ctx); err != nil {
+		setupLog.Debugf("not starting setup yet: could not check main for %s: %v", MarkerFile, err)
+		return nil
+	}
+	if s.marked(ctx) {
+		return nil
+	}
 
 	files := s.projectFiles(ctx)
 	mode := "scaffold"
