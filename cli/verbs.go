@@ -1319,6 +1319,6 @@ func seedRepoFlags(cmd *cobra.Command) (string, string) {
 func noSessionText(pin string) string {
 	return fmt.Sprintf("  can't join %s: the PIN is wrong, expired, or the session isn't letting people in.\n"+
 		"  double-check it with whoever shared it — a PIN stops working when its session ends, until a member\n"+
-		"  brings it back with `club resume`.\n"+
-		"  starting your own session instead? just run `club`.", pin)
+		"  brings it back with `%s`.\n"+
+		"  starting your own session instead? just run `club`.", pin, update.Club("resume"))
 }

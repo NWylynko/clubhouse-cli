@@ -14,6 +14,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/joindaemon"
 	"github.com/nwylynko/clubhouse-cli/session"
 	"github.com/nwylynko/clubhouse-cli/share"
+	"github.com/nwylynko/clubhouse-cli/update"
 	"github.com/spf13/cobra"
 )
 
@@ -54,7 +55,7 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 	out := cmd.OutOrStdout()
 	s, err := session.Load(pin)
 	if err != nil {
-		return fmt.Errorf("this folder was shared to session %s, which isn't on this machine any more (%v) — `club share` starts a new one", pin, err)
+		return fmt.Errorf("this folder was shared to session %s, which isn't on this machine any more (%v) — `"+update.Club("share")+"` starts a new one", pin, err)
 	}
 	p := session.ForPin(pin)
 	work := workDir(p)
@@ -74,7 +75,7 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 			files := strings.Join(undone, ", ")
 			if yes, _ := cmd.Flags().GetBool("yes"); !yes {
 				return plainError(fmt.Sprintf("nothing was synced: this sync would remove your earlier synced changes to %s from the session (they're no longer in this folder), "+
-					"even if teammates built on them. If you didn't mean to discard them, `git stash pop` or redo them first. To remove them for the team too, `club sync --yes`.", files))
+					"even if teammates built on them. If you didn't mean to discard them, `git stash pop` or redo them first. To remove them for the team too, `"+update.Club("sync --yes")+"`.", files))
 			}
 			fmt.Fprintf(out, "this removes your earlier synced changes to %s from the session, as --yes asked\n", files)
 		}
@@ -98,7 +99,7 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 		} else if len(secrets) > 0 {
 			_ = sbGit.Run(ctx, work, "update-ref", "-d", share.IncomingRef)
 			return fmt.Errorf("nothing was synced: %s is in a commit you made since the session started, and syncing your history would share it with the team. "+
-				"Take it out of those commits, then `club sync` again", strings.Join(secrets, ", "))
+				"Take it out of those commits, then `"+update.Club("sync")+"` again", strings.Join(secrets, ", "))
 		}
 		if err := share.MergeIncoming(ctx, work, id); err != nil {
 			return err
@@ -121,7 +122,7 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 	}
 
 	if !src.TwoWay {
-		fmt.Fprintf(out, "your changes are shared. Sync is one-way here: teammates' merged work is in `club open` (%s)\n", work)
+		fmt.Fprintf(out, "your changes are shared. Sync is one-way here: teammates' merged work is in `"+update.Club("open")+"` (%s)\n", work)
 		return nil
 	}
 	d, err := share.MergeDown(ctx, src.Dir, work, "refs/remotes/origin/main", pin, snap.Commit, sourceResolver(ctx))

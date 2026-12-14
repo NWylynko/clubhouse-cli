@@ -15,6 +15,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/joindaemon"
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/share"
+	"github.com/nwylynko/clubhouse-cli/update"
 	"github.com/spf13/cobra"
 )
 
@@ -83,7 +84,7 @@ func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
 			fmt.Fprintf(out, "\n  conductor off here: %s\n", hoststart.NoConductorWarning)
 		}
 		if req.source.Dir != "" && !req.thenBox {
-			fmt.Fprintf(out, "\n%s\n", BoxUpgradeHint)
+			fmt.Fprintf(out, "\n%s\n", BoxUpgradeHint())
 		}
 
 		if req.wizard {
@@ -104,7 +105,7 @@ func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
 		}
 		log := logx.New("start")
 		log.Infof("session %s live — git=%s control=%s", pin, gitURL, client.Base)
-		log.Infof("edit here: %s (branch %s) — then `club sync`", j.Paths.Work, j.Session.Branch)
+		log.Infof("edit here: %s (branch %s) — then `"+update.Club("sync")+"`", j.Paths.Work, j.Session.Branch)
 		if req.thenBox {
 			go thenHostedBox(ctx, log, client, pin)
 		}
@@ -139,7 +140,7 @@ func recordSource(out io.Writer, sessionRoot string, src share.Source) {
 		return
 	}
 	if err := share.SaveSource(sessionRoot, src); err != nil {
-		fmt.Fprintf(out, "warning: `club sync` won't work from %s: %v\n", src.Dir, err)
+		fmt.Fprintf(out, "warning: `"+update.Club("sync")+"` won't work from %s: %v\n", src.Dir, err)
 	}
 }
 

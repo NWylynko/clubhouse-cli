@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/update"
 )
 
 const (
@@ -69,7 +70,7 @@ func (s Situation) Questions() []Question {
 				"new: starts a new blank app from a starter instead (see --stack and --prompt)",
 			},
 		}, Question{
-			Flag: "--stack", Ask: "Which starter to build the new app from (`club stacks` lists them)?",
+			Flag: "--stack", Ask: "Which starter to build the new app from (`" + update.Club("stacks") + "` lists them)?",
 			Default: "", Only: "--from=new",
 		}, Question{
 			Flag: "--prompt", Ask: "One line saying what you're building.",

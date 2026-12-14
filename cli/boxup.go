@@ -13,12 +13,15 @@ import (
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/update"
 	"github.com/spf13/cobra"
 )
 
 const hostedBoxWait = 10 * time.Minute
 
-const BoxUpgradeHint = "want it to keep running when your laptop closes? `club box add` moves it onto a hosted box"
+func BoxUpgradeHint() string {
+	return "want it to keep running when your laptop closes? `" + update.Club("box add") + "` moves it onto a hosted box"
+}
 
 func runHostedBoxAdd(cmd *cobra.Command) error {
 	pin := resolvePin(cmd)
@@ -33,7 +36,7 @@ func runHostedBoxAdd(cmd *cobra.Command) error {
 func thenHostedBox(ctx context.Context, log *logx.Logger, client *controlplane.Client, pin string) {
 	w := &logLines{log: log}
 	if err := moveOntoHostedBox(ctx, w, client, pin); err != nil && ctx.Err() == nil {
-		log.Infof("the session keeps running on this laptop: %v — `club box add` tries again", err)
+		log.Infof("the session keeps running on this laptop: %v — `%s` tries again", err, update.Club("box add"))
 	}
 	w.flush()
 }

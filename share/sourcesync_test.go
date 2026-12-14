@@ -16,6 +16,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/conductor"
 	"github.com/nwylynko/clubhouse-cli/contracts"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/update"
 )
 
 const myAgents = "# My project\n\nUse pnpm.\n"
@@ -641,5 +642,31 @@ func TestTheNotSyncedLineStaysShort(t *testing.T) {
 	got := NotSyncedLine([]string{"a", "b", "c", "d", "e", "f", "g"})
 	if got != "not synced: 7 new files: a, b, c, d, e and 2 more — `git add` them to share them" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestThroughNpxEveryHintNamesTheCommandThatRuns(t *testing.T) {
+	ctx := context.Background()
+	s := newTwoWaySession(t)
+	gitIn(t, s.src, "checkout", "-q", "-b", "experiment")
+
+	t.Setenv(update.InvokedEnv, "npx clubhouse.sh")
+	branch := CheckBranch(ctx, s.source)
+	for name, got := range map[string]string{
+		"two-way start hint": SyncHint(1, true),
+		"one-way start hint": SyncHint(0, false),
+		"wrong branch":       fmt.Sprint(branch),
+	} {
+		if strings.Contains(got, "`club ") || !strings.Contains(got, "`npx clubhouse.sh ") {
+			t.Errorf("%s, run through npx, must name npx clubhouse.sh, not club: %q", name, got)
+		}
+	}
+	if !strings.Contains(SyncHint(0, false), "`npx clubhouse.sh open`") {
+		t.Errorf("one-way hint: %q", SyncHint(0, false))
+	}
+
+	t.Setenv(update.InvokedEnv, "clubhouse.sh")
+	if got := SyncHint(0, true); !strings.Contains(got, "`club sync`") {
+		t.Errorf("an npm -g install has club on PATH, so the hint says club: %q", got)
 	}
 }

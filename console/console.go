@@ -349,7 +349,7 @@ func (m *Model) View() string {
 	var b strings.Builder
 	b.WriteString(m.tabBar() + "\n")
 	if m.sess.Demo != nil {
-		b.WriteString(styleWarn.Render("DEMO MODE — `club sync` is refused until `club demo off`") + "\n")
+		b.WriteString(styleWarn.Render("DEMO MODE — `"+update.Club("sync")+"` is refused until `"+update.Club("demo off")+"`") + "\n")
 	}
 	switch tab := m.tabs[m.tab]; tab {
 	case tabDashboard:
@@ -441,7 +441,7 @@ func (m *Model) dashboard() string {
 	}
 	if m.opt.WorkPath != "" {
 		fmt.Fprintf(&b, "  workspace %s\n", m.opt.WorkPath)
-		fmt.Fprintf(&b, "            club open — new terminal\n")
+		fmt.Fprintf(&b, "            %s — new terminal\n", update.Club("open"))
 	}
 	if url := m.devURL; url != "" {
 		fmt.Fprintf(&b, "  site      %s\n", url)
