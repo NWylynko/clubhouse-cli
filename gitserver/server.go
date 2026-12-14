@@ -174,7 +174,8 @@ func (s *Server) publishSessionLocked() error {
 	}
 	s.sessionURL = sessionnet.FormatURL(s.Session.PIN, "git", name)
 	s.sessionDirect = sessionnet.DirectAddr(sln)
-	go func() { _ = s.srv.Serve(sln) }()
+	srv := s.srv
+	go func() { _ = srv.Serve(sln) }()
 	return nil
 }
 
