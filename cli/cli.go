@@ -151,7 +151,8 @@ func NewRootCmd() *cobra.Command {
 		Short: "Pull + integrate the latest main, then push your finished work (run at each task boundary)",
 		Long: "Pull + integrate the latest main, then push your finished work (run at each task boundary).\n\n" +
 			"In a folder you shared with `club share`, it carries your commits and uncommitted changes up\n" +
-			"(env/secret files left out), syncs, then merges teammates' work into your current branch with a\n" +
+			"(env/secret files left out; new files only once you `git add` them, and it lists the ones it left),\n" +
+			"syncs, then merges teammates' work into your current branch with a\n" +
 			"normal git merge. It never resets or rewrites your history. It stops and says why if you're on\n" +
 			"another branch, teammates changed files you have uncommitted edits in, or the sync would take back\n" +
 			"changes you synced earlier (you discarded them here; --yes to remove them for the team too).\n" +

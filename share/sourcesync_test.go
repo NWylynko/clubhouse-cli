@@ -336,6 +336,7 @@ func TestOneWaySyncCarriesChangesUpAndNeverTouchesTheFolder(t *testing.T) {
 	src2 := Source{Dir: src, Branch: "main", Base: tip}
 
 	writeFiles(t, src, map[string]string{"a.js": "a edited\n", "c.js": "c\n", ".env": "CHANGED=1\n"})
+	gitIn(t, src, "add", "c.js")
 	before := folderState(t, src)
 	snap, err := TakeSnapshot(ctx, src, "")
 	if err != nil {
@@ -548,6 +549,7 @@ func TestDiscardingSyncedEditsLocallyIsCaughtBeforeTheyLeaveTheSession(t *testin
 	ctx := context.Background()
 	s := newTwoWaySession(t)
 	writeFiles(t, s.src, map[string]string{"b.js": "b v1\n", "new.js": "new\n"})
+	gitIn(t, s.src, "add", "new.js")
 	mustSync(t, s)
 	mergerLands(t, s.work)
 	teammateLands(t, s.bare, "t.js", "builds on b v1\n")
@@ -596,5 +598,48 @@ func TestWithoutTheCheckADiscardTravelsUpAndRemovesTheEditFromTheSession(t *test
 
 	if body, _ := os.ReadFile(filepath.Join(s.work, "b.js")); string(body) != "b\n" {
 		t.Fatalf("session b.js = %q", body)
+	}
+}
+
+func TestSyncLeavesNewUntrackedFilesOutAndSaysWhich(t *testing.T) {
+	s := newTwoWaySession(t)
+	writeFiles(t, s.src, map[string]string{"b.js": "b edited\n", "added.js": "added\n", "club.log": "log\n", "scratch/notes.txt": "notes\n", ".npmrc": "//r/:_authToken=x\n"})
+	gitIn(t, s.src, "add", "added.js")
+	gitIn(t, s.src, "mv", "a.js", "moved.js")
+	before := folderState(t, s.src)
+
+	snap := up(t, s)
+
+	if after := folderState(t, s.src); after != before {
+		t.Fatal("syncing up changed the source folder")
+	}
+	for rel, want := range map[string]string{"b.js": "b edited\n", "added.js": "added\n", "moved.js": "a\n"} {
+		if body, _ := os.ReadFile(filepath.Join(s.work, rel)); string(body) != want {
+			t.Fatalf("%s in the session = %q, want %q", rel, body, want)
+		}
+	}
+	for _, rel := range []string{"club.log", "scratch/notes.txt", ".npmrc", "a.js"} {
+		if _, err := os.Stat(filepath.Join(s.work, rel)); err == nil {
+			t.Fatalf("untracked %s reached the session", rel)
+		}
+	}
+	if !reflect.DeepEqual(snap.NotSynced, []string{"club.log", "scratch/notes.txt"}) || !reflect.DeepEqual(snap.LeftOut, []string{".npmrc"}) {
+		t.Fatalf("not synced %v, left out %v", snap.NotSynced, snap.LeftOut)
+	}
+	if got := NotSyncedLine(snap.NotSynced); got != "not synced: 2 new files: club.log, scratch/notes.txt — `git add` them to share them" {
+		t.Fatalf("line %q", got)
+	}
+}
+
+func TestTheNotSyncedLineStaysShort(t *testing.T) {
+	if got := NotSyncedLine(nil); got != "" {
+		t.Fatalf("%q", got)
+	}
+	if got := NotSyncedLine([]string{"a"}); got != "not synced: 1 new file: a — `git add` it to share it" {
+		t.Fatalf("%q", got)
+	}
+	got := NotSyncedLine([]string{"a", "b", "c", "d", "e", "f", "g"})
+	if got != "not synced: 7 new files: a, b, c, d, e and 2 more — `git add` them to share them" {
+		t.Fatalf("%q", got)
 	}
 }
