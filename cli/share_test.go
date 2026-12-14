@@ -149,16 +149,23 @@ func TestShareFallsBackToACopyWhenASecretWasEverCommittedAndSaysWhich(t *testing
 	if !hasArg(calls[0].args, "--source-base") || !strings.Contains(out, "Sync is one-way here") || strings.Contains(out, "comes back") {
 		t.Fatalf("a copy seed records a base and says sync is one-way: %v\n%s", calls[0].args, out)
 	}
+	_, calls = runShareCmd(t, "", "--agent", "--yes", "--host=box")
+	if len(calls) != 1 || !hasArg(calls[0].args, "--seed") || !hasArg(calls[0].args, "--box") || hasArg(calls[0].args, "--then-box") {
+		t.Fatalf("with a secret in the history, a box starts on the box from the copy: %v", calls)
+	}
 }
 
-func TestSharePromptsAPersonOnceAndBForBoxHostsOnABox(t *testing.T) {
+func TestSharePromptsAPersonOnceAndBStartsHereWithHistoryThenMovesToABox(t *testing.T) {
 	shareRepo(t)
 	out, calls := runShareCmd(t, "b\n", "--agent=false")
-	if !strings.Contains(out, "Start a Clubhouse session from this folder?") || len(calls) != 1 || !hasArg(calls[0].args, "--box") {
+	if !strings.Contains(out, "Start a Clubhouse session from this folder?") || len(calls) != 1 {
 		t.Fatalf("calls %v\n%s", calls, out)
 	}
-	if !hasArg(calls[0].args, "--seed") || !strings.Contains(out, "On a hosted box the session starts from a copy of the files") {
-		t.Fatalf("a hosted box starts from a copy and says so: %v\n%s", calls[0].args, out)
+	if !hasArg(calls[0].args, "--seed-repo") || !hasArg(calls[0].args, "--then-box") || hasArg(calls[0].args, "--box") || hasArg(calls[0].args, "--seed") {
+		t.Fatalf("a box starts here with the history, then moves: %v", calls[0].args)
+	}
+	if !strings.Contains(out, share.ThenBoxLine) || !strings.Contains(out, "teammates' merged work comes back into this folder") {
+		t.Fatalf("it says so, and sync stays two-way:\n%s", out)
 	}
 	if hasArg(calls[0].args, "--no-console") {
 		t.Fatal("a person gets the live console")
@@ -187,5 +194,35 @@ func TestSyncInASharedFolderWhoseSessionIsGoneSaysSo(t *testing.T) {
 	code, out, errb := run("sync")
 	if code == 0 || !strings.Contains(out+errb, "shared to session gone12, which isn't on this machine any more") {
 		t.Fatalf("exit %d:\n%s%s", code, out, errb)
+	}
+}
+
+func TestSyncInASharedFolderRefusesToTakeBackEditsYouDiscardedUnlessToldTo(t *testing.T) {
+	dir := shareRepo(t)
+	if err := (session.Session{PIN: "und123"}).Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte("synced edit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := share.TakeSnapshot(context.Background(), dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := share.SaveSource(session.ForPin("und123").Root, share.Source{Dir: dir, Branch: "main", TwoWay: true, Snapshot: snap.Commit}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errb := run("sync")
+	if code == 0 || !strings.Contains(out+errb, "would remove your earlier synced changes to index.js") || !strings.Contains(out+errb, "club sync --yes") {
+		t.Fatalf("exit %d:\n%s%s", code, out, errb)
+	}
+
+	_, out, errb = run("sync", "--yes")
+	if !strings.Contains(out+errb, "this removes your earlier synced changes to index.js from the session, as --yes asked") {
+		t.Fatalf("with --yes it says so and goes on:\n%s%s", out, errb)
 	}
 }

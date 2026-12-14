@@ -1,15 +1,18 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
+	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/spf13/cobra"
 )
 
@@ -24,9 +27,42 @@ func runHostedBoxAdd(cmd *cobra.Command) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	out := cmd.OutOrStdout()
-	client := controlClient(cmd)
+	return moveOntoHostedBox(ctx, cmd.OutOrStdout(), controlClient(cmd), pin)
+}
 
+func thenHostedBox(ctx context.Context, log *logx.Logger, client *controlplane.Client, pin string) {
+	w := &logLines{log: log}
+	if err := moveOntoHostedBox(ctx, w, client, pin); err != nil && ctx.Err() == nil {
+		log.Infof("the session keeps running on this laptop: %v — `club box add` tries again", err)
+	}
+	w.flush()
+}
+
+type logLines struct {
+	log *logx.Logger
+	buf []byte
+}
+
+func (w *logLines) Write(p []byte) (int, error) {
+	w.buf = append(w.buf, p...)
+	for {
+		i := bytes.IndexByte(w.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		w.log.Infof("%s", w.buf[:i])
+		w.buf = w.buf[i+1:]
+	}
+}
+
+func (w *logLines) flush() {
+	if len(w.buf) > 0 {
+		w.log.Infof("%s", w.buf)
+		w.buf = nil
+	}
+}
+
+func moveOntoHostedBox(ctx context.Context, out io.Writer, client *controlplane.Client, pin string) error {
 	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	h, err := client.Health(hctx)
 	cancel()

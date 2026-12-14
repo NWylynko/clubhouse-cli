@@ -30,6 +30,7 @@ type startRequest struct {
 	seedRepo   string
 	seedBranch string
 	source     share.Source
+	thenBox    bool
 	cond       string
 	model      string
 	install    []string
@@ -81,6 +82,9 @@ func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
 		if joindaemon.UsableHarness(ctx) == "" && testHooks().SetupAgent == nil {
 			fmt.Fprintf(out, "\n  conductor off here: %s\n", hoststart.NoConductorWarning)
 		}
+		if req.source.Dir != "" && !req.thenBox {
+			fmt.Fprintf(out, "\n%s\n", BoxUpgradeHint)
+		}
 
 		if req.wizard {
 			setup, err := canonical.OpenRemote(ctx, filepath.Join(j.Paths.Root, ".scratch", "setup"), pin, gitURL)
@@ -101,6 +105,9 @@ func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
 		log := logx.New("start")
 		log.Infof("session %s live — git=%s control=%s", pin, gitURL, client.Base)
 		log.Infof("edit here: %s (branch %s) — then `club sync`", j.Paths.Work, j.Session.Branch)
+		if req.thenBox {
+			go thenHostedBox(ctx, log, client, pin)
+		}
 		select {
 		case <-signalled(ctx):
 		case <-j.Done():
