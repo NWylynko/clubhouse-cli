@@ -7,6 +7,7 @@ import (
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/update"
 )
 
 func LogEvents(events []controlplane.Event) {
@@ -25,7 +26,7 @@ func LogEvents(events []controlplane.Event) {
 			if note := controlplane.SignInNote(verified); note != "" {
 				who += " (" + note + ")"
 			}
-			log.Infof("join request from %s — `club members accept %s`", who, payload(e, "id"))
+			log.Infof("join request from %s — `%s`", who, update.Club("members accept "+payload(e, "id")))
 		case "member.declined":
 			log.Infof("join request from %s declined", payload(e, "name"))
 		case controlplane.EventMemberWithdrawn:

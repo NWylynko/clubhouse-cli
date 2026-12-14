@@ -10,10 +10,13 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/nwylynko/clubhouse-cli/controlplane"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/session"
 	"github.com/nwylynko/clubhouse-cli/share"
+	"github.com/nwylynko/clubhouse-cli/update"
 )
 
 type delegated struct {
@@ -25,7 +28,7 @@ func shareRepo(t *testing.T) string {
 	t.Helper()
 	t.Setenv("CLUB_HOME", t.TempDir())
 	t.Setenv("CLUB_PIN", "")
-	t.Setenv(shareInvokedEnv, "")
+	t.Setenv(update.InvokedEnv, "")
 	dir := t.TempDir()
 	id := sbGit.Identity{Name: "t", Email: "t@example.invalid"}
 	g := func(args ...string) {
@@ -117,7 +120,7 @@ const liveSessionScript = `printf 'sharing main · 2 files, with its history\n\n
 
 func TestShareInAgentModeOnAPlainRepoStartsTheSessionInTheBackgroundAndPrintsTheJoinLink(t *testing.T) {
 	dir := shareRepo(t)
-	t.Setenv(shareInvokedEnv, "npx clubhouse.sh")
+	t.Setenv(update.InvokedEnv, "npx clubhouse.sh")
 	bg := fakeBackgroundShare(t, liveSessionScript)
 	out, calls := runShareCmd(t, "", "--agent")
 	if len(calls) != 0 {
@@ -193,7 +196,7 @@ func TestShareInAgentModeAsksForTheBranchInOneSentenceAndStartsNothing(t *testin
 	if err := (&sbGit.Cmd{Dir: dir, Env: id.EnvVars()}).Run(context.Background(), "branch", "feat"); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(shareInvokedEnv, "npx clubhouse.sh")
+	t.Setenv(update.InvokedEnv, "npx clubhouse.sh")
 	bg := fakeBackgroundShare(t, liveSessionScript)
 	out, calls := runShareCmd(t, "", "--agent")
 	if len(calls) != 0 || len(*bg) != 0 {
@@ -344,5 +347,42 @@ func TestSyncInASharedFolderRefusesToTakeBackEditsYouDiscardedUnlessToldTo(t *te
 	_, out, errb = run("sync", "--yes")
 	if !strings.Contains(out+errb, "this removes your earlier synced changes to index.js from the session, as --yes asked") {
 		t.Fatalf("with --yes it says so and goes on:\n%s%s", out, errb)
+	}
+}
+
+func TestShareThroughNpxTellsYouToSyncThroughNpxToo(t *testing.T) {
+	shareRepo(t)
+	t.Setenv(update.InvokedEnv, "npx clubhouse.sh")
+	out, _ := runShareCmd(t, "", "--agent", "--foreground", "--host=laptop")
+	if !strings.Contains(out, "Run `npx clubhouse.sh sync` in this folder") || strings.Contains(out, "`club ") {
+		t.Fatalf("club isn't installed when you came in through npx, so no hint may say `club …`:\n%s", out)
+	}
+}
+
+func TestLeavingASessionStartedThroughNpxSaysHowToComeBackThroughNpx(t *testing.T) {
+	t.Setenv(update.InvokedEnv, "npx clubhouse.sh")
+	now := time.Now()
+	alone := controlplane.Session{PIN: "482913", ExpiresAt: now.Add(2 * time.Hour)}
+	others := controlplane.Session{PIN: "482913", ExpiresAt: now.Add(2 * time.Hour), Members: []controlplane.Member{
+		{Role: controlplane.RoleClient, State: controlplane.MemberAdmitted, Online: true},
+	}}
+	for name, got := range map[string]string{
+		"alone":       farewellText(alone, "/w", now),
+		"others left": farewellText(others, "/w", now),
+	} {
+		if strings.Contains(got, "`club ") || !strings.Contains(got, "`npx clubhouse.sh join 482913`") {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestTheBoxUpgradeHintAfterAnNpxShareNamesNpx(t *testing.T) {
+	t.Setenv(update.InvokedEnv, "npx clubhouse.sh")
+	if got := BoxUpgradeHint(); strings.Contains(got, "`club ") || !strings.Contains(got, "`npx clubhouse.sh box add`") {
+		t.Fatalf("%q", got)
+	}
+	t.Setenv(update.InvokedEnv, "")
+	if got := BoxUpgradeHint(); !strings.Contains(got, "`club box add`") {
+		t.Fatalf("%q", got)
 	}
 }

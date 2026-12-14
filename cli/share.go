@@ -14,10 +14,9 @@ import (
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/share"
+	"github.com/nwylynko/clubhouse-cli/update"
 	"github.com/spf13/cobra"
 )
-
-const shareInvokedEnv = "CLUB_INVOKED_AS"
 
 func newShareCmd() *cobra.Command {
 	c := &cobra.Command{
@@ -86,7 +85,7 @@ func runShare(cmd *cobra.Command, _ []string) error {
 		}
 		hint = share.SyncHint(repo.Uncommitted, twoWay)
 	}
-	invoked := os.Getenv(shareInvokedEnv)
+	invoked := os.Getenv(update.InvokedEnv)
 	if invoked == "" {
 		invoked = "club share"
 	}
@@ -250,7 +249,7 @@ func shareAnswers(cmd *cobra.Command, sit share.Situation) (share.Answers, map[s
 	a.Stack, _ = cmd.Flags().GetString("stack")
 	a.Prompt, _ = cmd.Flags().GetString("prompt")
 	if (a.Stack != "" || a.Prompt != "") && sit.Repo.IsRepo {
-		return a, set, fmt.Errorf("--stack and --prompt start a new blank app; this folder is already a repo (run `club --stack` elsewhere for a new app)")
+		return a, set, fmt.Errorf("--stack and --prompt start a new blank app; this folder is already a repo (run `%s` elsewhere for a new app)", update.Club("--stack"))
 	}
 	if a.Stack != "" || a.Prompt != "" {
 		if set["from"] && a.From != share.FromNew {

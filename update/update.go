@@ -19,6 +19,16 @@ var log = logx.New("update")
 
 var SiteURL = "https://clubhouse.sh"
 
+// InvokedEnv is set by the npm wrapper (npm/bin/clubhouse.js) to how it was run.
+const InvokedEnv = "CLUB_INVOKED_AS"
+
+func Club(args string) string {
+	if os.Getenv(InvokedEnv) == "npx clubhouse.sh" {
+		return "npx clubhouse.sh " + args
+	}
+	return "club " + args
+}
+
 type versionAnswer struct {
 	Latest string `json:"latest"`
 }

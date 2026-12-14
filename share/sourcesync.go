@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/update"
 )
 
 const (
@@ -41,13 +42,13 @@ func CheckBranch(ctx context.Context, src Source) error {
 	cur, err := srcCmd(src.Dir).Output(ctx, "symbolic-ref", "--short", "-q", "HEAD")
 	cur = strings.TrimSpace(cur)
 	if err != nil || cur == "" {
-		return stop("%s is not on a branch (detached HEAD). The session shares %s: run `git switch %s`, then `club sync` again.", src.Dir, src.Branch, src.Branch)
+		return stop("%s is not on a branch (detached HEAD). The session shares %s: run `git switch %s`, then `"+update.Club("sync")+"` again.", src.Dir, src.Branch, src.Branch)
 	}
 	if cur != src.Branch {
-		return stop("you're on %s, and this session shares %s. Nothing was synced. Run `git switch %s`, then `club sync` again.", cur, src.Branch, src.Branch)
+		return stop("you're on %s, and this session shares %s. Nothing was synced. Run `git switch %s`, then `"+update.Club("sync")+"` again.", cur, src.Branch, src.Branch)
 	}
 	if st, err := os.Stat(filepath.Join(src.Dir, ".git", "MERGE_HEAD")); err == nil && !st.IsDir() {
-		return stop("%s is in the middle of a merge. Finish it (resolve and `git commit`) or `git merge --abort`, then `club sync` again.", src.Dir)
+		return stop("%s is in the middle of a merge. Finish it (resolve and `git commit`) or `git merge --abort`, then `"+update.Club("sync")+"` again.", src.Dir)
 	}
 	return nil
 }
@@ -211,7 +212,7 @@ func MergeIncoming(ctx context.Context, work string, id sbGit.Identity) error {
 		files := unmerged(ctx, work)
 		_ = c.Run(ctx, "merge", "--abort")
 		return stop("your folder's changes conflict with work already on your session branch (%s). Nothing was synced. "+
-			"Resolve it in the session's work tree (`club open`), `club sync` there, then `club sync` here again.", strings.Join(files, ", "))
+			"Resolve it in the session's work tree (`"+update.Club("open")+"`), `"+update.Club("sync")+"` there, then `"+update.Club("sync")+"` here again.", strings.Join(files, ", "))
 	}
 	_ = c.Run(ctx, "update-ref", "-d", IncomingRef)
 	return nil
@@ -246,7 +247,7 @@ func ApplyOneWay(ctx context.Context, srcDir, work string, src Source, snap Snap
 	if err := apply.Run(ctx, "apply", "--3way", "--index", "--whitespace=nowarn"); err != nil {
 		files := unmerged(ctx, work)
 		return "", stop("your folder's changes conflict with the session's work in %s. They're applied with conflict markers in the session's work tree "+
-			"(`club open`): resolve them there and `club sync` there. Your own folder was not touched.", strings.Join(files, ", "))
+			"(`"+update.Club("open")+"`): resolve them there and `"+update.Club("sync")+"` there. Your own folder was not touched.", strings.Join(files, ", "))
 	}
 	c := &sbGit.Cmd{Dir: work, Env: id.EnvVars()}
 	if err := c.Run(ctx, "commit", "-q", "-m", "your work from "+filepath.Base(srcDir)); err != nil {
@@ -344,7 +345,7 @@ func MergeDown(ctx context.Context, srcDir, work, mainRef, pin, ours string, res
 	}
 	if touched := sortedKeys(touchedSet); len(touched) > 0 {
 		return d, stop("teammates changed %s, which you have uncommitted edits in. Your changes were synced up; your folder was not updated. "+
-			"Commit your edits (`git commit`), then `club sync` again to merge teammates' work in.", strings.Join(touched, ", "))
+			"Commit your edits (`git commit`), then `"+update.Club("sync")+"` again to merge teammates' work in.", strings.Join(touched, ", "))
 	}
 	msg := "Merge teammates' work from club session " + pin
 	if len(conflicts) == 0 {
@@ -361,7 +362,7 @@ func MergeDown(ctx context.Context, srcDir, work, mainRef, pin, ours string, res
 			next = strings.TrimSpace(sha)
 		}
 		if err := srcCmd(srcDir).Run(ctx, "read-tree", "-m", "-u", head, next); err != nil {
-			return d, stop("git could not bring teammates' work into %s without touching your changes, so nothing was changed. Commit your changes, then `club sync` again.", srcDir)
+			return d, stop("git could not bring teammates' work into %s without touching your changes, so nothing was changed. Commit your changes, then `"+update.Club("sync")+"` again.", srcDir)
 		}
 		if err := srcCmd(srcDir).Run(ctx, "update-ref", "-m", msg, "HEAD", next, head); err != nil {
 			return d, err
@@ -371,7 +372,7 @@ func MergeDown(ctx context.Context, srcDir, work, mainRef, pin, ours string, res
 	}
 	if srcCmd(srcDir).Run(ctx, "diff", "--cached", "--quiet") != nil {
 		return d, stop("teammates' work conflicts with yours in %s, and git can't start a merge while you have staged changes. Nothing was changed. "+
-			"Commit your changes (`git commit`), then `club sync` again.", strings.Join(conflicts, ", "))
+			"Commit your changes (`git commit`), then `"+update.Club("sync")+"` again.", strings.Join(conflicts, ", "))
 	}
 	if from != head {
 		if err := srcCmd(srcDir).Run(ctx, "update-ref", "-m", "club sync: record your synced work", "HEAD", from, head); err != nil {
@@ -412,7 +413,7 @@ func MergeDown(ctx context.Context, srcDir, work, mainRef, pin, ours string, res
 	}
 	d.Conflicted = conflicted
 	return d, stop("teammates' work conflicts with yours in %s. Your folder is mid-merge, with conflict markers in those files. "+
-		"Resolve them and `git commit`, or `git merge --abort` to undo the merge, then `club sync` again.", strings.Join(conflicted, ", "))
+		"Resolve them and `git commit`, or `git merge --abort` to undo the merge, then `"+update.Club("sync")+"` again.", strings.Join(conflicted, ", "))
 }
 
 func keepAside(ctx context.Context, dir, head, ours string, id sbGit.Identity) (string, error) {
@@ -473,9 +474,9 @@ func SyncHint(n int, twoWay bool) string {
 		fmt.Fprintf(&b, "%d uncommitted changes stay on this machine for now. ", n)
 	}
 	if twoWay {
-		b.WriteString("Run `club sync` in this folder when ready, and teammates' merged work comes back into this folder.")
+		b.WriteString("Run `" + update.Club("sync") + "` in this folder when ready, and teammates' merged work comes back into this folder.")
 	} else {
-		b.WriteString("Run `club sync` in this folder when ready to share your changes. Sync is one-way here: teammates' work stays in `club open`.")
+		b.WriteString("Run `" + update.Club("sync") + "` in this folder when ready to share your changes. Sync is one-way here: teammates' work stays in `" + update.Club("open") + "`.")
 	}
 	return b.String()
 }

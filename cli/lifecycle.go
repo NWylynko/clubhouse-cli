@@ -13,6 +13,7 @@ import (
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/session"
+	"github.com/nwylynko/clubhouse-cli/update"
 	"github.com/spf13/cobra"
 )
 
@@ -59,7 +60,7 @@ func runLeave(cmd *cobra.Command, _ []string) error {
 	out := cmd.OutOrStdout()
 	m, running := session.LiveHere(pin)
 	if !running {
-		fmt.Fprintf(out, "nothing of %s is running on this machine, so it is already out. `club join %s` gets you back in.\n", pin, pin)
+		fmt.Fprintf(out, "nothing of %s is running on this machine, so it is already out. `"+update.Club("join %s")+"` gets you back in.\n", pin, pin)
 		return nil
 	}
 	if err := stopDaemon(pin, m.PID, 30*time.Second); err != nil {
@@ -77,7 +78,7 @@ func runEnd(cmd *cobra.Command, _ []string) error {
 	yes, _ := cmd.Flags().GetBool("yes")
 	if !yes {
 		if !isCharDevice(os.Stdin) || !isCharDevice(os.Stdout) {
-			return plainError(fmt.Sprintf("  `club end` ends %s for everyone, so it asks first. Pass --yes to confirm.\n"+
+			return plainError(fmt.Sprintf("  `"+update.Club("end")+"` ends %s for everyone, so it asks first. Pass --yes to confirm.\n"+
 				"  agents: only run it when your human asked you to end the session.", pin))
 		}
 		fmt.Fprint(cmd.OutOrStdout(), endPrompt(pin))
@@ -104,14 +105,14 @@ func runEnd(cmd *cobra.Command, _ []string) error {
 }
 
 func endPrompt(pin string) string {
-	return fmt.Sprintf("End %s for everyone? Every member is disconnected, and nobody can join until a member runs `club resume %s`\n"+
-		"(within 30 days; then everyone else knocks again). [y/N] ", pin, pin)
+	return fmt.Sprintf("End %s for everyone? Every member is disconnected, and nobody can join until a member runs `%s`\n"+
+		"(within 30 days; then everyone else knocks again). [y/N] ", pin, update.Club("resume "+pin))
 }
 
 func endedText(pin, work string) string {
 	return fmt.Sprintf("ended %s. Every member's club stops within seconds, and nobody can join until it's brought back.\n"+
-		"Your copy of the code stays in %s. Within 30 days, `club resume %s` brings the session back from it\n"+
-		"with the same PIN, and everyone else knocks again to get in.\n", pin, work, pin)
+		"Your copy of the code stays in %s. Within 30 days, `%s` brings the session back from it\n"+
+		"with the same PIN, and everyone else knocks again to get in.\n", pin, work, update.Club("resume "+pin))
 }
 
 func stopDaemon(pin string, pid int, wait time.Duration) error {
@@ -143,7 +144,7 @@ func farewell(ctx context.Context, out io.Writer, client *controlplane.Client, p
 	defer cancel()
 	sess, err := client.Session(ctx, pin)
 	if errors.Is(err, controlplane.ErrUnauthorized) || errors.Is(err, controlplane.ErrNoSession) {
-		fmt.Fprintf(out, "%s has ended. Your copy of the code stays in %s, and `club resume %s` brings the session back from it.\n", pin, work, pin)
+		fmt.Fprintf(out, "%s has ended. Your copy of the code stays in %s, and `"+update.Club("resume %s")+"` brings the session back from it.\n", pin, work, pin)
 		return
 	}
 	if err != nil {
@@ -162,13 +163,13 @@ func farewellText(sess controlplane.Session, work string, now time.Time) string 
 	}
 	s := fmt.Sprintf("left %s. Your copy of the code stays in %s.\n", sess.PIN, work)
 	if present > 0 {
-		return s + fmt.Sprintf("%d still in it — `club join %s` gets you back in.\n", present, sess.PIN)
+		return s + fmt.Sprintf("%d still in it — `"+update.Club("join %s")+"` gets you back in.\n", present, sess.PIN)
 	}
 	until := sess.ExpiresAt.Local().Format("15:04")
 	if sess.ExpiresAt.Sub(now) >= 24*time.Hour {
 		until = sess.ExpiresAt.Local().Format("Mon 15:04")
 	}
-	return s + fmt.Sprintf("Nobody is in %s now. Anyone who was in it can come back with `club join %s` until %s,\n"+
-		"and the first one back brings it up again from their copy. `club end` ends it now; after it ends,\n"+
-		"`club resume %s` brings it back from a member's copy.\n", sess.PIN, sess.PIN, until, sess.PIN)
+	return s + fmt.Sprintf("Nobody is in %s now. Anyone who was in it can come back with `"+update.Club("join %s")+"` until %s,\n"+
+		"and the first one back brings it up again from their copy. `"+update.Club("end")+"` ends it now; after it ends,\n"+
+		"`"+update.Club("resume %s")+"` brings it back from a member's copy.\n", sess.PIN, sess.PIN, until, sess.PIN)
 }
