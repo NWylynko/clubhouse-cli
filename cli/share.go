@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
+	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/share"
 	"github.com/spf13/cobra"
 )
@@ -71,6 +72,15 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	}
 	preview := share.PreviewShare(ctx, repo, ans.Branch)
 	hint := share.UncommittedHint(repo.Uncommitted)
+	if agent && !yes {
+		twoWay := ans.Host != share.HostBox
+		if repo.IsRepo && repo.HasCommits {
+			if c, err := share.SecretsInHistory(ctx, repo, ans.Branch); err == nil && len(c) > 0 {
+				twoWay = false
+			}
+		}
+		hint = share.SyncHint(repo.Uncommitted, twoWay)
+	}
 	invoked := os.Getenv(shareInvokedEnv)
 	if invoked == "" {
 		invoked = "club share"
@@ -155,8 +165,9 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	if ans.Host != share.HostBox && len(committed) == 0 {
 		shared := share.PreviewShare(ctx, repo, ans.Branch)
 		fmt.Fprintf(out, "sharing %s, with its history\n", shared.Summary())
-		printShareNotes(out, shared, hint)
-		return delegateRoot(ctx, cmd, append(base, "--seed-repo", repo.Root, "--seed-branch", ans.Branch, "--interactive=false"))
+		printShareNotes(out, shared, share.SyncHint(repo.Uncommitted, true))
+		return delegateRoot(ctx, cmd, append(base, "--seed-repo", repo.Root, "--seed-branch", ans.Branch,
+			"--source-folder", repo.Root, "--source-branch", ans.Branch, "--interactive=false"))
 	}
 
 	ex, err := share.Export(ctx, repo, ans.Branch)
@@ -167,8 +178,13 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	shared := share.Preview{Branch: ans.Branch, Files: ex.Files, LeftOut: mergeSorted(ex.LeftOut, share.LocalSecrets(ctx, repo))}
 	fmt.Fprintf(out, "sharing %s\n", shared.Summary())
 	fmt.Fprintln(out, share.CopySeedLine(ans.Host == share.HostBox, committed))
-	printShareNotes(out, shared, hint)
-	return delegateRoot(ctx, cmd, append(base, "--seed", ex.Dir, "--interactive=false"))
+	printShareNotes(out, shared, share.SyncHint(repo.Uncommitted, false))
+	tip, err := sbGit.Output(ctx, repo.Root, "rev-parse", "refs/heads/"+ans.Branch)
+	if err != nil {
+		return err
+	}
+	return delegateRoot(ctx, cmd, append(base, "--seed", ex.Dir, "--source-folder", repo.Root, "--source-branch", ans.Branch,
+		"--source-base", strings.TrimSpace(tip), "--interactive=false"))
 }
 
 func printShareNotes(out io.Writer, p share.Preview, hint string) {

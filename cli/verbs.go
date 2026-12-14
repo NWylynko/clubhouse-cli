@@ -180,7 +180,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 	if cmd.Name() != "_host" && !serveOnly && !takeover {
 		req := startRequest{
 			plan: plan, wizard: wizard, once: once, pin: pin, seed: seed, seedURL: seedURL,
-			seedRepo: seedRepo, seedBranch: seedBranch,
+			seedRepo: seedRepo, seedBranch: seedBranch, source: sourceFlags(cmd, seedRepo, seedBranch),
 			cond: cond, model: modelStr,
 			install: strings.Fields(installCmd), dev: strings.Fields(devCmd),
 		}
@@ -492,11 +492,18 @@ func waitForSignal(ctx context.Context) {
 }
 
 func runSync(cmd *cobra.Command, _ []string) error {
+	if pin, src, ok := sourceSession(cmd); ok {
+		return runSourceSync(cmd, pin, src)
+	}
 	s, p, err := sessionCtx(cmd)
 	if err != nil {
 		return err
 	}
 	intent, _ := cmd.Flags().GetString("intent")
+	return syncWorkTree(cmd, s, p, intent)
+}
+
+func syncWorkTree(cmd *cobra.Command, s session.Session, p session.Paths, intent string) error {
 	id := sbGit.SessionIdentity(s.Branch, s.PIN)
 	if s.Branch == "" {
 		id = sbGit.SessionIdentity("agent", s.PIN)

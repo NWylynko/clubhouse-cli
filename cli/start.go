@@ -14,6 +14,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/hoststart"
 	"github.com/nwylynko/clubhouse-cli/joindaemon"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/share"
 	"github.com/spf13/cobra"
 )
 
@@ -28,6 +29,7 @@ type startRequest struct {
 	seedURL    string
 	seedRepo   string
 	seedBranch string
+	source     share.Source
 	cond       string
 	model      string
 	install    []string
@@ -54,6 +56,7 @@ func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
 			return err
 		}
 		pin = created.PIN
+		recordSource(out, created.Paths.Root, req.source)
 		ann.Announce(console.MemberMsg{PIN: pin})
 
 		j, err := joindaemon.Join(ctx, joindaemon.Options{PIN: pin, Name: name, Control: client})
@@ -122,4 +125,26 @@ func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
 		farewell(context.Background(), cmd.OutOrStdout(), client, pin)
 	}
 	return err
+}
+
+func recordSource(out io.Writer, sessionRoot string, src share.Source) {
+	if src.Dir == "" {
+		return
+	}
+	if err := share.SaveSource(sessionRoot, src); err != nil {
+		fmt.Fprintf(out, "warning: `club sync` won't work from %s: %v\n", src.Dir, err)
+	}
+}
+
+func sourceFlags(cmd *cobra.Command, seedRepo, seedBranch string) share.Source {
+	if cmd.Flags().Lookup("source-folder") == nil {
+		return share.Source{}
+	}
+	dir, _ := cmd.Flags().GetString("source-folder")
+	if dir == "" {
+		return share.Source{}
+	}
+	branch, _ := cmd.Flags().GetString("source-branch")
+	base, _ := cmd.Flags().GetString("source-base")
+	return share.Source{Dir: dir, Branch: branch, Base: base, TwoWay: seedRepo != "" && seedBranch == branch}
 }

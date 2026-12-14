@@ -188,9 +188,9 @@ func UncommittedHint(n int) string {
 	case 0:
 		return ""
 	case 1:
-		return "1 uncommitted change stays on this machine and is not shared."
+		return "1 uncommitted change stays on this machine for now."
 	default:
-		return fmt.Sprintf("%d uncommitted changes stay on this machine and are not shared.", n)
+		return fmt.Sprintf("%d uncommitted changes stay on this machine for now.", n)
 	}
 }
 
