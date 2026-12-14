@@ -13,8 +13,9 @@ link to paste in the team chat. It shares the committed work on one branch, with
 Uncommitted changes stay on your machine until you run `club sync`. Env and secret files
 (`.env*`, keys, credentials) are left out and listed. No sign-in needed.
 
-A coding agent (no terminal) is never prompted. It gets every question with its default and the
-exact command to rerun, e.g. `npx clubhouse.sh --agent --yes`.
+A coding agent (no terminal) is never prompted. `npx clubhouse.sh` starts the session in the
+background and prints the join link. It stops to ask only when a person has to answer: which branch
+to share, whether to commit first, or what to do with a folder that isn't a git repo.
 
 Install it to keep using it:
 
