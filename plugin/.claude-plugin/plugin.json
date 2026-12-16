@@ -1,0 +1,13 @@
+{
+  "name": "club",
+  "displayName": "Clubhouse",
+  "description": "Join a Clubhouse session with its PIN, pull at session start and sync when a turn ends. Runs club through npx clubhouse.sh, so it needs Node 18+ and nothing else.",
+  "author": {
+    "name": "Clubhouse",
+    "url": "https://clubhouse.sh"
+  },
+  "homepage": "https://clubhouse.sh",
+  "repository": "https://github.com/NWylynko/clubhouse-cli",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "keywords": ["clubhouse", "hackathon", "collaboration", "sync"]
+}
