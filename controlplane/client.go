@@ -709,8 +709,6 @@ func (c *Client) GitURL(ctx context.Context, pin string) (string, int, error) {
 	if err != nil && !errors.Is(err, ErrUnavailable) {
 		return "", 0, err
 	}
-	if errors.Is(err, ErrUnavailable) {
-	}
 	ep, ok := s.Endpoints[EndpointGit]
 	if !ok || ep.URL == "" {
 		return "", s.Generation, fmt.Errorf("no git endpoint for %s", pin)

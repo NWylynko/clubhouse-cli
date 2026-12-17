@@ -214,7 +214,7 @@ func TestShareInAgentModeAsksForTheBranchInOneSentenceAndStartsNothing(t *testin
 			t.Errorf("block still says %q:\n%s", bad, out)
 		}
 	}
-	_, calls = runShareCmd(t, "", "--agent", "--branch=feat")
+	_, _ = runShareCmd(t, "", "--agent", "--branch=feat")
 	if len(*bg) != 1 || !hasArg((*bg)[0].args, "--branch=feat") {
 		t.Fatalf("with the answer it starts: %v", *bg)
 	}

@@ -1388,8 +1388,12 @@ func SeedFromRemote(ctx context.Context, paths session.Paths, pin, url string) (
 			return nil, err
 		}
 		c := &sbGit.Cmd{Dir: work}
-		_ = c.Run(ctx, "branch", "-M", "main")
-		_ = c.Run(ctx, "push", "origin", "main")
+		if err := c.Run(ctx, "branch", "-M", "main"); err != nil {
+			logx.New("serve").Warnf("naming the seeded branch main in %s: %v", work, err)
+		}
+		if err := c.Run(ctx, "push", "origin", "main"); err != nil {
+			logx.New("serve").Warnf("publishing the seeded main to %s: %v", bare, err)
+		}
 	}
 	return &canonical.Host{
 		Root: filepath.Dir(bare), PIN: pin, Bare: bare, Work: work,

@@ -59,7 +59,13 @@ Also here:
   `internal/releasenotes` — the wire tripwire, the ledger parser, the release
   derivation, the release notes and their PR check. See below.
 
-`make test` runs all of it (`go test ./...`), and PR CI runs `make test`.
+`make test` runs all of it (`go test ./...`) and then `make lint`. PR CI runs the
+tests (`make gotest`) and the lint (`make lint`) as separate jobs.
+
+`make lint` is golangci-lint (errcheck, govet, ineffassign, staticcheck), pinned
+in the Makefile and configured in `.golangci.yml`. errcheck skips `_test.go`
+files and does not flag an explicit `_ =`. A bare call whose error is safe to
+drop gets `//nolint:errcheck // <why>`; anything else is handled.
 
 ## The wire, the ledger, and the release number
 
@@ -170,6 +176,7 @@ test helpers (`gittest`, `fakecontrol`, `flows`).
 make build          # dist/club-<os>-<arch> for this machine
 make release        # the four-platform matrix the release uploads
 make test           # build + vet + every test here (the CLI suite and the fake-control-plane flows; NOT the release gate)
+make lint           # golangci-lint at the pinned version (part of make test)
 make wire-snapshot  # regenerate the wire golden, as part of a deliberate change
 make next-version   # derive the next tag and print its notes; writes nothing
 ```

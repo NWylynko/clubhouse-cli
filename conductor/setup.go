@@ -165,9 +165,9 @@ func (s *Setup) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp) //nolint:errcheck // best-effort removal of a temp path
 	leftPath := tmp + ".left-for-team"
-	defer os.Remove(leftPath)
+	defer os.Remove(leftPath) //nolint:errcheck // best-effort removal of a temp path
 	prompt := scaffoldPrompt(brief, leftPath)
 	if mode == "adapt" {
 		prompt = adaptPrompt(brief, leftPath)
@@ -308,7 +308,7 @@ func WriteBrief(ctx context.Context, host *canonical.Host, id sbGit.Identity, br
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp) //nolint:errcheck // best-effort removal of a temp path
 	if err := sbGit.Run(ctx, "", "clone", src, tmp); err != nil {
 		return err
 	}
@@ -343,7 +343,7 @@ func WriteContracts(ctx context.Context, host *canonical.Host, id sbGit.Identity
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp) //nolint:errcheck // best-effort removal of a temp path
 	if err := sbGit.Run(ctx, "", "clone", src, tmp); err != nil {
 		return err
 	}

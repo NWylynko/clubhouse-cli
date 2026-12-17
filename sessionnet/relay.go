@@ -654,8 +654,8 @@ func (r *Relay) acceptData(c net.Conn, br *bufio.Reader, stream string) {
 }
 
 func (r *Relay) splice(a net.Conn, aBuf *bufio.Reader, b net.Conn, bBuf *bufio.Reader) int64 {
-	defer a.Close()
-	defer b.Close()
+	defer a.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
+	defer b.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
 	bps := r.spliceBytesPerSec()
 	var moved atomic.Int64
 	done := make(chan struct{}, 2)

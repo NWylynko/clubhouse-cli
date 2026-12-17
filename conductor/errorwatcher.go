@@ -141,7 +141,7 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp) //nolint:errcheck // best-effort removal of a temp path
 	if err := sbGit.Run(ctx, "", "clone", src, tmp); err != nil {
 		return err
 	}

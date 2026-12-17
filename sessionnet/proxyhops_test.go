@@ -29,8 +29,8 @@ func TestRelayAttributesSourceThroughAProxyUpgrade(t *testing.T) {
 
 	var xff string
 	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: relay.Addr()})
-	director := proxy.Director
-	proxy.Director = func(r *http.Request) {
+	director := proxy.Director               //nolint:staticcheck // these tests rely on the Director path appending to X-Forwarded-For
+	proxy.Director = func(r *http.Request) { //nolint:staticcheck // same as the line above
 		director(r)
 		r.Header.Set("X-Forwarded-For", xff)
 	}

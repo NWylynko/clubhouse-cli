@@ -60,11 +60,11 @@ func Env(extra ...string) []string {
 }
 
 type Cmd struct {
-	Dir    string
-	Env    []string
-	Stdin  []byte
-	Stdout *bytes.Buffer
-	Stderr *bytes.Buffer
+	Dir          string
+	Env          []string
+	Stdin        []byte
+	Stdout       *bytes.Buffer
+	Stderr       *bytes.Buffer
 	ProjectHooks bool
 }
 
@@ -99,8 +99,8 @@ func (c *Cmd) Run(ctx context.Context, args ...string) error {
 	if c.ProjectHooks {
 		if f, err := os.CreateTemp("", "club-hooks-*.json"); err == nil {
 			hookTrace = f.Name()
-			f.Close()
-			defer os.Remove(hookTrace)
+			f.Close()                  //nolint:errcheck // the file is created only to reserve a name
+			defer os.Remove(hookTrace) //nolint:errcheck // best-effort removal of a temp path
 			cmd.Env = append(cmd.Env, "GIT_TRACE2_EVENT="+hookTrace)
 		}
 	}

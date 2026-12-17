@@ -70,7 +70,7 @@ func SeedRemote(ctx context.Context, gitURL, dir string, id sbGit.Identity) erro
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp) //nolint:errcheck // best-effort removal of a temp path
 	if err := sbGit.Run(ctx, "", "clone", "--branch", "main", gitURL, tmp); err != nil {
 		return fmt.Errorf("clone main to seed it: %w", err)
 	}
@@ -117,7 +117,7 @@ func CopyTree(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		defer in.Close()
+		defer in.Close() //nolint:errcheck // read-only file
 		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
 		if err != nil {
 			return err

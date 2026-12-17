@@ -194,7 +194,7 @@ func spawnInSessionWork(cmd *cobra.Command, pin, workPath, bin string, args []st
 		if err != nil {
 			return err
 		}
-		defer os.RemoveAll(binDir)
+		defer os.RemoveAll(binDir) //nolint:errcheck // best-effort removal of a temp path
 		link := filepath.Join(binDir, "club")
 		if err := os.Symlink(exe, link); err != nil {
 			script := "#!/bin/sh\nexec " + strconv.Quote(exe) + " \"$@\"\n"

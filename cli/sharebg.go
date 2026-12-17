@@ -39,7 +39,7 @@ func startShareInBackground(ctx context.Context, out io.Writer, flags []string, 
 	if err != nil {
 		return err
 	}
-	defer logf.Close()
+	defer logf.Close() //nolint:errcheck // the child process holds its own handle to this log
 	args := append([]string{"share", "--foreground", "--agent", "--yes"}, flags...)
 	if controlFlag != "" {
 		args = append(args, "--control", controlFlag)

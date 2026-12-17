@@ -115,7 +115,7 @@ func (h *Holder) accept(ctx context.Context) {
 				h.mu.Lock()
 				delete(h.conns, c)
 				h.mu.Unlock()
-				c.Close()
+				c.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
 			}()
 			target := h.Target()
 			var d net.Dialer
@@ -124,7 +124,7 @@ func (h *Holder) accept(ctx context.Context) {
 				log.Warnf("dev server at %s did not answer a session-network request: %v", target, err)
 				return
 			}
-			defer up.Close()
+			defer up.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
 			done := make(chan struct{}, 2)
 			go func() { _, _ = io.Copy(up, c); done <- struct{}{} }()
 			go func() { _, _ = io.Copy(c, up); done <- struct{}{} }()

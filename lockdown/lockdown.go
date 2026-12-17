@@ -144,7 +144,7 @@ func processStatus() string {
 	if err != nil {
 		return "status unreadable"
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck // read-only file
 	var parts []string
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {

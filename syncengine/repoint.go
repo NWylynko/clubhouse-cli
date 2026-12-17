@@ -51,7 +51,9 @@ func Repoint(ctx context.Context, work, mirror, newRemote string, id sbGit.Ident
 	if mirror != "" {
 		mcur, _ := OriginURL(ctx, mirror)
 		if err := setOrigin(ctx, mirror, mcur, newRemote); err != nil {
-			_ = sbGit.Run(ctx, work, "remote", "set-url", "origin", cur)
+			if rerr := sbGit.Run(ctx, work, "remote", "set-url", "origin", cur); rerr != nil {
+				return fmt.Errorf("repoint mirror: %w (and %s's origin could not be put back to %s: %v)", err, work, cur, rerr)
+			}
 			return fmt.Errorf("repoint mirror: %w", err)
 		}
 	}
@@ -122,7 +124,7 @@ func CatchUp(ctx context.Context, fromURL, toURL string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp) //nolint:errcheck // best-effort removal of a temp path
 	bare := filepath.Join(tmp, "bare.git")
 	if err := sbGit.Run(ctx, "", "clone", "--bare", fromURL, bare); err != nil {
 		return fmt.Errorf("catch-up clone: %w", err)

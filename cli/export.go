@@ -184,13 +184,13 @@ func copyExportFile(from, to string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer in.Close() //nolint:errcheck // read-only file
 	w, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, st.Mode().Perm())
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(w, in); err != nil {
-		w.Close()
+		w.Close() //nolint:errcheck // already returning the earlier error
 		return err
 	}
 	return w.Close()

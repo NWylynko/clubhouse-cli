@@ -30,7 +30,7 @@ func ExtractArchive(archive []byte, dest string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp) //nolint:errcheck // best-effort removal of a temp path
 
 	xr, err := xz.NewReader(newBytesReader(archive))
 	if err != nil {
@@ -52,7 +52,7 @@ func ExtractArchive(archive []byte, dest string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stale)
+	defer os.RemoveAll(stale) //nolint:errcheck // best-effort removal of a temp path
 	if err := os.Rename(dest, filepath.Join(stale, "old")); err != nil && !os.IsNotExist(err) {
 		if complete(dest) {
 			return nil
@@ -111,7 +111,7 @@ func untarStripRoot(r io.Reader, dest string) error {
 				return err
 			}
 			if _, err := io.Copy(f, tr); err != nil {
-				f.Close()
+				f.Close() //nolint:errcheck // already returning the earlier error
 				return err
 			}
 			if err := f.Close(); err != nil {

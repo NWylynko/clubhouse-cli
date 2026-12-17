@@ -2,6 +2,7 @@ package conductor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -195,7 +196,7 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 
 	conflicted := listConflicted(ctx, m.Host.Work)
 	if m.Resolve == nil {
-		_ = c.Run(ctx, "merge", "--abort")
+		abortMerge(ctx, c, branch)
 		m.refuse(ctx, branch, controlplane.RefusedNoAgent, conflicted)
 		return nil
 	}
@@ -207,16 +208,17 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 	files, rerr := m.Resolve(ctx, m.Host.Work, branch, intent, conflicted)
 	if rerr != nil {
 		mergerLog.Warnf("%s could not resolve %s: %v", m.harnessName(), branch, rerr)
-		_ = c.Run(ctx, "merge", "--abort")
+		abortMerge(ctx, c, branch)
 		m.refuse(ctx, branch, controlplane.RefusedAgentFailed, conflicted)
 		return nil
 	}
 	for path, body := range files {
 		if werr := writeFile(m.Host.Work, path, body); werr != nil {
-			_ = c.Run(ctx, "merge", "--abort")
-			return werr
+			return errors.Join(werr, abortMergeErr(ctx, c))
 		}
-		_ = c.Run(ctx, "add", path)
+		if aerr := c.Run(ctx, "add", path); aerr != nil {
+			mergerLog.Warnf("staging resolved %s on %s failed: %v", path, branch, aerr)
+		}
 	}
 	mergerLog.Infof("%s resolved %d file(s) on %s — committing to main", m.harnessName(), len(files), branch)
 	msg := fmt.Sprintf("merge %s into main", branch)
@@ -224,8 +226,7 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 		msg += "\n\nClub-Intent: " + intent
 	}
 	if err := c.Run(ctx, "commit", "-m", msg); err != nil {
-		_ = c.Run(ctx, "merge", "--abort")
-		return err
+		return errors.Join(err, abortMergeErr(ctx, c))
 	}
 	if err := c.Run(ctx, "push", "origin", "main"); err != nil {
 		return err
@@ -233,6 +234,19 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 	m.publishApplied(ctx, branch, intent, len(conflicted))
 	m.afterMainAdvanced()
 	return nil
+}
+
+func abortMergeErr(ctx context.Context, c *sbGit.Cmd) error {
+	if err := c.Run(ctx, "merge", "--abort"); err != nil {
+		return fmt.Errorf("abort the merge: %w", err)
+	}
+	return nil
+}
+
+func abortMerge(ctx context.Context, c *sbGit.Cmd, branch string) {
+	if err := abortMergeErr(ctx, c); err != nil {
+		mergerLog.Warnf("merging %s: %v", branch, err)
+	}
 }
 
 func (m *Merger) sweepMainMarkers(ctx context.Context) error {
@@ -275,12 +289,17 @@ func (m *Merger) sweepMainMarkers(ctx context.Context) error {
 		if werr := writeFile(m.Host.Work, path, body); werr != nil {
 			return werr
 		}
-		_ = c.Run(ctx, "add", path)
+		if aerr := c.Run(ctx, "add", path); aerr != nil {
+			mergerLog.Warnf("staging healed %s on main failed: %v", path, aerr)
+		}
 	}
 
 	if still := conflictMarkerFiles(ctx, m.Host.Work); len(still) > 0 {
-		_ = c.Run(ctx, "reset", "--hard", "origin/main")
-		return fmt.Errorf("markers remain after heal in %s; not pushing", strings.Join(still, ", "))
+		err := fmt.Errorf("markers remain after heal in %s; not pushing", strings.Join(still, ", "))
+		if rerr := c.Run(ctx, "reset", "--hard", "origin/main"); rerr != nil {
+			return errors.Join(err, fmt.Errorf("reset main back to origin/main: %w", rerr))
+		}
+		return err
 	}
 	if err := c.Run(ctx, "commit", "-am", "conductor: heal leftover conflict markers on main"); err != nil {
 		return err

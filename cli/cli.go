@@ -378,7 +378,7 @@ func rootPinGuidance(root *cobra.Command, args []string) string {
 	if err != nil || target != root {
 		return ""
 	}
-	pin := "<pin>"
+	var pin string
 	for i, a := range args {
 		switch {
 		case a == "--pin" && i+1 < len(args):

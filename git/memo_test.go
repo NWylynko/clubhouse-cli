@@ -2,7 +2,7 @@ package git_test
 
 import (
 	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nwylynko/clubhouse-cli/git"
@@ -18,7 +18,7 @@ func TestBinReresolvesWhenTheGitHomeMoves(t *testing.T) {
 	if err != nil {
 		t.Skipf("bundled git unavailable: %v", err)
 	}
-	if !filepath.HasPrefix(binA, first) {
+	if !strings.HasPrefix(binA, first) {
 		t.Fatalf("resolved outside the configured home: %q not under %q", binA, first)
 	}
 
@@ -33,7 +33,7 @@ func TestBinReresolvesWhenTheGitHomeMoves(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve under a new CLUB_HOME: %v", err)
 	}
-	if !filepath.HasPrefix(binB, second) {
+	if !strings.HasPrefix(binB, second) {
 		t.Fatalf("stale memo: resolved %q, want it under the new home %q", binB, second)
 	}
 	if _, err := os.Stat(binB); err != nil {

@@ -13,6 +13,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: golangci-lint (errcheck, govet, ineffassign, staticcheck; version pinned in the Makefile)
+        run: make lint
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -25,7 +36,7 @@ jobs:
         run: make fetch-git-all
 
       - name: Build, vet and run the tests (CLI suite and fake-control-plane flows)
-        run: make test
+        run: make gotest
 
       - name: Cross-compile the full release matrix
         run: make release

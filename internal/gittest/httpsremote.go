@@ -92,8 +92,11 @@ func trustInTheBundledGit(t *testing.T, certPEM []byte) {
 	if err != nil {
 		t.Fatalf("the bundled git's CA bundle is not at %s, so this test cannot trust its TLS remote: %v", bundle, err)
 	}
-	defer f.Close()
 	if _, err := f.Write(append([]byte("\n"), certPEM...)); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
 }

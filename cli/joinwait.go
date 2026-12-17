@@ -183,7 +183,7 @@ func startBackgroundJoin(pin, name, logPath string) (<-chan struct{}, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer logf.Close()
+	defer logf.Close() //nolint:errcheck // the child process holds its own handle to this log
 	args := []string{"join", pin, "--no-console"}
 	if name != "" {
 		args = append(args, "--name", name)
