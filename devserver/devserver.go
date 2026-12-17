@@ -3,14 +3,12 @@ package devserver
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -403,7 +401,8 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	s.waitingForPort = false
 	cctx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
-	cmd := exec.CommandContext(cctx, s.Command[0], s.Command[1:]...)
+	args := ExpandPort(s.Command, port)
+	cmd := exec.CommandContext(cctx, args[0], args[1:]...)
 	cmd.Dir = s.WorkDir
 	cmd.Env = WithPortEnv(os.Environ(), port)
 	cmd.Stdout = s.Logs.Writer(StreamStdout, PhaseDev)
@@ -625,8 +624,14 @@ var lockfiles = []string{
 	"package-lock.json",
 	"yarn.lock",
 	"bun.lockb",
+	"bun.lock",
 	"Cargo.lock",
 	"go.sum",
+	"requirements.txt",
+	"uv.lock",
+	"poetry.lock",
+	"Gemfile.lock",
+	"composer.lock",
 }
 
 func Install(ctx context.Context, workDir string, cmd []string, out io.Writer) error {
@@ -660,81 +665,6 @@ func PostMergeInstall(ctx context.Context, workDir, oldHEAD, newHEAD string, ins
 		return nil
 	}
 	return Install(ctx, workDir, installCmd, out)
-}
-
-func DetectInstall(workDir string) []string {
-	switch {
-	case exists(workDir, "pnpm-lock.yaml"):
-		return []string{"pnpm", "install"}
-	case exists(workDir, "yarn.lock"):
-		return []string{"yarn", "install"}
-	case exists(workDir, "package-lock.json"), exists(workDir, "package.json"):
-		return []string{"npm", "install"}
-	case exists(workDir, "go.mod"):
-		return []string{"go", "mod", "download"}
-	case exists(workDir, "Cargo.lock"):
-		return []string{"cargo", "fetch"}
-	default:
-		return nil
-	}
-}
-
-func DetectDev(workDir string) []string {
-	if hasNodeScript(workDir, "dev") {
-		switch {
-		case exists(workDir, "pnpm-lock.yaml"):
-			return []string{"pnpm", "run", "dev"}
-		case exists(workDir, "yarn.lock"):
-			return []string{"yarn", "run", "dev"}
-		default:
-			return []string{"npm", "run", "dev"}
-		}
-	}
-	if exists(workDir, "go.mod") && hasGoMainPackage(workDir) {
-		return []string{"go", "run", "."}
-	}
-	return nil
-}
-
-func hasNodeScript(workDir, script string) bool {
-	data, err := os.ReadFile(filepath.Join(workDir, "package.json"))
-	if err != nil {
-		return false
-	}
-	var pkg struct {
-		Scripts map[string]string `json:"scripts"`
-	}
-	if err := json.Unmarshal(data, &pkg); err != nil {
-		return false
-	}
-	return strings.TrimSpace(pkg.Scripts[script]) != ""
-}
-
-func hasGoMainPackage(workDir string) bool {
-	entries, err := os.ReadDir(workDir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(workDir, e.Name()))
-		if err != nil {
-			continue
-		}
-		for _, line := range strings.Split(string(data), "\n") {
-			if strings.TrimSpace(line) == "package main" {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func exists(dir, name string) bool {
-	_, err := os.Stat(filepath.Join(dir, name))
-	return err == nil
 }
 
 func Run(ctx context.Context, workDir string, args []string, out io.Writer) error {
