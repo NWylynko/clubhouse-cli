@@ -77,12 +77,21 @@ test("the release version is the package version, so npm and GitHub releases mat
   assert.equal(club.version(), "v1.14.0");
 });
 
-test("no arguments, or leading flags, run the one-step share; anything else passes through", () => {
+test("no arguments, or only club share's flags, run the one-step share; anything else is plain club", () => {
   assert.deepEqual(club.shareArgs([]), ["share"]);
   assert.deepEqual(club.shareArgs(["--agent", "--yes"]), ["share", "--agent", "--yes"]);
+  assert.deepEqual(club.shareArgs(["-y", "--branch", "main", "--host=box"]), ["share", "-y", "--branch", "main", "--host=box"]);
+  assert.deepEqual(club.shareArgs(["--from", "new", "--stack", "nextjs", "--prompt", "a todo app"]), ["share", "--from", "new", "--stack", "nextjs", "--prompt", "a todo app"]);
   assert.deepEqual(club.shareArgs(["join", "abc123"]), ["join", "abc123"]);
   assert.deepEqual(club.shareArgs(["--version"]), ["--version"]);
+  assert.deepEqual(club.shareArgs(["-v"]), ["-v"]);
   assert.deepEqual(club.shareArgs(["--help"]), ["--help"]);
+  assert.deepEqual(club.shareArgs(["-h"]), ["-h"]);
+  assert.deepEqual(club.shareArgs(["help"]), ["help"]);
+  assert.deepEqual(club.shareArgs(["--no-console"]), ["--no-console"]);
+  assert.deepEqual(club.shareArgs(["--once"]), ["--once"]);
+  assert.deepEqual(club.shareArgs(["--no-console", "--prompt", "what we're building"]), ["--no-console", "--prompt", "what we're building"]);
+  assert.deepEqual(club.shareArgs(["--prompt=what we're building", "--no-console"]), ["--prompt=what we're building", "--no-console"]);
 });
 
 test("downloads, verifies and caches the binary", async (t) => {
@@ -121,4 +130,6 @@ test("npx clubhouse.sh with no arguments runs club share and says how it was inv
   assert.match(out.stdout, /args:share invoked:npx clubhouse\.sh/);
   const pass = await runNode([path.join(__dirname, "..", "bin", "club.js"), "join", "abc123"], env);
   assert.match(pass.stdout, /args:join abc123 invoked:$/m, "the club bin is plain club");
+  const start = await runNode([path.join(__dirname, "..", "bin", "clubhouse.js"), "--no-console", "--prompt", "x"], env);
+  assert.match(start.stdout, /args:--no-console --prompt x invoked:npx clubhouse\.sh/, "root start flags start a session like club does");
 });
