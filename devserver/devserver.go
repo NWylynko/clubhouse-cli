@@ -401,7 +401,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	s.waitingForPort = false
 	cctx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
-	args := ExpandPort(s.Command, port)
+	args := expandPort(s.Command, port)
 	cmd := exec.CommandContext(cctx, args[0], args[1:]...)
 	cmd.Dir = s.WorkDir
 	cmd.Env = WithPortEnv(os.Environ(), port)

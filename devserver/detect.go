@@ -11,7 +11,7 @@ import (
 
 var portRef = regexp.MustCompile(`\$\{PORT\}|\$PORT\b`)
 
-func ExpandPort(args []string, port int) []string {
+func expandPort(args []string, port int) []string {
 	p := "3000"
 	if port > 0 {
 		p = strconv.Itoa(port)
