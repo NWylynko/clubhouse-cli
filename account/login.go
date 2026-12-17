@@ -116,7 +116,7 @@ func (s *Session) browserLogin(ctx context.Context, opt LoginOptions) (controlpl
 	if err != nil {
 		return none, errNoBrowser
 	}
-	defer ln.Close()
+	defer ln.Close() //nolint:errcheck // shutting down a local listener on the way out
 	verifier, err := newVerifier()
 	if err != nil {
 		return none, err
@@ -146,7 +146,7 @@ func (s *Session) browserLogin(ctx context.Context, opt LoginOptions) (controlpl
 		}),
 	}
 	go func() { _ = srv.Serve(ln) }()
-	defer srv.Close()
+	defer srv.Close() //nolint:errcheck // shutting down a local listener on the way out
 
 	if err := opt.OpenBrowser(started.BrowserURL); err != nil {
 		return none, errNoBrowser

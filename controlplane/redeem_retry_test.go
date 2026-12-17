@@ -84,7 +84,7 @@ func newDoor(t *testing.T, steps ...knockStep) (*door, *Client) {
 	return d, NewClient(srv.URL)
 }
 
-func knock(c *Client) (RedeemResult, error, int) {
+func knock(c *Client) (RedeemResult, error, int) { //nolint:staticcheck // the retry tests read all three together; the order does not reach callers
 	pendings := 0
 	res, err := c.Redeem(context.Background(), "ABC123", RedeemRequest{Name: "ann", RequestID: "r1"},
 		func(RedeemPending) { pendings++ })

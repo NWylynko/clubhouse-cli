@@ -111,17 +111,17 @@ func writeFileAtomic(path string, b []byte) error {
 		return err
 	}
 	tmp := f.Name()
-	defer os.Remove(tmp)
+	defer os.Remove(tmp) //nolint:errcheck // best-effort removal of a temp path
 	if err := f.Chmod(0o600); err != nil {
-		f.Close()
+		f.Close() //nolint:errcheck // already returning the earlier error
 		return err
 	}
 	if _, err := f.Write(b); err != nil {
-		f.Close()
+		f.Close() //nolint:errcheck // already returning the earlier error
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
+		f.Close() //nolint:errcheck // already returning the earlier error
 		return err
 	}
 	if err := f.Close(); err != nil {
@@ -144,7 +144,7 @@ func (s store) lock() (func(), error) {
 	for {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
-			f.Close()
+			f.Close() //nolint:errcheck // the file is created only to reserve a name
 			return func() { _ = os.Remove(path) }, nil
 		}
 		if !errors.Is(err, os.ErrExist) {

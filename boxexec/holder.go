@@ -76,7 +76,7 @@ func (h *Holder) accept(ctx context.Context) {
 			return
 		}
 		go func(conn net.Conn) {
-			defer conn.Close()
+			defer conn.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
 			if err := h.serveConn(ctx, conn); err != nil && ctx.Err() == nil {
 				log.Debugf("exec connection: %v", err)
 			}
@@ -177,7 +177,7 @@ func (m *msgWriter) Write(p []byte) (int, error) {
 }
 
 func (h *Holder) pumpStdin(conn net.Conn, stdin *io.PipeWriter, cancel context.CancelFunc, _ func()) {
-	defer stdin.Close()
+	defer stdin.Close() //nolint:errcheck // closing our end of a pipe on the way out
 	for {
 		typ, body, err := readMsg(conn)
 		if err != nil {

@@ -113,7 +113,9 @@ func TestResumeOfAPINTheServerDoesNotKnowSaysItDoesNotExist(t *testing.T) {
 func TestResumeOfALiveSessionAsksToJoinIt(t *testing.T) {
 	t.Setenv("CLUB_HOME", t.TempDir())
 	copyHere(t, "abc123")
-	f := &resumeControl{claim: func(w http.ResponseWriter) { http.Error(w, "session abc123 is live — join it instead", 409) }}
+	f := &resumeControl{claim: func(w http.ResponseWriter) {
+		http.Error(w, "session abc123 is live — join it instead", http.StatusConflict)
+	}}
 	res, err := Resume(context.Background(), Options{PIN: "abc123", Control: startFake(t, f)})
 	if err != nil || !res.Live {
 		t.Fatalf("resume of a live session = %+v, %v, want Live", res, err)

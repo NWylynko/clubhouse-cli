@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/update"
 )
 
@@ -31,6 +32,8 @@ type Snapshot struct {
 type StopError struct{ Msg string }
 
 func (e *StopError) Error() string { return e.Msg }
+
+var syncLog = logx.New("sync")
 
 func stop(format string, a ...any) error { return &StopError{Msg: fmt.Sprintf(format, a...)} }
 
@@ -64,9 +67,9 @@ func TakeSnapshot(ctx context.Context, dir, prev string) (Snapshot, error) {
 		return snap, err
 	}
 	idxPath := idx.Name()
-	idx.Close()
-	os.Remove(idxPath)
-	defer os.Remove(idxPath)
+	idx.Close()              //nolint:errcheck // the file is created only to reserve a name
+	os.Remove(idxPath)       //nolint:errcheck // best-effort removal of a temp path
+	defer os.Remove(idxPath) //nolint:errcheck // best-effort removal of a temp path
 	c := func() *sbGit.Cmd { return srcCmd(dir, "GIT_INDEX_FILE="+idxPath) }
 	if err := c().Run(ctx, "read-tree", "HEAD"); err != nil {
 		return snap, err
@@ -210,7 +213,9 @@ func MergeIncoming(ctx context.Context, work string, id sbGit.Identity) error {
 	c := &sbGit.Cmd{Dir: work, Env: id.EnvVars()}
 	if err := c.Run(ctx, "merge", "--ff", "--no-edit", "-m", "your work from your own folder", IncomingRef); err != nil {
 		files := unmerged(ctx, work)
-		_ = c.Run(ctx, "merge", "--abort")
+		if aerr := c.Run(ctx, "merge", "--abort"); aerr != nil {
+			syncLog.Warnf("undoing the failed merge in %s: %v", work, aerr)
+		}
 		return stop("your folder's changes conflict with work already on your session branch (%s). Nothing was synced. "+
 			"Resolve it in the session's work tree (`"+update.Club("open")+"`), `"+update.Club("sync")+"` there, then `"+update.Club("sync")+"` here again.", strings.Join(files, ", "))
 	}
@@ -266,9 +271,9 @@ func filteredTree(ctx context.Context, work, ref string) (string, error) {
 		return "", err
 	}
 	p := idx.Name()
-	idx.Close()
-	os.Remove(p)
-	defer os.Remove(p)
+	idx.Close()        //nolint:errcheck // the file is created only to reserve a name
+	os.Remove(p)       //nolint:errcheck // best-effort removal of a temp path
+	defer os.Remove(p) //nolint:errcheck // best-effort removal of a temp path
 	c := func() *sbGit.Cmd { return &sbGit.Cmd{Dir: work, Env: []string{"GIT_INDEX_FILE=" + p}} }
 	if err := c().Run(ctx, "read-tree", ref); err != nil {
 		return "", err
@@ -387,7 +392,9 @@ func MergeDown(ctx context.Context, srcDir, work, mainRef, pin, ours string, res
 	conflicted := unmerged(ctx, srcDir)
 	if len(conflicted) == 0 {
 		if from != head {
-			_ = srcCmd(srcDir).Run(ctx, "update-ref", "HEAD", head, from)
+			if uerr := srcCmd(srcDir).Run(ctx, "update-ref", "HEAD", head, from); uerr != nil {
+				syncLog.Warnf("putting HEAD in %s back to %s: %v", srcDir, head, uerr)
+			}
 		}
 		return d, stop("git could not merge teammates' work into %s. Nothing was changed in your folder.", srcDir)
 	}
@@ -408,7 +415,9 @@ func MergeDown(ctx context.Context, srcDir, work, mainRef, pin, ours string, res
 			}
 		}
 		for _, f := range conflicted {
-			_ = srcCmd(srcDir).Run(ctx, "checkout", "-m", "--", f)
+			if cerr := srcCmd(srcDir).Run(ctx, "checkout", "-m", "--", f); cerr != nil {
+				syncLog.Warnf("restoring the conflict markers in %s: %v", f, cerr)
+			}
 		}
 	}
 	d.Conflicted = conflicted

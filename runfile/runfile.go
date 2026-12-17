@@ -84,7 +84,7 @@ func Commit(ctx context.Context, host *canonical.Host, id sbGit.Identity, instal
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp) //nolint:errcheck // best-effort removal of a temp path
 	if err := sbGit.Run(ctx, "", "clone", src, tmp); err != nil {
 		return err
 	}

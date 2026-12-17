@@ -255,14 +255,14 @@ func (f *Forwarder) acceptOn(ctx context.Context, ln net.Listener) {
 			return
 		}
 		go func() {
-			defer local.Close()
+			defer local.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
 			remote, err := f.dial(ctx, d)
 			if err != nil {
 				lastForwardErr.Store(routeKey(f.cfg.PIN, f.cfg.Service), err)
 				logx.New("sessionnet").Warnf("%s: %s forwarder: %v", f.cfg.PIN, f.cfg.Service, err)
 				return
 			}
-			defer remote.Close()
+			defer remote.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
 			done := make(chan struct{}, 2)
 			go func() { _, _ = io.Copy(remote, local); done <- struct{}{} }()
 			go func() { _, _ = io.Copy(local, remote); done <- struct{}{} }()

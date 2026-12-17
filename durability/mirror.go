@@ -212,7 +212,7 @@ func (m *Mirror) writeLocalLog(reason controlplane.MirrorReason, err error) {
 	if openErr != nil {
 		return
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck // best-effort failure log
 	line := strings.Join(strings.Fields(RedactURLs(err.Error())), " ")
 	fmt.Fprintf(f, "%s %s %s\n", time.Now().UTC().Format(time.RFC3339), reason, line)
 }

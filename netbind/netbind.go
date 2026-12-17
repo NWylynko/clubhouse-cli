@@ -139,7 +139,7 @@ func TailscaleIP() (string, error) {
 func LANIP() (string, error) {
 	c, err := net.Dial("udp", "203.0.113.1:9")
 	if err == nil {
-		defer c.Close()
+		defer c.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
 		if ua, ok := c.LocalAddr().(*net.UDPAddr); ok && ua.IP != nil && !ua.IP.IsLoopback() {
 			return ua.IP.String(), nil
 		}

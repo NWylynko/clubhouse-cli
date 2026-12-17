@@ -27,11 +27,11 @@ func BeginStandup(pin string, role Role, branch string) (*Standup, error) {
 		return nil, fmt.Errorf("open standup lock for %s: %w", pin, err)
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		f.Close()
+		f.Close() //nolint:errcheck // already returning the earlier error
 		return nil, fmt.Errorf("lock standup for %s: %w", pin, err)
 	}
 	if err := ClearDeclined(pin); err != nil {
-		f.Close()
+		f.Close() //nolint:errcheck // already returning the earlier error
 		return nil, err
 	}
 	if err := WriteLiveMarker(pin, LiveMarker{
@@ -41,8 +41,8 @@ func BeginStandup(pin string, role Role, branch string) (*Standup, error) {
 		StartedAt: time.Now().UTC(),
 		State:     StateWaiting,
 	}); err != nil {
-		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		f.Close()
+		syscall.Flock(int(f.Fd()), syscall.LOCK_UN) //nolint:errcheck // an flock is released when the file closes or the process exits
+		f.Close()                                   //nolint:errcheck // already returning the earlier error
 		return nil, err
 	}
 	return &Standup{pin: pin, f: f}, nil
@@ -88,8 +88,8 @@ func (s *Standup) unlock() {
 	if s == nil || s.f == nil {
 		return
 	}
-	syscall.Flock(int(s.f.Fd()), syscall.LOCK_UN)
-	s.f.Close()
+	syscall.Flock(int(s.f.Fd()), syscall.LOCK_UN) //nolint:errcheck // an flock is released when the file closes or the process exits
+	s.f.Close()                                   //nolint:errcheck // an flock is released when the file closes or the process exits
 	s.f = nil
 }
 
@@ -102,7 +102,7 @@ func WaitUntilReady(ctx context.Context, pin string) error {
 	if err != nil {
 		return fmt.Errorf("wait for session %s: %w", pin, err)
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck // an flock is released when the file closes or the process exits
 
 	locked := make(chan error, 1)
 	go func() { locked <- syscall.Flock(int(f.Fd()), syscall.LOCK_SH) }()
@@ -113,7 +113,7 @@ func WaitUntilReady(ctx context.Context, pin string) error {
 		if err != nil {
 			return fmt.Errorf("wait for session %s: %w", pin, err)
 		}
-		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		syscall.Flock(int(f.Fd()), syscall.LOCK_UN) //nolint:errcheck // an flock is released when the file closes or the process exits
 	}
 
 	if m, ok := LiveHere(pin); ok && openable(pin, m) {

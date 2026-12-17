@@ -334,7 +334,7 @@ func standUpOnBox(ctx context.Context, cmd *cobra.Command, plan firstrun.Plan, o
 		if err != nil {
 			return fmt.Errorf("open the box's git: %w", err)
 		}
-		defer remote.Close(context.Background())
+		defer remote.Close(context.Background()) //nolint:errcheck // teardown as the command exits; its result is already decided
 		scaffoldNow(ctx, cmd, out, remote, pin, plan)
 		recordRunCommands(ctx, cmd, out, remote, pin, plan)
 		if once {
@@ -387,7 +387,7 @@ func electSelf(cmd *cobra.Command, pin string, plan firstrun.Plan) error {
 		_ = b.Close()
 		return err
 	}
-	defer b.Close()
+	defer b.Close() //nolint:errcheck // teardown as the command exits; its result is already decided
 	_ = trust.SavePersist(p.Root, trust.PersistState{
 		PIN: pin, Elector: lease.Elector, Harness: lease.Harness, Model: lease.Model,
 		RunnerID: lease.RunnerID,

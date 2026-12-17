@@ -12,8 +12,11 @@ import (
 	"github.com/nwylynko/clubhouse-cli/detect"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/gitserver"
+	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/netbind"
 )
+
+var migrateLog = logx.New("migrate")
 
 type HostProvider interface {
 	ProvisionForStack(ctx context.Context, stack string) (*ProvisionedHost, error)
@@ -219,12 +222,17 @@ func reconstruct(ctx context.Context, dest, pin string, all []Survivor, chosen S
 		tmp := filepath.Join(dest, ".import-"+s.Name)
 		_ = os.RemoveAll(tmp)
 		if err := sbGit.Run(ctx, "", "clone", s.Work, tmp); err != nil {
+			migrateLog.Warnf("branch %s from %s was not carried over: clone: %v", s.Branch, s.Work, err)
 			continue
 		}
 		c := &sbGit.Cmd{Dir: tmp}
 		_ = c.Run(ctx, "remote", "remove", "new")
-		_ = c.Run(ctx, "remote", "add", "new", bare)
-		_ = c.Run(ctx, "push", "new", "HEAD:"+s.Branch)
+		if err := c.Run(ctx, "remote", "add", "new", bare); err != nil {
+			migrateLog.Warnf("adding the import remote for branch %s from %s: %v", s.Branch, s.Work, err)
+		}
+		if err := c.Run(ctx, "push", "new", "HEAD:"+s.Branch); err != nil {
+			migrateLog.Warnf("branch %s from %s was not carried over: push: %v", s.Branch, s.Work, err)
+		}
 		_ = os.RemoveAll(tmp)
 	}
 
@@ -246,6 +254,6 @@ func commitTime(ctx context.Context, bare, ref string) int64 {
 		return 0
 	}
 	var t int64
-	fmt.Sscanf(out, "%d", &t)
+	fmt.Sscanf(out, "%d", &t) //nolint:errcheck // an unparseable time reads as 0, the oldest
 	return t
 }

@@ -306,7 +306,7 @@ func readCPUTotals(path string) (busy, total uint64, cpus int, err error) {
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck // read-only file
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
@@ -383,7 +383,7 @@ func readNetBytes(path string) (rx, tx uint64) {
 	if err != nil {
 		return 0, 0
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck // read-only file
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		name, rest, found := strings.Cut(sc.Text(), ":")
@@ -466,7 +466,7 @@ func readTCP(path string) []tcpRow {
 	if err != nil {
 		return nil
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck // read-only file
 	var rows []tcpRow
 	sc := bufio.NewScanner(f)
 	sc.Scan()

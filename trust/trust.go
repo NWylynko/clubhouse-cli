@@ -282,7 +282,7 @@ func BoxHoldsSecret(boxRoot, secret string) (bool, error) {
 		if err != nil {
 			return nil
 		}
-		defer f.Close()
+		defer f.Close() //nolint:errcheck // read-only file
 		buf := make([]byte, 64*1024)
 		n, _ := io.ReadFull(f, buf)
 		if strings.Contains(string(buf[:n]), secret) {

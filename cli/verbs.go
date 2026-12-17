@@ -695,7 +695,7 @@ func runConductor(cmd *cobra.Command, _ []string) error {
 			return err
 		}
 	}
-	defer host.Close(context.Background())
+	defer host.Close(context.Background()) //nolint:errcheck // teardown as the command exits; its result is already decided
 
 	log := logx.New("conductor")
 	built := conductor.BuildSessionFleet(ctx, conductor.SessionFleetSpec{

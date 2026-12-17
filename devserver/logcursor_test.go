@@ -63,7 +63,7 @@ func TestLogCursorRepeatsAnUnterminatedLineUntilItCompletes(t *testing.T) {
 	}
 	mustWrite(t, w, " write\n")
 	again, _ := logs.Since(cursor, "", "")
-	if len(again) != 1 || again[1-1].Text != "panic: nil map write" {
+	if len(again) != 1 || again[0].Text != "panic: nil map write" {
 		t.Fatalf("completed line not re-sent whole: %+v", again)
 	}
 	if again[0].Seq != lines[1].Seq {

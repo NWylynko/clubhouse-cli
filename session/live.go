@@ -58,11 +58,11 @@ func WriteLiveMarker(pin string, m LiveMarker) error {
 		return err
 	}
 	if err := writeAndSync(tmp, b); err != nil {
-		os.Remove(tmp.Name())
+		os.Remove(tmp.Name()) //nolint:errcheck // best-effort removal of a temp path
 		return err
 	}
 	if err := os.Rename(tmp.Name(), p.Live()); err != nil {
-		os.Remove(tmp.Name())
+		os.Remove(tmp.Name()) //nolint:errcheck // best-effort removal of a temp path
 		return err
 	}
 	return nil
@@ -70,15 +70,15 @@ func WriteLiveMarker(pin string, m LiveMarker) error {
 
 func writeAndSync(f *os.File, b []byte) error {
 	if err := f.Chmod(0o644); err != nil {
-		f.Close()
+		f.Close() //nolint:errcheck // already returning the earlier error
 		return err
 	}
 	if _, err := f.Write(b); err != nil {
-		f.Close()
+		f.Close() //nolint:errcheck // already returning the earlier error
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
+		f.Close() //nolint:errcheck // already returning the earlier error
 		return err
 	}
 	return f.Close()

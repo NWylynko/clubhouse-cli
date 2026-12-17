@@ -240,7 +240,7 @@ func (s *Server) service(name string) http.HandlerFunc {
 		cmd.Stdout = out
 		var errBuf bytes.Buffer
 		cmd.Stderr = &errBuf
-		defer out.Flush()
+		defer out.Flush() //nolint:errcheck // the client is gone or sees a short response; nothing more to tell it
 		if err := cmd.Run(); err != nil {
 			_, _ = io.WriteString(os.Stderr, "gitserver "+name+": "+errBuf.String()+"\n")
 		}
@@ -307,7 +307,7 @@ func (s *Server) logsStream(w http.ResponseWriter, r *http.Request, cursor int64
 	}
 	sub := s.LogsSubscribe(cursor, stream, phase)
 	if sub == nil {
-		http.Error(w, "log stream unavailable", 503)
+		http.Error(w, "log stream unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	defer sub.Close()

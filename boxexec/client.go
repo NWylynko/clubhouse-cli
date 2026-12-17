@@ -38,7 +38,7 @@ func (c *Client) Run(ctx context.Context, argv []string, stdin io.Reader, stdout
 	if err != nil {
 		return -1, err
 	}
-	defer conn.Close()
+	defer conn.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
 	w := &connWriter{Conn: conn}
 
 	if err := w.writeMsg(msgRun, appendArgv(nil, argv)); err != nil {
@@ -141,6 +141,6 @@ func (c *Client) Shutdown(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer conn.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
 	return writeMsg(conn, msgShutdown, nil)
 }
