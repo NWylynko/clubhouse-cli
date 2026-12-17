@@ -38,7 +38,7 @@ func TestPullPathAgainstLocalRegistry(t *testing.T) {
 	}
 	build := exec.Command("docker", "buildx", "build",
 		"--platform", "linux/"+arch,
-		"-f", "clubhouse-cli/box/Dockerfile.ci",
+		"-f", "box/Dockerfile.ci",
 		"--build-arg", "VERSION="+version,
 		"--build-arg", "REVISION=dockerlocal",
 		"-t", ref,
