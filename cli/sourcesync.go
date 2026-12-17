@@ -117,7 +117,8 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 		subject, _ := sbGit.Output(ctx, src.Dir, "log", "-1", "--format=%s")
 		intent = fmt.Sprintf("work from %s: %s", filepath.Base(src.Dir), strings.TrimSpace(subject))
 	}
-	if err := syncWorkTree(cmd, s, p, intent); err != nil {
+	base, err := syncWorkTree(cmd, s, p, intent)
+	if err != nil {
 		return err
 	}
 
@@ -125,7 +126,7 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 		fmt.Fprintf(out, "your changes are shared. Sync is one-way here: teammates' merged work is in `"+update.Club("open")+"` (%s)\n", work)
 		return nil
 	}
-	d, err := share.MergeDown(ctx, src.Dir, work, "refs/remotes/origin/main", pin, snap.Commit, sourceResolver(ctx))
+	d, err := share.MergeDown(ctx, src.Dir, work, "refs/remotes/"+base.Ref, pin, snap.Commit, sourceResolver(ctx))
 	switch {
 	case err != nil:
 		var stop *share.StopError
