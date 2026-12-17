@@ -14,6 +14,17 @@ curl -fsSL https://clubhouse.sh | sh
 
 or `npm install -g clubhouse.sh`. macOS and Linux, amd64 and arm64. A single static binary with git bundled inside it.
 
+## Install as a plugin
+
+You can also add Clubhouse from inside your coding agent, without installing `club` first. The plugin runs `club` through `npx clubhouse.sh`, so it needs Node 18+. It gives you `/club:join <PIN>`, `/club:sync`, and a skill that tells the agent when to pull and sync. Its hooks pull when a session starts and sync when a turn ends, in a session work tree (start your agent there with `npx clubhouse.sh claude <PIN>`).
+
+| Agent | Install | What works |
+|---|---|---|
+| Claude Code | `/plugin marketplace add NWylynko/clubhouse-cli`, then `/plugin install club@clubhouse` | commands, skill and hooks |
+| Grok Build | install it in Claude Code; Grok Build reads Claude Code's marketplaces and plugins | commands, skill and hooks |
+| Codex | `codex plugin marketplace add NWylynko/clubhouse-cli`, then install `club` from the plugin browser | commands and skill. Codex doesn't run hooks for directory installs, so the skill has the agent pull and sync itself |
+| Cursor | no plugin: install the CLI above | |
+
 ## How it works
 
 **A session** is named by a six-character PIN. The PIN finds a session but does not open it: presenting it registers a join request, and any member already inside accepts or declines it. Acceptance mints a per-member secret that every later request carries. A session holds ten members over its life, counting the box.

@@ -48,3 +48,9 @@ jobs:
         run: |
           npm test
           npm pack --dry-run
+
+      - name: Validate the agent plugin and its marketplace
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude plugin validate .
+          claude plugin validate ./plugin
