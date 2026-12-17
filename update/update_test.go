@@ -21,7 +21,7 @@ import (
 
 func site(t *testing.T, latest string) *httptest.Server {
 	t.Helper()
-	root, err := filepath.Abs("../..")
+	scripts, err := filepath.Abs("../scripts")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func site(t *testing.T, latest string) *httptest.Server {
 			_ = json.NewEncoder(w).Encode(map[string]string{"latest": latest})
 			return
 		}
-		body, err := os.ReadFile(filepath.Join(root, "clubhouse-cli", "scripts", strings.TrimPrefix(r.URL.Path, "/")))
+		body, err := os.ReadFile(filepath.Join(scripts, strings.TrimPrefix(r.URL.Path, "/")))
 		if err != nil {
 			http.NotFound(w, r)
 			return

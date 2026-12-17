@@ -96,7 +96,7 @@ func TestEveryControlPlaneRequestCarriesTheClientVersionHeader(t *testing.T) {
 
 func TestEveryControlPlaneRequestIsBuiltByTheOneHelper(t *testing.T) {
 	const helper = "newVersionedRequest"
-	src := filepath.Join("..", "..", "clubhouse-cli", "controlplane")
+	src := "."
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		t.Fatal(err)
