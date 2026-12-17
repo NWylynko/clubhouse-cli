@@ -24,7 +24,7 @@ jobs:
       - name: Fetch bundled git (all arches)
         run: make fetch-git-all
 
-      - name: Build, vet and run the public guards
+      - name: Build, vet and run the tests (CLI suite and fake-control-plane flows)
         run: make test
 
       - name: Cross-compile the full release matrix
