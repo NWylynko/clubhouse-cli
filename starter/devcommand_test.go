@@ -28,7 +28,7 @@ var scaffolds = map[string]map[string]string{
 	"bun-hono": {"package.json": `{"scripts":{"dev":"bun run --hot src/index.ts"}}`, "bun.lock": "{}", "src/index.ts": ""},
 	"bun":      {"package.json": `{"name":"app","module":"index.ts","type":"module"}`, "bun.lock": "{}", "index.ts": ""},
 
-	"fastapi": {"requirements.txt": "fastapi[standard]\n", "main.py": "from fastapi import FastAPI\n\napp = FastAPI()\n"},
+	"fastapi": {"pyproject.toml": "[project]\nname = \"app\"\n\n[tool.fastapi]\nentrypoint = \"app.main:app\"\n", "uv.lock": "", "src/app/__init__.py": "", "src/app/main.py": "from fastapi import FastAPI\n\napp = FastAPI()\n"},
 	"django":  {"requirements.txt": "django\n", "manage.py": "#!/usr/bin/env python\n", "mysite/settings.py": ""},
 	"flask":   {"requirements.txt": "flask\n", "app.py": "from flask import Flask\n\napp = Flask(__name__)\n"},
 	"python":  {"main.py": "from http.server import HTTPServer\n"},

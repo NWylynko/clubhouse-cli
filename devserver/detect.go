@@ -184,24 +184,41 @@ func nodeDev(dir string) []string {
 }
 
 var (
-	fastAPIApp = regexp.MustCompile(`(?m)^(\w+)\s*=\s*(?:fastapi\.)?FastAPI\(`)
-	flaskApp   = regexp.MustCompile(`(?m)^(\w+)\s*=\s*(?:flask\.)?Flask\(`)
+	fastAPIApp        = regexp.MustCompile(`(?m)^(\w+)\s*=\s*(?:fastapi\.)?FastAPI\(`)
+	flaskApp          = regexp.MustCompile(`(?m)^(\w+)\s*=\s*(?:flask\.)?Flask\(`)
+	fastAPIEntrypoint = regexp.MustCompile(`(?m)^\[tool\.fastapi\][^\[]*?^entrypoint\s*=\s*"([\w.]+:\w+)"`)
 )
 
-var pythonEntries = []string{"main.py", "app.py", "server.py", "app/main.py", "src/main.py", "src/app.py"}
+var pythonEntries = []string{"main.py", "app.py", "server.py", "app/main.py", "src/main.py", "src/app.py", "src/*/main.py", "src/*/app.py"}
 
 func pythonDev(dir string) []string {
-	for _, rel := range pythonEntries {
-		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
-		if err != nil {
-			continue
+	if data, err := os.ReadFile(filepath.Join(dir, "pyproject.toml")); err == nil {
+		if m := fastAPIEntrypoint.FindSubmatch(data); m != nil {
+			target := string(m[1])
+			pkg := target[:strings.IndexAny(target, ".:")]
+			return uvicorn(dir, target, exists(dir, "src/"+pkg) || exists(dir, "src/"+pkg+".py"))
 		}
-		mod := strings.ReplaceAll(strings.TrimSuffix(rel, ".py"), "/", ".")
-		if m := fastAPIApp.FindSubmatch(data); m != nil {
-			return python(dir, "-m", "uvicorn", mod+":"+string(m[1]), "--host", "0.0.0.0", "--port", "$PORT")
-		}
-		if m := flaskApp.FindSubmatch(data); m != nil {
-			return python(dir, "-m", "flask", "--app", mod+":"+string(m[1]), "run", "--host", "0.0.0.0", "--port", "$PORT")
+	}
+	for _, pattern := range pythonEntries {
+		matches, _ := filepath.Glob(filepath.Join(dir, filepath.FromSlash(pattern)))
+		for _, path := range matches {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			rel, _ := filepath.Rel(dir, path)
+			rel = filepath.ToSlash(rel)
+			inSrc := strings.HasPrefix(rel, "src/")
+			mod := strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(rel, "src/"), ".py"), "/", ".")
+			if m := fastAPIApp.FindSubmatch(data); m != nil {
+				return uvicorn(dir, mod+":"+string(m[1]), inSrc)
+			}
+			if m := flaskApp.FindSubmatch(data); m != nil {
+				if inSrc {
+					mod = "src." + mod
+				}
+				return python(dir, "-m", "flask", "--app", mod+":"+string(m[1]), "run", "--host", "0.0.0.0", "--port", "$PORT")
+			}
 		}
 	}
 	for _, rel := range pythonEntries[:3] {
@@ -210,6 +227,14 @@ func pythonDev(dir string) []string {
 		}
 	}
 	return nil
+}
+
+func uvicorn(dir, target string, inSrc bool) []string {
+	args := []string{"-m", "uvicorn", target}
+	if inSrc {
+		args = append(args, "--app-dir", "src")
+	}
+	return python(dir, append(args, "--host", "0.0.0.0", "--port", "$PORT")...)
 }
 
 func python(dir string, args ...string) []string {

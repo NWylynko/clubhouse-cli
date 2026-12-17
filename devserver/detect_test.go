@@ -41,6 +41,18 @@ func TestDetectCoversEveryStackWeOffer(t *testing.T) {
 			install: "uv sync",
 		},
 		{
+			name:    "fastapi from uv init --package, found by [tool.fastapi]",
+			files:   map[string]string{"pyproject.toml": "[project]\nname = \"hello-api\"\n\n[tool.fastapi]\nentrypoint = \"hello_api.main:app\"\n", "uv.lock": "version = 1\n", "src/hello_api/__init__.py": "", "src/hello_api/main.py": "from fastapi import FastAPI\n\napp = FastAPI(title=\"hello-api\")\n"},
+			dev:     "uv run python -m uvicorn hello_api.main:app --app-dir src --host 0.0.0.0 --port $PORT",
+			install: "uv sync",
+		},
+		{
+			name:    "fastapi in a src package without [tool.fastapi]",
+			files:   map[string]string{"requirements.txt": "fastapi\n", "src/api/__init__.py": "", "src/api/main.py": "from fastapi import FastAPI\napp = FastAPI()\n"},
+			dev:     "python3 -m uvicorn api.main:app --app-dir src --host 0.0.0.0 --port $PORT",
+			install: "python3 -m pip install -r requirements.txt",
+		},
+		{
 			name:    "django",
 			files:   map[string]string{"requirements.txt": "django\n", "manage.py": "#!/usr/bin/env python\n", "mysite/settings.py": ""},
 			dev:     "python3 manage.py runserver 0.0.0.0:$PORT",
