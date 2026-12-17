@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/internal/releasenotes"
 	"github.com/nwylynko/clubhouse-cli/internal/wirechanges"
 )
 
@@ -18,6 +19,7 @@ const ChangelogPath = "CHANGELOG.md"
 type Release struct {
 	LastTag string
 	Next    string
+	Notes   []releasenotes.Note
 	Entries []wirechanges.Entry
 }
 
@@ -26,6 +28,12 @@ type ConsumeResult struct {
 	Appended bool
 	Version  string
 }
+
+const MaintenanceSentence = "Maintenance release: nothing you'll notice changed."
+
+const InstallLine = "Install or update: `curl -fsSL https://clubhouse.sh | sh`, or run it with `npx clubhouse.sh`."
+
+const CompareURL = "https://github.com/NWylynko/clubhouse-cli/compare/"
 
 var classHeadings = map[string]string{
 	wirechanges.ClassBreaking: "Breaking — an already-installed client stops working",
@@ -50,6 +58,14 @@ func LastReleaseTag(ctx context.Context, root string) (string, error) {
 			"is derived from the ledger.", root, err)
 	}
 	return strings.TrimSpace(out), nil
+}
+
+func PreviousTag(ctx context.Context, root, tag string) string {
+	out, err := git.Output(ctx, root, "describe", "--tags", "--abbrev=0", tag+"^")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
 }
 
 func DeriveNextVersion(lastTag string, entries []wirechanges.Entry) (string, error) {
@@ -90,19 +106,33 @@ func LoadRelease(ctx context.Context, root, lastTag string) (Release, error) {
 	if err != nil {
 		return Release{}, err
 	}
+	notes, err := releasenotes.LoadPending(root)
+	if err != nil {
+		return Release{}, err
+	}
 	next, err := DeriveNextVersion(lastTag, entries)
 	if err != nil {
 		return Release{}, err
 	}
-	return Release{LastTag: lastTag, Next: next, Entries: entries}, nil
+	return Release{LastTag: lastTag, Next: next, Notes: notes, Entries: entries}, nil
 }
 
-func ChangelogBlock(version string, entries []wirechanges.Entry) string {
-	if len(entries) == 0 {
-		return ""
-	}
+func ChangelogBlock(version string, notes []releasenotes.Note, entries []wirechanges.Entry) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## %s\n", version)
+	if len(notes) == 0 {
+		fmt.Fprintf(&b, "\n%s\n", MaintenanceSentence)
+	}
+	for _, typ := range releasenotes.Types {
+		group := releasenotes.ByType(notes, typ)
+		if len(group) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "\n### %s\n\n", releasenotes.Headings[typ])
+		for _, n := range group {
+			fmt.Fprintf(&b, "- %s\n", n.Text)
+		}
+	}
 	for _, class := range wirechanges.Classes {
 		group := byClass(entries, class)
 		if len(group) == 0 {
@@ -122,16 +152,17 @@ func ChangelogBlock(version string, entries []wirechanges.Entry) string {
 
 func ConsumeLedger(root string, rel Release) (ConsumeResult, error) {
 	result := ConsumeResult{Version: rel.Next}
-	if len(rel.Entries) == 0 {
-		return result, nil
-	}
-
-	block := ChangelogBlock(rel.Next, rel.Entries)
 	path := filepath.Join(root, ChangelogPath)
 	existing, err := os.ReadFile(path)
 	if err != nil {
 		return result, fmt.Errorf("%s: %w\n\nThe consumed sentences have nowhere to land. Create it with a header and re-run.", ChangelogPath, err)
 	}
+	if top := newestRelease(string(existing)); top != "" && newer(top, rel.LastTag) {
+		result.Version = top
+		return result, nil
+	}
+
+	block := ChangelogBlock(rel.Next, rel.Notes, rel.Entries)
 	if err := os.WriteFile(path, []byte(insertRelease(string(existing), block)), 0o644); err != nil {
 		return result, err
 	}
@@ -144,7 +175,97 @@ func ConsumeLedger(root string, rel Release) (ConsumeResult, error) {
 		}
 		result.Removed = append(result.Removed, e.File)
 	}
+	for _, n := range rel.Notes {
+		if err := os.Remove(filepath.Join(root, releasenotes.Dir, n.Slug+".md")); err != nil {
+			return result, fmt.Errorf("%s is in CHANGELOG.md but could not be deleted: %w\n\n"+
+				"Delete it by hand before committing: a note that survives its own release is folded in twice.", n.File, err)
+		}
+		result.Removed = append(result.Removed, n.File)
+	}
 	return result, nil
+}
+
+func ReleaseBody(changelog, version, previous string) (string, error) {
+	section, found := releaseSection(changelog, version)
+	if !found {
+		return "", fmt.Errorf("%s has no `## %s` section, so release %s has no notes.\n\n"+
+			"Run `make next-version-consume` and commit before tagging: it writes that section. If you tagged\n"+
+			"a different number than it derived, the section's heading has to be renamed to the tag.", ChangelogPath, version, version)
+	}
+	var b strings.Builder
+	for _, line := range strings.Split(section, "\n") {
+		if wireHeading(line) {
+			break
+		}
+		if heading, ok := strings.CutPrefix(line, "### "); ok {
+			line = "## " + heading
+		}
+		b.WriteString(line + "\n")
+	}
+	notes := strings.TrimSpace(b.String())
+	if notes == "" {
+		notes = MaintenanceSentence
+	}
+	body := notes + "\n\n" + InstallLine + "\n"
+	if previous != "" {
+		body += fmt.Sprintf("\nEvery change: [%s...%s](%s%s...%s)\n", previous, version, CompareURL, previous, version)
+	}
+	return body, nil
+}
+
+func newestRelease(changelog string) string {
+	for _, line := range strings.Split(changelog, "\n") {
+		if heading, ok := strings.CutPrefix(line, "## "); ok {
+			return strings.TrimSpace(heading)
+		}
+	}
+	return ""
+}
+
+func newer(a, b string) bool {
+	pa, pb := tagPattern.FindStringSubmatch(a), tagPattern.FindStringSubmatch(b)
+	if pa == nil || pb == nil {
+		return false
+	}
+	for i := 1; i <= 3; i++ {
+		x, _ := strconv.Atoi(pa[i])
+		y, _ := strconv.Atoi(pb[i])
+		if x != y {
+			return x > y
+		}
+	}
+	return false
+}
+
+func releaseSection(changelog, version string) (string, bool) {
+	var b strings.Builder
+	in := false
+	for _, line := range strings.Split(changelog, "\n") {
+		if heading, ok := strings.CutPrefix(line, "## "); ok {
+			if in {
+				break
+			}
+			in = strings.TrimSpace(heading) == version
+			continue
+		}
+		if in {
+			b.WriteString(line + "\n")
+		}
+	}
+	return b.String(), in
+}
+
+func wireHeading(line string) bool {
+	heading, ok := strings.CutPrefix(line, "### ")
+	if !ok {
+		return false
+	}
+	for _, h := range classHeadings {
+		if heading == h {
+			return true
+		}
+	}
+	return false
 }
 
 func insertRelease(existing, block string) string {

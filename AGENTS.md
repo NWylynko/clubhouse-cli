@@ -55,8 +55,9 @@ Also here:
   `uname` mapping, the Makefile's `PLATFORMS`, and the release workflow's asset
   names. Break one and an install 404s; nothing else would notice.
 - `scripts/updatescript_test.go` — the same for `update.sh`.
-- `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion` — the
-  wire tripwire, the ledger parser, the release derivation. See below.
+- `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion`,
+  `internal/releasenotes` — the wire tripwire, the ledger parser, the release
+  derivation, the release notes and their PR check. See below.
 
 `make test` runs all of it (`go test ./...`), and PR CI runs `make test`.
 
@@ -74,9 +75,22 @@ have their source here.
   sentence written from an *old client's* point of view. Its
   [`README.md`](./.wire-changes/README.md) is the format **and** the
   expand/contract playbook. Read the playbook before writing a `breaking` entry.
+- **`.changes/`** holds the pending release notes. **A PR that changes something
+  a person using `club` can notice adds one**: `type: new | improved | fixed`,
+  a blank line, then one or two plain sentences for that person (no ticket
+  numbers, no internals). Its [`README.md`](./.changes/README.md) is the format.
+  The PR check (`cmd/clubnotecheck`, in `pr.yml`) fails a PR that changes
+  shipped code with no note, unless its description has a line
+  `Release note: none`.
 - **`make next-version`** derives the next tag from the pending classes and
-  prints the changelog verbatim; `make next-version-consume` folds the sentences
-  into `CHANGELOG.md` and empties the folder. The tool prints — Nick tags.
+  prints the release's changelog section: the notes as New / Improved / Fixed,
+  then the wire sentences, verbatim. The release PR's reviewer reads the notes
+  there. `make next-version-consume` writes that section into `CHANGELOG.md`
+  and empties both folders; with no notes the section says "Maintenance
+  release: nothing you'll notice changed." The tool prints — Nick tags.
+- **The GitHub release text** is that section's notes (without the wire
+  sentences), the install line and a compare link, written by
+  `clubnextversion -notes <tag>` in `release-cli.yml`.
 
 Two things live across the repo line and are easy to trip over:
 
@@ -157,7 +171,7 @@ make build          # dist/club-<os>-<arch> for this machine
 make release        # the four-platform matrix the release uploads
 make test           # build + vet + every test here (the CLI suite and the fake-control-plane flows; NOT the release gate)
 make wire-snapshot  # regenerate the wire golden, as part of a deliberate change
-make next-version   # derive the next tag from the ledger; writes nothing
+make next-version   # derive the next tag and print its notes; writes nothing
 ```
 
 `make fetch-git` downloads the pinned static git distribution into `git/bundled/`
