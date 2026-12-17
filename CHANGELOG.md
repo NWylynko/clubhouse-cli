@@ -25,6 +25,13 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.16.4
+
+### Fixed
+
+- Projects in Python (FastAPI, Django, Flask), PHP (Laravel, Symfony), Ruby (Rails, Sinatra), Rust, Bun and Expo now get a session dev server without writing `.club/run.json` by hand, so `club site` serves them. A dev command in `run.json` can also use `$PORT`, which `club` fills in with the session's port.
+- When `club sync` can't merge and then can't put your folder back the way it was, it now prints a warning saying so. Before, it said nothing was changed even when the undo had failed.
+
 ## v1.16.3
 
 ### Improved
