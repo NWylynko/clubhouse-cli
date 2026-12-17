@@ -35,7 +35,7 @@ func TestAJoinedMemberGetsWhatWasSharedAndNotTheSecretsLeftOnTheHost(t *testing.
 	}
 }
 
-func TestASyncedChangeLandsOnMainAndReachesTheOtherMember(t *testing.T) {
+func TestASyncedChangeLandsOnMainAndComesBackToTheSharedFolder(t *testing.T) {
 	ctx := context.Background()
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
@@ -52,9 +52,17 @@ func TestASyncedChangeLandsOnMainAndReachesTheOtherMember(t *testing.T) {
 		return mainHas(ctx, gitURL(cp, pin), ana.work(pin), "feature.txt", "ana's feature\n")
 	})
 
-	out := host.mustClub(host.work(pin), "sync", "--intent", "take the team's work")
-	if got := readFile(filepath.Join(host.work(pin), "feature.txt")); got != "ana's feature\n" {
-		t.Fatalf("club sync on the host did not bring ana's merged work into its work tree: feature.txt = %q\n%s", got, out)
+	out := host.mustClub(repo, "sync", "--intent", "take the team's work")
+	if got := readFile(filepath.Join(repo, "feature.txt")); got != "ana's feature\n" {
+		t.Fatalf("club sync in the shared folder did not bring ana's merged work into it: feature.txt = %q\n%s", got, out)
+	}
+	if !strings.Contains(out, "brought teammates' merged work into this folder") {
+		t.Fatalf("club sync brought ana's work in but did not say so:\n%s", out)
+	}
+
+	out = host.mustClub(repo, "sync", "--intent", "nothing new")
+	if strings.Contains(out, "brought teammates' merged work") || !strings.Contains(out, "this folder already has everything teammates have merged") {
+		t.Fatalf("a second club sync with nothing new from teammates did not say the folder is up to date:\n%s", out)
 	}
 }
 

@@ -508,10 +508,11 @@ func runSync(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	intent, _ := cmd.Flags().GetString("intent")
-	return syncWorkTree(cmd, s, p, intent)
+	_, err = syncWorkTree(cmd, s, p, intent)
+	return err
 }
 
-func syncWorkTree(cmd *cobra.Command, s session.Session, p session.Paths, intent string) error {
+func syncWorkTree(cmd *cobra.Command, s session.Session, p session.Paths, intent string) (syncengine.Base, error) {
 	id := sbGit.SessionIdentity(s.Branch, s.PIN)
 	if s.Branch == "" {
 		id = sbGit.SessionIdentity("agent", s.PIN)
@@ -522,7 +523,7 @@ func syncWorkTree(cmd *cobra.Command, s session.Session, p session.Paths, intent
 	}
 	duringDemo, err := demoGate(cmd, s.PIN, "sync")
 	if err != nil {
-		return err
+		return syncengine.Base{}, err
 	}
 	ctx := context.Background()
 	followHost(ctx, s, p, id)
@@ -535,11 +536,11 @@ func syncWorkTree(cmd *cobra.Command, s session.Session, p session.Paths, intent
 		fmt.Fprintln(cmd.OutOrStdout(), "note: "+report)
 	}
 	if err != nil {
-		return err
+		return base, err
 	}
 	syncengine.AnnouncePushed(ctx, controlClient(cmd), s.PIN, clientName(), branch, workDir(p), intent)
 	fmt.Fprintln(cmd.OutOrStdout(), "ok sync")
-	return nil
+	return base, nil
 }
 
 func runPush(cmd *cobra.Command, _ []string) error {
