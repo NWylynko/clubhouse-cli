@@ -9,7 +9,7 @@
     {
       "name": "club",
       "source": "./plugin",
-      "description": "Join a Clubhouse session with its PIN, pull at session start and sync when a turn ends. Runs club through npx clubhouse.sh, so it needs Node 18+ and nothing else.",
+      "description": "Start or join a Clubhouse session, pull at session start and sync when a turn ends. Runs club through npx clubhouse.sh, so it needs Node 18+ and nothing else.",
       "homepage": "https://clubhouse.sh",
       "category": "productivity"
     }

@@ -16,7 +16,12 @@ or `npm install -g clubhouse.sh`. macOS and Linux, amd64 and arm64. A single sta
 
 ## Install as a plugin
 
-You can also add Clubhouse from inside your coding agent, without installing `club` first. The plugin runs `club` through `npx clubhouse.sh`, so it needs Node 18+. It gives you `/club:join <PIN>`, `/club:sync`, and a skill that tells the agent when to pull and sync. Its hooks pull when a session starts and sync when a turn ends, in a session work tree (start your agent there with `npx clubhouse.sh claude <PIN>`).
+You can also add Clubhouse from inside your coding agent, without installing `club` first. The plugin runs `club` through `npx clubhouse.sh`, so it needs Node 18+. It gives you `/club:start`, `/club:join <PIN>`, `/club:sync`, and a skill that tells the agent when to pull and sync.
+
+- **`/club:start`** in a git repo shares it: your team joins with the link it prints, and you keep working in the same folder. Anywhere else, it starts a fresh session (or asks, if the folder holds a project that isn't a git repo yet).
+- **`/club:join <PIN>`** joins a teammate's session. Its folder is `~/.club/sessions/<PIN>/work`.
+
+The hooks sync the folder Claude is running in, when it's the session's: they pull when Claude starts and sync when a turn ends (in a shared repo, the sync also brings teammates' merged work in). After a fresh `/club:start` or a `/club:join`, Claude is still in the folder you started it in, so the command ends with the one thing to do: exit Claude, then run `cd <the session's folder> && claude`. Until you do, each new Claude session in another folder says so in one line. Install the plugin for your user (the default), so it's there in the session's folder too.
 
 | Agent | Install | What works |
 |---|---|---|

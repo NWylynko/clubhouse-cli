@@ -1,9 +1,9 @@
 "use strict";
 
-const { readInput, inSession, club } = require("./club.js");
+const { readInput, sessionHere, club } = require("./club.js");
 
 const input = readInput();
-if (!inSession(input.cwd)) process.exit(0);
+if (!sessionHere(input.cwd)) process.exit(0);
 
 const intent = (input.last_assistant_message || "").trim();
 const r = club(input.cwd, ["sync", "--intent", intent]);

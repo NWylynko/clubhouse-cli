@@ -1,11 +1,11 @@
 ---
 name: clubhouse
-description: How to work in a Clubhouse session. Use when the working folder is a Clubhouse work tree (under ~/.club/sessions/, or its AGENTS.md starts "# club agent contract"), or CLUB_PIN is set, and before and after every task there.
+description: How to work in a Clubhouse session. Use when the working folder is a Clubhouse work tree (under ~/.club/sessions/, or its AGENTS.md starts "# club agent contract"), a folder shared with `club share`, or CLUB_PIN is set, and before and after every task there.
 ---
 
 # Working in a Clubhouse session
 
-Several people, each with their own coding agent, are building one project at the same time. Each of you works on your own branch; `club` merges everyone into `main`. Run `club` as `npx clubhouse.sh` (it needs Node 18+, nothing else). Run it from inside the work tree; from anywhere else, set `CLUB_PIN=<PIN>`.
+Several people, each with their own coding agent, are building one project at the same time. Each of you works on your own branch; `club` merges everyone into `main`. Run `club` as `npx clubhouse.sh` (it needs Node 18+, nothing else). Run it from inside the work tree, or the folder that was shared; from anywhere else, set `CLUB_PIN=<PIN>`.
 
 The work tree's `AGENTS.md` is the session's full contract. Where it and this skill disagree, it wins.
 
@@ -16,6 +16,8 @@ Do this yourself, every time. Don't count on hooks: Codex doesn't run plugin hoo
 1. **Before each task: `npx clubhouse.sh pull`.** Teammates have been landing changes; this brings them into your branch.
 2. **Do the work.** Edit freely. Two agents editing one file is expected and handled.
 3. **When it runs: `npx clubhouse.sh sync --intent "<what you changed and why>"`.** Until you sync, nothing you did exists for anyone else.
+
+In a shared folder, `pull` doesn't work: `sync` both publishes your work and brings teammates' merged work into the folder.
 
 Sync every 10 minutes or so, and after every slice that works. Split work that names more than one page, screen or endpoint into slices, and sync each.
 
@@ -36,4 +38,4 @@ Sync every 10 minutes or so, and after every slice that works. Split work that n
 
 ## Not in a session yet?
 
-The human joins one with `/club:join <PIN>`, or runs `npx clubhouse.sh` in their project to start one.
+The human starts one with `/club:start`, or joins one with `/club:join <PIN>`. The plugin's hooks sync only in the session's folder, the one Claude was started in. If the human started Claude somewhere else, `node "${CLAUDE_PLUGIN_ROOT}/scripts/where.js"` prints the one thing to do about it.
