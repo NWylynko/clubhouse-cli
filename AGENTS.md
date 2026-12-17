@@ -79,9 +79,9 @@ have their source here.
   a person using `club` can notice adds one**: `type: new | improved | fixed`,
   a blank line, then one or two plain sentences for that person (no ticket
   numbers, no internals). Its [`README.md`](./.changes/README.md) is the format.
-  The PR check (`cmd/clubnotecheck`, in `pr.yml`) fails a PR that changes
-  shipped code with no note, unless its description has a line
-  `Release note: none`.
+  The PR check (`cmd/clubnotecheck`, run by `release-note.yml`) fails a PR
+  that changes shipped code with no note, unless its description has a line
+  `Release note: none`. It reruns when the description is edited.
 - **`make next-version`** derives the next tag from the pending classes and
   prints the release's changelog section: the notes as New / Improved / Fixed,
   then the wire sentences, verbatim. The release PR's reviewer reads the notes

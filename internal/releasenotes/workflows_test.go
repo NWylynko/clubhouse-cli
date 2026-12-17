@@ -17,10 +17,10 @@ func readWorkflow(t *testing.T, name string) string {
 }
 
 func TestThePRWorkflowRunsTheNoteCheckAndRerunsItWhenTheBodyChanges(t *testing.T) {
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, "release-note.yml")
 	for _, want := range []string{"./cmd/clubnotecheck", "PR_BODY: ${{ github.event.pull_request.body }}", "edited", "--diff-filter=d"} {
 		if !strings.Contains(pr, want) {
-			t.Errorf("pr.yml has no %q", want)
+			t.Errorf("release-note.yml has no %q", want)
 		}
 	}
 }

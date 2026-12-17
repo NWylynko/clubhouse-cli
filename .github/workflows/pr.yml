@@ -2,7 +2,6 @@ name: pr
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
   push:
     branches-ignore: [main]
 
@@ -10,29 +9,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: pr-${{ github.ref }}-${{ github.event.action == 'edited' && 'body' || 'code' }}
+  group: pr-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  release-note:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: 'A change people will notice has a .changes/ note, or the PR says "Release note: none"'
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: git diff --name-only --diff-filter=d "$BASE_SHA...$HEAD_SHA" | go run ./cmd/clubnotecheck
-
   build:
-    if: github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
