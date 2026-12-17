@@ -32,6 +32,8 @@ arm64) from [GitHub releases](https://github.com/NWylynko/clubhouse-cli/releases
 that matches this package's version. It checks the binary against the release's `SHA256SUMS`, caches
 it in `~/.club/npm/`, and runs it.
 
-- `npx clubhouse.sh` with no arguments, or with flags only, runs `club share`.
-- `npx clubhouse.sh <command>` runs `club <command>`, e.g. `npx clubhouse.sh join <pin>`.
+- `npx clubhouse.sh` with no arguments, or with only `club share`'s flags (`--agent`, `--yes`, …), runs
+  `club share`.
+- Anything else runs `club` with those arguments: `npx clubhouse.sh join <pin>` is `club join <pin>`, and
+  `npx clubhouse.sh --no-console --prompt "…"` starts a session like `club --no-console --prompt "…"`.
 - Installed (`npm install -g clubhouse.sh`), the `club` command is exactly the Clubhouse CLI.

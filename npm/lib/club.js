@@ -98,12 +98,17 @@ async function ensure(log = (m) => process.stderr.write(m + "\n")) {
   return bin;
 }
 
-const PASS_THROUGH = new Set(["-h", "--help", "-v", "--version", "help"]);
+// The flags `club share` accepts (cli/npm_wrapper_test.go checks them against cli/share.go).
+const SHARE_FLAGS = new Set([
+  "--agent", "--yes", "-y", "--json", "--branch", "--host", "--commit-first",
+  "--from", "--stack", "--prompt", "--foreground", "--control",
+]);
 
 function shareArgs(args) {
   if (args.length === 0) return ["share"];
-  if (args[0].startsWith("-") && !PASS_THROUGH.has(args[0])) return ["share", ...args];
-  return args;
+  if (!args[0].startsWith("-")) return args;
+  const flags = args.filter((a) => a.startsWith("-")).map((a) => a.split("=")[0]);
+  return flags.every((f) => SHARE_FLAGS.has(f)) ? ["share", ...args] : args;
 }
 
 function run(args, { invokedAs } = {}) {
