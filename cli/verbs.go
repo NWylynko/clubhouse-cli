@@ -572,10 +572,18 @@ func runPush(cmd *cobra.Command, _ []string) error {
 }
 
 func runPull(cmd *cobra.Command, _ []string) error {
+	if pin, src, ok := sourceSession(cmd); ok {
+		return runSourcePull(cmd, pin, src)
+	}
 	s, p, err := sessionCtx(cmd)
 	if err != nil {
 		return err
 	}
+	_, err = pullWorkTree(cmd, s, p)
+	return err
+}
+
+func pullWorkTree(cmd *cobra.Command, s session.Session, p session.Paths) (syncengine.Base, error) {
 	id := sbGit.SessionIdentity(s.Branch, s.PIN)
 	ctx := context.Background()
 	followHost(ctx, s, p, id)
@@ -584,13 +592,13 @@ func runPull(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintln(cmd.OutOrStdout(), "note: "+report)
 	}
 	if err != nil {
-		return err
+		return base, err
 	}
 	if d, on := session.ReadDemo(s.PIN); on {
 		fmt.Fprintln(cmd.OutOrStdout(), "note: "+demoOnLine(s.PIN, d)+" — `club sync` is refused until it is off")
 	}
 	fmt.Fprintln(cmd.OutOrStdout(), "ok pull")
-	return nil
+	return base, nil
 }
 
 func followHost(ctx context.Context, s session.Session, p session.Paths, id sbGit.Identity) {

@@ -66,6 +66,40 @@ func TestASyncedChangeLandsOnMainAndComesBackToTheSharedFolder(t *testing.T) {
 	}
 }
 
+func TestPullInTheSharedFolderBringsTeammatesMergedWorkWithoutPublishing(t *testing.T) {
+	ctx := context.Background()
+	cp := fakecontrol.Start(t)
+	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
+	repo := newRepo(t, map[string]string{"index.js": "console.log(1)\n"})
+
+	pin, _ := share(t, host, repo)
+	join(t, cp, host, ana, pin)
+
+	writeFile(t, filepath.Join(ana.work(pin), "feature.txt"), "ana's feature\n")
+	ana.mustClub(ana.work(pin), "sync", "--intent", "add ana's feature")
+	waitFor(t, "ana's feature on the session's main", time.Minute, func() bool {
+		return mainHas(ctx, gitURL(cp, pin), ana.work(pin), "feature.txt", "ana's feature\n")
+	})
+
+	sub := filepath.Join(repo, "src")
+	writeFile(t, filepath.Join(sub, "draft.txt"), "not shared yet\n")
+	out := host.mustClub(sub, "pull")
+	if got := readFile(filepath.Join(repo, "feature.txt")); got != "ana's feature\n" {
+		t.Fatalf("club pull in the shared folder did not bring ana's merged work into it: feature.txt = %q\n%s", got, out)
+	}
+	if !strings.Contains(out, "brought teammates' merged work into this folder") {
+		t.Fatalf("club pull brought ana's work in but did not say so:\n%s", out)
+	}
+	if mainHas(ctx, gitURL(cp, pin), ana.work(pin), "src/draft.txt", "not shared yet\n") {
+		t.Fatalf("club pull published the host's unsynced draft to the session's main:\n%s", out)
+	}
+
+	out = host.mustClub(repo, "pull")
+	if strings.Contains(out, "brought teammates' merged work") || !strings.Contains(out, "this folder already has everything teammates have merged") {
+		t.Fatalf("a second club pull with nothing new from teammates did not say the folder is up to date:\n%s", out)
+	}
+}
+
 func TestLeaveStopsThisMachinesClubAndTheSessionCarriesOn(t *testing.T) {
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")

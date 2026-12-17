@@ -17,7 +17,7 @@ Do this yourself, every time. Don't count on hooks: Codex doesn't run plugin hoo
 2. **Do the work.** Edit freely. Two agents editing one file is expected and handled.
 3. **When it runs: `npx clubhouse.sh sync --intent "<what you changed and why>"`.** Until you sync, nothing you did exists for anyone else.
 
-In a shared folder, `pull` doesn't work: `sync` both publishes your work and brings teammates' merged work into the folder.
+In a shared folder, `pull` brings teammates' merged work into the folder, and `sync` publishes yours and brings theirs in.
 
 Sync every 10 minutes or so, and after every slice that works. Split work that names more than one page, screen or endpoint into slices, and sync each.
 

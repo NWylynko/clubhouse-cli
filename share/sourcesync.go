@@ -344,7 +344,7 @@ func MergeDown(ctx context.Context, srcDir, work, mainRef, pin, ours string, res
 		}
 	}
 	if touched := sortedKeys(touchedSet); len(touched) > 0 {
-		return d, stop("teammates changed %s, which you have uncommitted edits in. Your changes were synced up; your folder was not updated. "+
+		return d, stop("teammates changed %s, which you have uncommitted edits in. Your folder was not updated. "+
 			"Commit your edits (`git commit`), then `"+update.Club("sync")+"` again to merge teammates' work in.", strings.Join(touched, ", "))
 	}
 	msg := "Merge teammates' work from club session " + pin
