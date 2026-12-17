@@ -38,4 +38,4 @@ Sync every 10 minutes or so, and after every slice that works. Split work that n
 
 ## Not in a session yet?
 
-The human starts one with `/club:start`, or joins one with `/club:join <PIN>`. The plugin's hooks sync only in the session's folder, the one Claude was started in. If the human started Claude somewhere else, `node "${CLAUDE_PLUGIN_ROOT}/scripts/where.js"` prints the one thing to do about it.
+The human starts one with `/club:start`, or joins one with `/club:join <PIN>`. If they ask you to start a fresh one (not from a project folder), first ask what they're building, in one question step: one line, or a starter (`npx clubhouse.sh stacks` lists them). Then pass it at start: `npx clubhouse.sh share --agent --from=new --prompt "<their line>" --stack <starter> --yes`, leaving out what they didn't give. Skip the question only if they say so. The plugin's hooks sync only in the session's folder, the one Claude was started in. If the human started Claude somewhere else, `node "${CLAUDE_PLUGIN_ROOT}/scripts/where.js"` prints the one thing to do about it.
