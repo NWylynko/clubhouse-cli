@@ -181,14 +181,11 @@ func (s *Server) member(h memberHandler) http.HandlerFunc {
 		if m := rec.find(id); m != nil {
 			m.LastSeenAt = time.Now()
 		}
-		if r.Method == http.MethodGet {
-			h(w, r, rec, id)
-			s.mu.Unlock()
-			return
-		}
 		h(w, r, rec, id)
 		s.mu.Unlock()
-		s.wake()
+		if r.Method != http.MethodGet {
+			s.wake()
+		}
 	}
 }
 
