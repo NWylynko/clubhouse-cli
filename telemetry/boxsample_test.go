@@ -171,7 +171,7 @@ func TestNamesComeFromCommAndNeverFromTheCommandLine(t *testing.T) {
 		t.Fatalf("the process name is missing: %s", raw)
 	}
 
-	src, err := os.ReadFile("../../clubhouse-cli/telemetry/boxsample.go")
+	src, err := os.ReadFile("boxsample.go")
 	if err != nil {
 		t.Fatal(err)
 	}
