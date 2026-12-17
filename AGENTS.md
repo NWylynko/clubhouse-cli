@@ -22,23 +22,34 @@ What is **not** here, and is not missing:
 |---|---|
 | The control plane, relay and telemetry **services** | the private services repo |
 | The Cloudflare workers, the deploy, the dashboard | the private services repo |
-| **Almost every test** — anything needing a database, a control plane, or a credential | the private services repo, as external test packages importing this module |
+| Tests that need the **real** control plane, a database, a credential, or the private harness (`cptest`, `testharness`, the e2e suite) | the private services repo, as external test packages importing this module |
 | The architecture docs, the plans, the ADRs | the private services repo |
 
-**This repo is `source-available`, not "develop here".** Outside contributions
-are second-class by construction: the real suite is somewhere you cannot run it.
-Issues and PRs are open and welcome — PR CI proves the release matrix builds,
-and real validation happens privately before a merge, which is a round trip and
-therefore slow. That is a known, accepted cost, not an oversight.
+**This repo is `source-available`, not "develop here".** PR CI runs this
+repo's own suite: the CLI's package tests and the share/join/sync/leave/end/resume
+flows against a fake control plane. What it can't see (real server behaviour,
+boxes, the relay, the e2e suite) is validated privately before a tag, which is a
+round trip and therefore slow. That is a known, accepted cost, not an oversight.
 
-## The one rule about tests here
+## Tests: what goes here and what goes private
 
-**A test in this repo may not import anything outside this module.**
+**A test in this repo may not import anything outside this module.** Held
+mechanically by `internal/repoguard`. Inside that rule, a CLI test goes in the
+first row that fits:
 
-Held mechanically by `internal/repoguard`. It is the whole boundary: "no tests
-are public" was always shorthand for "nothing that needs a database, a
-credential, or the private control-plane harness", and this is the mechanical
-version of that sentence. What passes it, and is here:
+| The test needs… | Put it | How |
+|---|---|---|
+| Only CLI code and the bundled git (logic, parsers, git plumbing, the session layout, the console) | **here**, beside the package (`<pkg>/*_test.go`) | `internal/gittest.RequireBin(t)` before using git |
+| A control plane, but only to drive a CLI flow across machines (share, join, sync, leave, end, resume) | **here**, in `internal/flows` | `internal/fakecontrol`: an in-process `httptest` control plane built only from the public `controlplane` types. Each machine is its own `club` process with its own `CLUB_HOME`. |
+| The real server's behaviour (lease contention, expiry and the sweep, admission limits, rate limits, the floor), Postgres, the relay, telemetry ingest, a box, or the real binary against all of them | the private services repo | `cptest`, `testharness`, `internal/e2e` there |
+| A guard over the private repo's own files (its Dockerfiles, compose, Makefile, `.env`) | the private services repo | |
+
+`internal/fakecontrol` serves only the routes the flows call. Any other route
+fails the test that called it, by name. Add a route when a flow needs it. Keep it
+the simplest thing that satisfies the client's side of the wire. Rules the real
+server enforces belong in private tests, not the fake.
+
+Also here:
 
 - `scripts/installer_test.go` — the three-way agreement between `install.sh`'s
   `uname` mapping, the Makefile's `PLATFORMS`, and the release workflow's asset
@@ -47,8 +58,7 @@ version of that sentence. What passes it, and is here:
 - `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion` — the
   wire tripwire, the ledger parser, the release derivation. See below.
 
-If a test you want to write needs more than that, it belongs in the private repo
-beside the harness that serves it.
+`make test` runs all of it (`go test ./...`), and PR CI runs `make test`.
 
 ## The wire, the ledger, and the release number
 
@@ -98,8 +108,9 @@ So a failed validation on a tagged commit burns the number forever: the
 changelog grows a hole and a `retract` lives in `go.mod` for good.
 
 **The order is: private `make test` green on this commit → then tag.** Not the
-other way round. `make test` here is a build, a vet and the guard set — it is
-green on trees the product does not work on, and it is not the gate.
+other way round. `make test` here runs the CLI's own tests and the flows against
+the fake control plane. It catches most CLI regressions on the PR, but it never
+touches the real server, so it is not the gate.
 
 The same tag fires both workflows, so the CLI release and the box image are one
 release rather than two things that can drift. **Publishing is not gated** — the
@@ -127,7 +138,8 @@ services repo imports these packages, and Go's `internal/` rule is per-module, s
 widens that API on purpose.
 
 `internal/` here is for repo tooling only: things nothing outside this module
-imports and no binary links — the wire guards and the release derivation.
+imports and no binary links — the wire guards, the release derivation, and the
+test helpers (`gittest`, `fakecontrol`, `flows`).
 
 - `cmd/club` — the binary. Its closure *is* this module.
 - `cli` — the cobra tree. `git` — the bundled git and the only shell-out path.
@@ -143,7 +155,7 @@ imports and no binary links — the wire guards and the release derivation.
 ```sh
 make build          # dist/club-<os>-<arch> for this machine
 make release        # the four-platform matrix the release uploads
-make test           # build + vet + the guard set (NOT the product suite)
+make test           # build + vet + every test here (the CLI suite and the fake-control-plane flows; NOT the release gate)
 make wire-snapshot  # regenerate the wire golden, as part of a deliberate change
 make next-version   # derive the next tag from the ledger; writes nothing
 ```
