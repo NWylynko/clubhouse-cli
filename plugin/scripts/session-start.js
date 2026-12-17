@@ -19,13 +19,6 @@ if (!here) {
   process.exit(0);
 }
 
-if (here.kind === "shared") {
-  process.stdout.write(
-    `This folder is shared to Clubhouse session ${here.pin}. When a turn ends, the club plugin syncs it and brings teammates' merged work into it.\n`,
-  );
-  process.exit(0);
-}
-
 const r = club(input.cwd, ["pull"]);
 if (r.ok) {
   process.stdout.write(r.output + "\n");

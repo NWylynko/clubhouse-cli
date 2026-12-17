@@ -62,7 +62,7 @@ test("in a work tree: pull at start, sync at stop", () => {
   assert.deepStrictEqual(t.calls(), [`${sub} clubhouse.sh pull`, `${sub} clubhouse.sh sync --intent added the header`]);
 });
 
-test("in a shared folder: says so at start, syncs at stop", () => {
+test("in a shared folder: pull at start, sync at stop", () => {
   const t = setup();
   const repo = t.folder("myapp");
   t.session("abc123", { source: repo });
@@ -70,11 +70,11 @@ test("in a shared folder: says so at start, syncs at stop", () => {
 
   const start = t.run("session-start.js", { cwd: sub });
   assert.strictEqual(start.code, 0, start.err);
-  assert.match(start.out, /shared to Clubhouse session abc123/);
+  assert.match(start.out, /ok pull/);
 
   const stop = t.run("stop.js", { cwd: sub, last_assistant_message: "fixed login" });
   assert.strictEqual(stop.code, 0, stop.err);
-  assert.deepStrictEqual(t.calls(), [`${sub} clubhouse.sh sync --intent fixed login`]);
+  assert.deepStrictEqual(t.calls(), [`${sub} clubhouse.sh pull`, `${sub} clubhouse.sh sync --intent fixed login`]);
 });
 
 test("elsewhere with an active session: one-line notice with the folder to start in, no sync", () => {

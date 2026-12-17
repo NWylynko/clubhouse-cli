@@ -14,6 +14,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/joindaemon"
 	"github.com/nwylynko/clubhouse-cli/session"
 	"github.com/nwylynko/clubhouse-cli/share"
+	"github.com/nwylynko/clubhouse-cli/syncengine"
 	"github.com/nwylynko/clubhouse-cli/update"
 	"github.com/spf13/cobra"
 )
@@ -126,7 +127,36 @@ func runSourceSync(cmd *cobra.Command, pin string, src share.Source) error {
 		fmt.Fprintf(out, "your changes are shared. Sync is one-way here: teammates' merged work is in `"+update.Club("open")+"` (%s)\n", work)
 		return nil
 	}
-	d, err := share.MergeDown(ctx, src.Dir, work, "refs/remotes/"+base.Ref, pin, snap.Commit, sourceResolver(ctx))
+	return mergeDown(cmd, pin, src.Dir, work, base, snap.Commit)
+}
+
+func runSourcePull(cmd *cobra.Command, pin string, src share.Source) error {
+	ctx := context.Background()
+	out := cmd.OutOrStdout()
+	s, err := session.Load(pin)
+	if err != nil {
+		return fmt.Errorf("this folder was shared to session %s, which isn't on this machine any more (%v) — `"+update.Club("share")+"` starts a new one", pin, err)
+	}
+	p := session.ForPin(pin)
+	work := workDir(p)
+	if err := share.CheckBranch(ctx, src); err != nil {
+		return err
+	}
+	base, err := pullWorkTree(cmd, s, p)
+	if err != nil {
+		return err
+	}
+	if !src.TwoWay {
+		fmt.Fprintf(out, "sync is one-way here: teammates' merged work is in `"+update.Club("open")+"` (%s)\n", work)
+		return nil
+	}
+	return mergeDown(cmd, pin, src.Dir, work, base, "")
+}
+
+func mergeDown(cmd *cobra.Command, pin, dir, work string, base syncengine.Base, ours string) error {
+	ctx := context.Background()
+	out := cmd.OutOrStdout()
+	d, err := share.MergeDown(ctx, dir, work, "refs/remotes/"+base.Ref, pin, ours, sourceResolver(ctx))
 	switch {
 	case err != nil:
 		var stop *share.StopError
