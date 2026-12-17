@@ -16,13 +16,17 @@ Is the current folder inside a git repo (it, or a folder above it, has `.git`)?
   npx clubhouse.sh share --agent
   ```
 
-- **No, and it holds one project's files:** ask the human whether to share this folder (club makes it a git repo and commits it, leaving out env and secret files) or start a fresh session. To share it, run `npx clubhouse.sh share --agent --from=folder`. For a fresh one, use the next command.
+- **No, and it holds one project's files:** ask the human whether to share this folder (club makes it a git repo and commits it, leaving out env and secret files) or start a fresh session, and, in the same question step, what they're building if they pick fresh (see below). To share it, run `npx clubhouse.sh share --agent --from=folder`. For a fresh one, use the next command.
 
 - **No, and it's empty, a home folder, or a folder of several projects: start a fresh session.**
 
+  Before starting, ask the human what they're building, in one question step: one line (like "a todo app with auth"), or a starter, or both. Offer a few starters as options (`nextjs`, `vite-react`, `fastapi`, `static`); `npx clubhouse.sh stacks` lists them all. Then run:
+
   ```sh
-  npx clubhouse.sh share --agent --from=new --yes
+  npx clubhouse.sh share --agent --from=new --prompt "<their line>" --stack <starter> --yes
   ```
+
+  Leave out `--prompt` or `--stack` if they didn't give it. The line becomes the session's brief: the setup agent builds from it, and every teammate's agent sees it. Never start without a line or a starter unless the human says to skip it; then leave out both.
 
 Read what it prints:
 
