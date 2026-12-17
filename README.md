@@ -23,12 +23,40 @@ You can also add Clubhouse from inside your coding agent, without installing `cl
 
 The hooks sync the folder Claude is running in, when it's the session's: they pull when Claude starts and sync when a turn ends (in a shared repo, the sync also brings teammates' merged work in). After a fresh `/club:start` or a `/club:join`, Claude is still in the folder you started it in, so the command ends with the one thing to do: exit Claude, then run `cd <the session's folder> && claude`. Until you do, each new Claude session in another folder says so in one line. Install the plugin for your user (the default), so it's there in the session's folder too.
 
-| Agent | Install | What works |
-|---|---|---|
-| Claude Code | `/plugin marketplace add NWylynko/clubhouse-cli`, then `/plugin install club@clubhouse` | commands, skill and hooks |
-| Grok Build | install it in Claude Code; Grok Build reads Claude Code's marketplaces and plugins | commands, skill and hooks |
-| Codex | `codex plugin marketplace add NWylynko/clubhouse-cli`, then install `club` from the plugin browser | commands and skill. Codex doesn't run hooks for directory installs, so the skill has the agent pull and sync itself |
-| Cursor | no plugin: install the CLI above | |
+### Claude Code
+
+Send each command as its own message. Claude Code runs one slash command per message, so pasting both at once does nothing.
+
+1. Add the marketplace:
+
+   ```text
+   /plugin marketplace add NWylynko/clubhouse-cli
+   ```
+
+2. Install the plugin (if it asks where, pick **Install for you**):
+
+   ```text
+   /plugin install club@clubhouse
+   ```
+
+The commands, skill and hooks work in the same session. To update later, send `/plugin marketplace update clubhouse`.
+
+**Grok Build** reads Claude Code's marketplaces and plugins: install it in Claude Code, and Grok Build gets the commands, skill and hooks too.
+
+### Codex
+
+1. In your shell, add the marketplace and install the plugin:
+
+   ```sh
+   codex plugin marketplace add NWylynko/clubhouse-cli
+   codex plugin add club@clubhouse
+   ```
+
+2. Start a new Codex session. One that was already open doesn't see the plugin.
+
+You get the commands and skill. Codex doesn't run hooks for directory installs, so the skill has the agent pull and sync itself. To update later, run `codex plugin marketplace upgrade clubhouse`, then start a new session.
+
+**Cursor** has no plugin: install the CLI above.
 
 ## How it works
 
