@@ -1,10 +1,11 @@
 # club — next version
 
-DERIVED by `make next-version` from .wire-changes/ and the last tag. Nothing
-here ran: this tool never tags and never pushes, the same way
+DERIVED by `make next-version` from .changes/, .wire-changes/ and the last tag.
+Nothing here ran: this tool never tags and never pushes, the same way
 `make deploy-checklist` never runs wrangler. Cutting the release is yours.
 
   last tag       v0.1.0
+  release notes  3 — 1 new, 1 improved, 1 fixed
   pending        3 entries — 1 breaking, 1 additive, 1 patch
   next version   v1.0.0
   why            a `breaking` entry is pending — an already-installed client
@@ -12,12 +13,25 @@ here ran: this tool never tags and never pushes, the same way
 
 ## The changelog
 
-The entries' own sentences, verbatim. `make next-version-consume` appends
-exactly these bytes to CHANGELOG.md and deletes the entries — there is no
-second write-up, so there is nothing to drift.
+The release notes from .changes/, then the wire entries' own sentences, verbatim.
+`make next-version-consume` writes exactly these bytes into CHANGELOG.md and
+deletes the files they came from. The GitHub release shows the notes, without
+the wire sentences, plus the install line.
 
 ```markdown
 ## v1.0.0
+
+### New
+
+- `club resume <pin>` brings back a session that expired or was ended, from the copy of its code on your machine.
+
+### Improved
+
+- Clearer plugin install steps.
+
+### Fixed
+
+- `club pull` now works in a folder you shared with `club share`. Before, it said "not in a session".
 
 ### Breaking — an already-installed client stops working
 
@@ -35,7 +49,7 @@ second write-up, so there is nothing to drift.
 ## The sequence
 
 Consume, then commit, then tag — in that order, so the tag points at a tree
-whose CHANGELOG.md already says what shipped and whose ledger is empty.
+whose CHANGELOG.md already says what shipped and whose ledgers are empty.
 
 ```sh
 make next-version-consume
@@ -48,3 +62,5 @@ The number is derived, not decided: it is max(class) over the pending entries,
 and an empty ledger is a patch because a release changes more than the wire. It
 is still a suggestion — tag something else if a release needs a number for a
 reason the wire cannot see, and the next derivation reads whatever tag it finds.
+If you do, rename the `## v1.0.0` heading in CHANGELOG.md to that tag before you
+commit: the GitHub release text is read from the section named after the tag.

@@ -5,6 +5,18 @@ above every older one.
 
 ## v1.0.0
 
+### New
+
+- `club resume <pin>` brings back a session that expired or was ended, from the copy of its code on your machine.
+
+### Improved
+
+- Clearer plugin install steps.
+
+### Fixed
+
+- `club pull` now works in a folder you shared with `club share`. Before, it said "not in a session".
+
 ### Breaking — an already-installed client stops working
 
 - floor v1.4.0 — An old client is refused: the control plane no longer reads overlayAddr from a claim.

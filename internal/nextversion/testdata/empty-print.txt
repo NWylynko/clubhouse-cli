@@ -1,10 +1,11 @@
 # club — next version
 
-DERIVED by `make next-version` from .wire-changes/ and the last tag. Nothing
-here ran: this tool never tags and never pushes, the same way
+DERIVED by `make next-version` from .changes/, .wire-changes/ and the last tag.
+Nothing here ran: this tool never tags and never pushes, the same way
 `make deploy-checklist` never runs wrangler. Cutting the release is yours.
 
   last tag       v0.1.0
+  release notes  none
   pending        nothing
   next version   v0.1.1
   why            the ledger is empty — the wire did not move, and a release
@@ -12,12 +13,27 @@ here ran: this tool never tags and never pushes, the same way
 
 ## The changelog
 
-Nothing is appended to CHANGELOG.md: no entry was pending, so no sentence was
-written by anybody who knew. The tag is the whole record of this release.
+The release notes from .changes/, then the wire entries' own sentences, verbatim.
+`make next-version-consume` writes exactly these bytes into CHANGELOG.md and
+deletes the files they came from. The GitHub release shows the notes, without
+the wire sentences, plus the install line.
+
+No release note is pending, so the release says nothing you'll notice changed.
+If that's wrong, add the missing .changes/ notes before consuming.
+
+```markdown
+## v0.1.1
+
+Maintenance release: nothing you'll notice changed.
+```
 
 ## The sequence
 
+Consume, then commit, then tag — in that order, so the tag points at a tree
+whose CHANGELOG.md already says what shipped and whose ledgers are empty.
+
 ```sh
+make next-version-consume
 git add -A && git commit -m "release v0.1.1"
 git tag -a v0.1.1 -m "v0.1.1"
 git push origin main --follow-tags
@@ -27,3 +43,5 @@ The number is derived, not decided: it is max(class) over the pending entries,
 and an empty ledger is a patch because a release changes more than the wire. It
 is still a suggestion — tag something else if a release needs a number for a
 reason the wire cannot see, and the next derivation reads whatever tag it finds.
+If you do, rename the `## v0.1.1` heading in CHANGELOG.md to that tag before you
+commit: the GitHub release text is read from the section named after the tag.

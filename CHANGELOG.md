@@ -1,13 +1,18 @@
 # CHANGELOG
 
-Nothing on this page was written for this page.
+What changed in each release of `club`, newest first.
 
-Every line below is the verbatim sentence from a `.wire-changes/` entry, filed
-at the moment the change was made, by whoever knew what a client installed the
-week before would see. `make next-version` derives the release number from those
-entries' classes and `make next-version-consume` folds the sentences in here —
-so the changelog is written once, by the person who knew, and there is no second
-write-up to drift.
+Each release opens with what you'll notice, under **New**, **Improved** and
+**Fixed**. Those notes come from `.changes/`: whoever made a change wrote one or
+two plain sentences about it in the same pull request, and
+`make next-version-consume` folds them in here verbatim when the release is cut.
+A release with nothing you'd notice says so in one line. The same notes, plus the
+install line, are the release's GitHub release text.
+
+Below the notes come the release's **wire-compatibility** sentences, from
+`.wire-changes/`: what a `club` installed the week before would see, written by
+whoever made the change, also copied in verbatim. `make next-version` derives the
+release number from their classes.
 
 Releases carry no dates here. The tag has one, and git is not going to lose it.
 
@@ -18,7 +23,8 @@ that the control plane it is about to deploy already refuses everything the line
 says is refused. So if you are holding an older binary, the floor on the bullet
 that broke you is the version to upgrade to.
 
-Releases before this file existed are in `git tag` only.
+Releases before this file existed are in `git tag` only, and v1.15.0 to v1.16.3
+have their notes on their GitHub releases only.
 
 ## v1.14.0
 

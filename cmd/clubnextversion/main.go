@@ -5,12 +5,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/nwylynko/clubhouse-cli/internal/nextversion"
 )
 
 func main() {
-	consume := flag.Bool("consume", false, "delete the pending entries and append their sentences to CHANGELOG.md")
+	consume := flag.Bool("consume", false, "delete the pending notes and entries and write their release into CHANGELOG.md")
+	notes := flag.String("notes", "", "print the GitHub release body for this tag, from its CHANGELOG.md section")
 	flag.Parse()
 
 	root := "."
@@ -19,6 +21,19 @@ func main() {
 	}
 
 	ctx := context.Background()
+	if *notes != "" {
+		changelog, err := os.ReadFile(filepath.Join(root, nextversion.ChangelogPath))
+		if err != nil {
+			fail(err)
+		}
+		body, err := nextversion.ReleaseBody(string(changelog), *notes, nextversion.PreviousTag(ctx, root, *notes))
+		if err != nil {
+			fail(err)
+		}
+		fmt.Print(body)
+		return
+	}
+
 	lastTag, err := nextversion.LastReleaseTag(ctx, root)
 	if err != nil {
 		fail(err)
@@ -41,14 +56,14 @@ func main() {
 		fail(err)
 	}
 	if !result.Appended {
-		fmt.Printf("the ledger is empty: nothing consumed, %s unchanged.\n", nextversion.ChangelogPath)
-		fmt.Printf("%s is still the derived release — commit and tag it.\n", rel.Next)
+		fmt.Printf("%s already has a %s section and %s is not tagged yet: nothing consumed, nothing written.\n", nextversion.ChangelogPath, result.Version, result.Version)
+		fmt.Printf("commit and tag %s, or delete that section to consume again.\n", result.Version)
 		return
 	}
 	for _, file := range result.Removed {
 		fmt.Printf("consumed %s\n", file)
 	}
-	fmt.Printf("appended %d sentence(s) to %s under %s\n", len(result.Removed), nextversion.ChangelogPath, result.Version)
+	fmt.Printf("wrote the %s section of %s from %d file(s)\n", result.Version, nextversion.ChangelogPath, len(result.Removed))
 	fmt.Printf("now commit the tree, then tag it %s — neither of those is this tool's to do.\n", result.Version)
 }
 

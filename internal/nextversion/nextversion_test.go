@@ -10,6 +10,7 @@ import (
 
 	"github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/internal/nextversion"
+	"github.com/nwylynko/clubhouse-cli/internal/releasenotes"
 	"github.com/nwylynko/clubhouse-cli/internal/wirechanges"
 )
 
@@ -105,8 +106,8 @@ func TestConsumingEmptiesTheLedgerAndAppendsTheSentencesVerbatim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("consume: %v", err)
 	}
-	if len(result.Removed) != 3 {
-		t.Fatalf("consumed %d entries, want 3: %v", len(result.Removed), result.Removed)
+	if len(result.Removed) != 6 {
+		t.Fatalf("consumed %d files, want 3 wire entries and 3 notes: %v", len(result.Removed), result.Removed)
 	}
 	if !result.Appended {
 		t.Fatalf("consume reported nothing appended with three entries pending")
@@ -127,6 +128,16 @@ func TestConsumingEmptiesTheLedgerAndAppendsTheSentencesVerbatim(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(tree, wirechanges.Dir, "README.md")); err != nil {
 		t.Fatalf("consumption deleted the ledger's README: %v", err)
+	}
+	notes, err := releasenotes.LoadPending(tree)
+	if err != nil {
+		t.Fatalf("notes after consumption: %v", err)
+	}
+	if len(notes) != 0 {
+		t.Fatalf("%d notes survived consumption: %v", len(notes), notes)
+	}
+	if _, err := os.Stat(filepath.Join(tree, releasenotes.Dir, "README.md")); err != nil {
+		t.Fatalf("consumption deleted the notes' README: %v", err)
 	}
 
 	again := loadTree(t, tree, "v0.1.0")
@@ -159,7 +170,7 @@ func TestConsumingIntoAHeaderlessChangelogPutsTheReleaseOnTop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := nextversion.ChangelogBlock("v0.2.0", rel.Entries) + "\n## v0.1.0\n\n- The first tag.\n"
+	want := nextversion.ChangelogBlock("v0.2.0", rel.Notes, rel.Entries) + "\n## v0.1.0\n\n- The first tag.\n"
 	if string(got) != want {
 		t.Fatalf("headerless CHANGELOG came back as:\n%q\n\nwant:\n%q", string(got), want)
 	}
@@ -321,6 +332,7 @@ func TestTheChangelogExists(t *testing.T) {
 		{"names where its sentences come from", ".wire-changes"},
 		{"names the tool that writes it", "make next-version"},
 		{"states the verbatim rule", "verbatim"},
+		{"names where its release notes come from", ".changes"},
 	} {
 		if !strings.Contains(page, want.needle) {
 			t.Errorf("%s no longer %s (looked for %q)", nextversion.ChangelogPath, want.why, want.needle)
@@ -418,7 +430,7 @@ func itoa(n int) string {
 
 func TestTheChangelogPrintsTheFloorABreakingEntryNamed(t *testing.T) {
 	rel := loadFixture(t, "ledger-mixed", "v0.1.0")
-	block := nextversion.ChangelogBlock(rel.Next, rel.Entries)
+	block := nextversion.ChangelogBlock(rel.Next, rel.Notes, rel.Entries)
 
 	if !strings.Contains(block, "floor v1.4.0") {
 		t.Fatalf("the changelog block does not carry the breaking entry's floor:\n%s", block)
