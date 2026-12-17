@@ -23,8 +23,81 @@ that the control plane it is about to deploy already refuses everything the line
 says is refused. So if you are holding an older binary, the floor on the bullet
 that broke you is the version to upgrade to.
 
-Releases before this file existed are in `git tag` only, and v1.15.0 to v1.16.3
-have their notes on their GitHub releases only.
+Releases before this file existed are in `git tag` only.
+
+## v1.16.3
+
+### Improved
+
+- Claude Code plugin: new `/club:start` shares the repo you're in, or starts a fresh session after asking what you're building (one line or a starter), so your team's agents know the goal from the start.
+- Claude Code plugin: auto-sync now works in a folder you shared with `club share`. If a session is running but Claude was started somewhere else, Claude says so in one line and tells you the one command to fix it.
+- Clearer plugin install steps: send each `/plugin` command as its own message. Update an existing install with `/plugin marketplace update clubhouse`.
+
+### Fixed
+
+- `club pull` now works in a folder you shared with `club share`: it brings your teammates' merged work in without publishing anything of yours. Before, it said "not in a session". With the plugin, this happens each time Claude starts there.
+
+## v1.16.2
+
+### Fixed
+
+- `npx clubhouse.sh --no-console` (and `--once`) now starts a session, as the agent help says. Before, it failed with "unknown flag". `npx clubhouse.sh` on its own, or with `club share`'s flags, still shares the folder you're in.
+
+## v1.16.1
+
+### Fixed
+
+- `club sync` in a folder you shared now brings back your teammates' merged work. Before, it said it had, but the folder stayed where it was. It now only says so when it actually brought something in.
+
+## v1.16.0
+
+### New
+
+- **Join and sync a Clubhouse session from inside your coding agent, without installing club first.** Clubhouse is now a plugin for Claude Code, Grok Build and Codex. In Claude Code: `/plugin marketplace add NWylynko/clubhouse-cli`, then `/plugin install club@clubhouse`.
+  - `/club:join <PIN>` joins a session, and `/club:sync` syncs your work.
+  - In a session's work tree, it pulls when your agent starts and syncs when each turn ends. If either fails, you see club's error.
+  - It runs club through `npx clubhouse.sh`, so it needs only Node 18+.
+  - Codex: the plugin's skill has the agent pull and sync itself (Codex runs no plugin hooks for directory installs). Cursor: use the CLI.
+
+### Improved
+
+- **`what-is-recorded.md` says how long an ended session is kept.** The operator sees who started an ended session for 7 days.
+
+## v1.15.2
+
+### Fixed
+
+- **Your project's git hooks no longer get in the way of `club sync`.** In projects with husky, lint-staged or commitlint, club's own behind-the-scenes commits used to run your hooks. A slow hook slowed every sync, and a strict one (like commitlint rejecting club's commit message) made `club sync` fail on a commit you never wrote. Club's own commits now skip your hooks. The one commit you ask for, the first commit `club share --commit-first` makes, still runs them. If a hook stops it, `club share` tells you which hook, shows what it said, and how to get past it.
+- **Ending a session right after starting it no longer crashes club.** A timing bug could make the host's `club` crash when a session's git server shut down just after it started.
+
+## v1.15.1
+
+### Improved
+
+- **A new app comes finished.** The setup agent doesn't leave TODO comments, "lorem ipsum" or "not implemented" stubs. If part of your idea has to wait, it says so in one line ("left for the team: …") when setup finishes, instead of hiding it in the code.
+- **`club end` says what really happens.** Ending a session disconnects everyone, and nobody can join until a member brings it back with `club resume <pin>`, within 30 days. The same PIN comes back, and everyone else knocks again.
+
+### Fixed
+
+- **A coding agent shares a repo in one step.** `club share` (and `npx clubhouse.sh`) run by an agent now starts the session in the background on its own and prints the join link. It doesn't stop with a list of questions any more. When only a person can answer (which branch, or whether to commit first), it says exactly what to ask and the one command to run after. The session's log goes to `~/.club/logs`, not into your project.
+- **`club sync` no longer sends stray files to your team.** In a folder you shared, it sends your commits, your edits to tracked files, and new files you've `git add`ed. Other new files (logs, scratch files, build output) stay on your machine, and `club sync` lists them so you can add the ones you meant to share.
+- **No more false "node: not found".** Projects with git hooks (husky, lint-staged, commitlint) failed with "node: not found" when Node came from Homebrew, nvm, fnm, volta or asdf. That broke `club share` and `club sync`. Club's git now runs your hooks with your own PATH.
+- **A new app is built once.** On the new-app path, setup could start a second time right after it finished and change the finished project. Now it runs once.
+- **`club update` on an npm install tells you the right command.** It used to say it updated and then keep running the old version. Now it names `npm install -g clubhouse.sh@latest` instead of pretending to update, and so does the "a newer club is out" reminder.
+- **Hints you can actually run after `npx clubhouse.sh`.** If you came in through `npx clubhouse.sh`, every next-step hint now says `npx clubhouse.sh <verb>` (for example `npx clubhouse.sh sync`), not a `club` command you don't have.
+
+## v1.15.0
+
+### New
+
+- **`club share`: share the repo you're in with your team in one step.** Run it in your project folder. It starts a session from your committed work, with its history, leaves out `.env` and other secret files (and lists them), and prints a join link for the team chat. A coding agent gets every question with its default and the exact command to run, so it never gets stuck on a prompt.
+- **Keep working in your own folder.** After `club share`, run `club sync` right there when you're ready. Your changes go to the team, and teammates' merged work comes back into your folder. Uncommitted edits stay uncommitted, and nothing is ever reset or thrown away. If a teammate changed a file you're still editing, it stops and tells you which.
+- **`club box add` with no target** moves a running session onto a hosted box, so it keeps running when every laptop closes. The join link stays the same.
+- **`npx clubhouse.sh`**: the same one-step share, with nothing to install first.
+
+### Improved
+
+- **Your own `AGENTS.md` and `CLAUDE.md` are kept.** Club adds its instructions in a marked section instead of replacing the file.
 
 ## v1.14.0
 
