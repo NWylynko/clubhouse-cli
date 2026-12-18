@@ -10,7 +10,6 @@ import (
 	"github.com/nwylynko/clubhouse-cli/conductor"
 	"github.com/nwylynko/clubhouse-cli/contracts"
 	"github.com/nwylynko/clubhouse-cli/controlplane"
-	"github.com/nwylynko/clubhouse-cli/detect"
 	"github.com/nwylynko/clubhouse-cli/durability"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/hoststart"
@@ -82,10 +81,13 @@ func Create(ctx context.Context, opt CreateOptions) (*Created, error) {
 	}
 
 	hostname, _ := os.Hostname()
-	stack := detect.Probe().DefaultStack()
+	projectDir := opt.SeedDir
+	if projectDir == "" {
+		projectDir = opt.SeedRepo
+	}
 	claim, err := client.Claim(ctx, controlplane.ClaimRequest{
 		PIN: opt.PIN, HostMachine: hostname,
-		Stack:   &controlplane.StackInfo{Runtime: stack.Runtime, Version: stack.Version, PkgMgr: stack.PkgMgr},
+		Stack:   hoststart.ProjectStack(hoststart.ProjectRuntime(opt.Starter, opt.DevCommand, projectDir)),
 		Harness: opt.Conductor, SeedURL: opt.SeedURL,
 		MemberName: name, MemberRole: controlplane.RoleClient,
 		Starter: starter.KnownID(opt.Starter),
