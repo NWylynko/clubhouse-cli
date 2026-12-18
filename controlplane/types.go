@@ -48,10 +48,11 @@ type Endpoint struct {
 }
 
 type MemberCapability struct {
-	Runtime string `json:"runtime,omitempty"`
-	Version string `json:"version,omitempty"`
-	PkgMgr  string `json:"pkgMgr,omitempty"`
-	Score   int    `json:"score,omitempty"`
+	Runtime  string   `json:"runtime,omitempty"`
+	Version  string   `json:"version,omitempty"`
+	PkgMgr   string   `json:"pkgMgr,omitempty"`
+	Score    int      `json:"score,omitempty"`
+	Runtimes []string `json:"runtimes,omitempty"`
 }
 
 type Member struct {

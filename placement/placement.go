@@ -56,7 +56,7 @@ func eligible(sess controlplane.Session, m controlplane.Member, service string) 
 		if want == "" {
 			return true, ""
 		}
-		if m.Capability == nil || !strings.EqualFold(m.Capability.Runtime, want) {
+		if !m.Capability.Has(want) {
 			return false, "no " + want
 		}
 		return true, ""
@@ -107,11 +107,10 @@ func stackRuntime(sess controlplane.Session) string {
 func unplacedReason(sess controlplane.Session, service string, skipped []string) string {
 	switch service {
 	case controlplane.ServiceDev:
-		want := stackRuntime(sess)
-		if want == "" {
-			want = "a runtime"
+		if want := stackRuntime(sess); want != "" {
+			return fmt.Sprintf("no online member has %s%s", want, detail(skipped))
 		}
-		return fmt.Sprintf("no online member has %s%s", want, detail(skipped))
+		return "no online members" + detail(skipped)
 	case controlplane.ServiceConductor:
 		return NoHarnessReason + detail(skipped)
 	default:

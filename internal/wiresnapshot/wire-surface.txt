@@ -299,6 +299,7 @@ type MemberCapability struct
 	Version string `json:"version,omitempty"`
 	PkgMgr string `json:"pkgMgr,omitempty"`
 	Score int `json:"score,omitempty"`
+	Runtimes []string `json:"runtimes,omitempty"`
 type MemberDecision struct
 	Decision string `json:"decision"`
 type MemberJoinRequest struct
