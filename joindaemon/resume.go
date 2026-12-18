@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
-	"github.com/nwylynko/clubhouse-cli/detect"
 	"github.com/nwylynko/clubhouse-cli/hoststart"
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/session"
@@ -50,10 +49,9 @@ func Resume(ctx context.Context, opt Options) (Resumed, error) {
 		client = controlplane.NewClient(controlplane.BaseURL(""))
 	}
 	hostname, _ := os.Hostname()
-	stack := detect.Probe().DefaultStack()
 	res, err := client.Revive(ctx, controlplane.ClaimRequest{
 		PIN: pin, HostMachine: hostname, MemberName: name, MemberRole: controlplane.RoleClient,
-		Stack: &controlplane.StackInfo{Runtime: stack.Runtime, Version: stack.Version, PkgMgr: stack.PkgMgr},
+		Stack: hoststart.ProjectStack(hoststart.ProjectRuntime("", nil, session.ForPin(pin).Work)),
 	})
 	switch {
 	case errors.Is(err, controlplane.ErrSessionLive):

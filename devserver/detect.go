@@ -285,3 +285,21 @@ func exists(dir, name string) bool {
 	_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name)))
 	return err == nil
 }
+
+var commandRuntimes = map[string]string{
+	"node": "node", "npm": "node", "npx": "node", "pnpm": "node", "pnpx": "node", "yarn": "node", "corepack": "node",
+	"bun": "bun", "bunx": "bun",
+	"python": "python", "python3": "python", "uv": "python", "uvx": "python", "poetry": "python", "pipenv": "python",
+	"uvicorn": "python", "gunicorn": "python", "flask": "python", "fastapi": "python",
+	"go": "go",
+	"cargo": "rust",
+	"php": "php", "composer": "php",
+	"ruby": "ruby", "bundle": "ruby", "rails": "ruby", "rackup": "ruby", "rake": "ruby",
+}
+
+func CommandRuntime(cmd []string) string {
+	if len(cmd) == 0 {
+		return ""
+	}
+	return commandRuntimes[filepath.Base(cmd[0])]
+}

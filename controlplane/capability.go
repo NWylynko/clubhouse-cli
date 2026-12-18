@@ -15,12 +15,20 @@ func CapFromProfile(p detect.Profile) *MemberCapability {
 		PkgMgr:  s.PkgMgr,
 		Score:   p.Score,
 	}
-	for _, st := range p.Stacks {
-		if !slices.Contains(c.Runtimes, st.Runtime) {
-			c.Runtimes = append(c.Runtimes, st.Runtime)
+	for _, rt := range append([]string{s.Runtime}, stackRuntimes(p.Stacks)...) {
+		if !slices.Contains(c.Runtimes, rt) {
+			c.Runtimes = append(c.Runtimes, rt)
 		}
 	}
 	return c
+}
+
+func stackRuntimes(stacks []detect.Stack) []string {
+	out := make([]string, 0, len(stacks))
+	for _, st := range stacks {
+		out = append(out, st.Runtime)
+	}
+	return out
 }
 
 func (c *MemberCapability) Has(runtime string) bool {

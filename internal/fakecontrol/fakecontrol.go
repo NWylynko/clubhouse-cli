@@ -226,6 +226,7 @@ func (s *Server) claimLocked(r *http.Request, req controlplane.ClaimRequest) (co
 			return controlplane.ClaimResponse{}, http.StatusConflict, "the session is live; join it"
 		}
 		rec = s.create(pin, rec.sess.Generation+1)
+		rec.sess.Stack = req.Stack
 		m, secret := rec.addMember(memberName(req), roleOr(req.MemberRole, controlplane.RoleClient), req.HostMachine)
 		return controlplane.ClaimResponse{
 			Session: rec.view(), Created: true, MemberID: m.ID, Secret: secret,
@@ -239,6 +240,7 @@ func (s *Server) claimLocked(r *http.Request, req controlplane.ClaimRequest) (co
 	}
 	if rec == nil {
 		rec = s.create(pin, 1)
+		rec.sess.Stack = req.Stack
 		m, secret := rec.addMember(memberName(req), roleOr(req.MemberRole, controlplane.RoleHost), req.HostMachine)
 		return controlplane.ClaimResponse{Session: rec.view(), Created: true, MemberID: m.ID, Secret: secret}, http.StatusOK, ""
 	}

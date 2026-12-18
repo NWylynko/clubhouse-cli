@@ -247,7 +247,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	}
 
 	hostname, _ := os.Hostname()
-	stack := detect.Probe().DefaultStack()
+	stack := ProjectStack(ProjectRuntime(opt.Starter, opt.DevCommand, opt.SeedDir))
 	name := defaultMemberName(opt)
 	memberRole := controlplane.RoleClient
 	if opt.ServeOnly {
@@ -275,7 +275,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	claim, err := client.Claim(ctx, controlplane.ClaimRequest{
 		PIN: pin, HostMachine: hostname, LocalGeneration: localGen,
 		OverlayAddr: overlay,
-		Stack:       &controlplane.StackInfo{Runtime: stack.Runtime, Version: stack.Version, PkgMgr: stack.PkgMgr},
+		Stack:       stack,
 		Harness:     opt.Conductor, SeedURL: opt.SeedURL,
 		Takeover: opt.Takeover, MemberName: name, MemberRole: memberRole,
 		Starter:    starter.KnownID(opt.Starter),
@@ -1507,4 +1507,28 @@ func defaultMemberName(opt Options) string {
 		return u
 	}
 	return "member"
+}
+
+func ProjectRuntime(starterID string, dev []string, dir string) string {
+	if s, ok := starter.Lookup(starterID); ok && s.Lang != "static" {
+		return s.Lang
+	}
+	if dir != "" {
+		dev = runfile.Resolve(dev, runfile.Read(dir).Dev, func() []string { return devserver.DetectDev(dir) })
+	}
+	return devserver.CommandRuntime(dev)
+}
+
+func ProjectStack(runtime string) *controlplane.StackInfo {
+	if runtime == "" {
+		return nil
+	}
+	out := &controlplane.StackInfo{Runtime: runtime}
+	for _, s := range detect.Probe().Stacks {
+		if s.Runtime == runtime {
+			out.Version, out.PkgMgr = s.Version, s.PkgMgr
+			break
+		}
+	}
+	return out
 }
