@@ -25,6 +25,16 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.1
+
+### Improved
+
+- When a teammate on an older `club` can't be picked to run the dev server, `club services` now says their version can't tell which toolchains they have and suggests `club update`. Before, it said they didn't have the toolchain at all.
+
+### Fixed
+
+- The session's dev server now goes to a teammate who has the toolchain your project uses, such as Python for a FastAPI app, even if their laptop also has Node. Before, it went by whatever the person who started the session had installed first, and a project with no dev server could show "no online member has node".
+
 ## v1.17.0
 
 ### Fixed
