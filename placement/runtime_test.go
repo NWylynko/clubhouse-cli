@@ -77,3 +77,27 @@ func TestAProjectWithNoDevCommandHasNoRuntimeRequirementAndNamesNoToolchain(t *t
 		}
 	}
 }
+
+func TestAnOlderClubLeftOutOfDevIsToldToUpdateNotThatItLacksTheRuntime(t *testing.T) {
+	s := sess("python",
+		member("m1", "bob", controlplane.RoleClient, &controlplane.MemberCapability{Runtime: "node", Score: 90}),
+		member("m2", "ana", controlplane.RoleClient, probed(10, "node")),
+	)
+	got := placement.Rank(s, controlplane.ServiceDev)
+	if len(got.Eligible) != 0 {
+		t.Fatalf("dev ranked %v, want nobody", ids(got.Eligible))
+	}
+	if !strings.Contains(got.Reason, "bob (older club, can't tell if it has python: club update)") {
+		t.Fatalf("an older club is not told to update: %q", got.Reason)
+	}
+	if !strings.Contains(got.Reason, "ana (no python)") {
+		t.Fatalf("a current club without python is not said to lack it: %q", got.Reason)
+	}
+}
+
+func TestACurrentClubWithNoToolchainIsNotMistakenForAnOlderOne(t *testing.T) {
+	s := sess("python", member("m1", "ana", controlplane.RoleClient, probed(10)))
+	if got := placement.Rank(s, controlplane.ServiceDev).Reason; !strings.Contains(got, "ana (no python)") {
+		t.Fatalf("a current club with no toolchain is reported as %q, want it said to lack python", got)
+	}
+}
