@@ -25,6 +25,16 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.0
+
+### Fixed
+
+- A teammate who has several toolchains installed, such as both Node and Python, can now run the session's dev server for a project in any of them. Before, only the first one `club` found on their laptop counted.
+
+### Additive — an already-installed client is unaffected
+
+- An old client keeps working: a member's capability still carries its default runtime, the new runtimes list is optional, and an old client that sends only its one runtime is still matched on it.
+
 ## v1.16.4
 
 ### Fixed
