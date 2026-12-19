@@ -34,6 +34,7 @@ it in `~/.club/npm/`, and runs it.
 
 - `npx clubhouse.sh` with no arguments, or with only `club share`'s flags (`--agent`, `--yes`, …), runs
   `club share`.
-- Anything else runs `club` with those arguments: `npx clubhouse.sh join <pin>` is `club join <pin>`, and
+- Anything else runs `club` with those arguments: `npx clubhouse.sh join <pin>` (or just `npx clubhouse.sh <pin>`)
+  is `club join <pin>`, and
   `npx clubhouse.sh --no-console --prompt "…"` starts a session like `club --no-console --prompt "…"`.
 - Installed (`npm install -g clubhouse.sh`), the `club` command is exactly the Clubhouse CLI.
