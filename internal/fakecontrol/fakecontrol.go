@@ -228,6 +228,7 @@ func (s *Server) claimLocked(r *http.Request, req controlplane.ClaimRequest) (co
 		rec = s.create(pin, rec.sess.Generation+1)
 		rec.sess.Stack = req.Stack
 		m, secret := rec.addMember(memberName(req), roleOr(req.MemberRole, controlplane.RoleClient), req.HostMachine)
+		rec.find(m.ID).Capability = req.Capability
 		return controlplane.ClaimResponse{
 			Session: rec.view(), Created: true, MemberID: m.ID, Secret: secret,
 			Message: "session " + pin + " is back; `club join " + pin + "` brings this machine into it",
@@ -242,6 +243,7 @@ func (s *Server) claimLocked(r *http.Request, req controlplane.ClaimRequest) (co
 		rec = s.create(pin, 1)
 		rec.sess.Stack = req.Stack
 		m, secret := rec.addMember(memberName(req), roleOr(req.MemberRole, controlplane.RoleHost), req.HostMachine)
+		rec.find(m.ID).Capability = req.Capability
 		return controlplane.ClaimResponse{Session: rec.view(), Created: true, MemberID: m.ID, Secret: secret}, http.StatusOK, ""
 	}
 	if !rec.live() {

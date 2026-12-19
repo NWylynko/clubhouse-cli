@@ -10,6 +10,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/conductor"
 	"github.com/nwylynko/clubhouse-cli/contracts"
 	"github.com/nwylynko/clubhouse-cli/controlplane"
+	"github.com/nwylynko/clubhouse-cli/detect"
 	"github.com/nwylynko/clubhouse-cli/durability"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/hoststart"
@@ -90,7 +91,8 @@ func Create(ctx context.Context, opt CreateOptions) (*Created, error) {
 		Stack:   hoststart.ProjectStack(hoststart.ProjectRuntime(opt.Starter, opt.DevCommand, projectDir)),
 		Harness: opt.Conductor, SeedURL: opt.SeedURL,
 		MemberName: name, MemberRole: controlplane.RoleClient,
-		Starter: starter.KnownID(opt.Starter),
+		Starter:    starter.KnownID(opt.Starter),
+		Capability: controlplane.CapFromProfile(detect.Probe()),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create the session: %w", err)

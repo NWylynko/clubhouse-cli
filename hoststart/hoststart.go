@@ -145,6 +145,7 @@ type Running struct {
 	Branch            string
 	Machine           string
 	InstallCommand    []string
+	Stack             *controlplane.StackInfo
 	Placement         *placement.Loop
 	sessionNet        *gitserver.SessionNet
 	conducts          bool
@@ -527,7 +528,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		DemoURL:    "file://" + host.Work,
 		ControlURL: client.Base, MemberID: memberID,
 		WorkDir: workTree, Branch: branch, Machine: hostname,
-		InstallCommand: installCmd, Mirror: mirror,
+		InstallCommand: installCmd, Mirror: mirror, Stack: stack,
 		logs:   logs,
 		log:    log,
 		stopHB: make(chan struct{}), demoted: make(chan struct{}),
@@ -1187,9 +1188,22 @@ func ShareBlock(pin string) string {
 }
 
 func (r *Running) PrintJoin() string {
-	stack := detect.Probe().DefaultStack()
-	return fmt.Sprintf("detected %s %s + %s — starting session (change?)\n\n%sdemo url:  %s\ngit:       %s\ncontrol:   %s\n",
-		stack.Runtime, stack.Version, stack.PkgMgr, ShareBlock(r.PIN), r.DemoURL, r.GitURL, r.ControlURL)
+	return fmt.Sprintf("%s\n\n%sdemo url:  %s\ngit:       %s\ncontrol:   %s\n",
+		startLine(r.Stack), ShareBlock(r.PIN), r.DemoURL, r.GitURL, r.ControlURL)
+}
+
+func startLine(stack *controlplane.StackInfo) string {
+	if stack == nil || stack.Runtime == "" {
+		return "starting session"
+	}
+	rt := stack.Runtime
+	if stack.Version != "" {
+		rt += " " + stack.Version
+	}
+	if stack.PkgMgr != "" {
+		rt += " + " + stack.PkgMgr
+	}
+	return "project: " + rt + " — starting session"
 }
 
 func NewPIN() (string, error) { return controlplane.MintPIN() }
