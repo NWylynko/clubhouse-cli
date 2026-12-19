@@ -101,3 +101,14 @@ func TestACurrentClubWithNoToolchainIsNotMistakenForAnOlderOne(t *testing.T) {
 		t.Fatalf("a current club with no toolchain is reported as %q, want it said to lack python", got)
 	}
 }
+
+func TestAMemberThatHasNotReportedItsToolchainsIsNotSaidToLackTheRuntime(t *testing.T) {
+	s := sess("python", member("m1", "sharer", controlplane.RoleClient, nil))
+	got := placement.Rank(s, controlplane.ServiceDev)
+	if len(got.Eligible) != 0 {
+		t.Fatalf("a member with no capability yet is eligible for a python project's dev: %v", ids(got.Eligible))
+	}
+	if !strings.Contains(got.Reason, "sharer (not reported yet)") || strings.Contains(got.Reason, "no python") {
+		t.Fatalf("unplaced reason = %q, want sharer as not reported yet and never \"no python\"", got.Reason)
+	}
+}
