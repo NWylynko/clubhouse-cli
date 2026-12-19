@@ -25,6 +25,17 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.3
+
+### New
+
+- `club <pin>` and `npx clubhouse.sh <pin>` now join that session, the same as `club join <pin>`. Before, they failed with "unknown command".
+
+### Fixed
+
+- When you host a session, the first line now names your project's runtime (or none, for a project that needs no runtime). Before, it named whichever toolchain your laptop had first, so a Python project could say "detected node".
+- Right after `club share`, the dev server no longer reports that you don't have the project's runtime when you do. Before, the first check could say "no python" for a few seconds.
+
 ## v1.17.2
 
 ### Fixed
