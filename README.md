@@ -74,7 +74,7 @@ You get the commands and skill. Codex doesn't run hooks for directory installs, 
 | `club` | start a new session, join it, and print its PIN; on a terminal it asks what to build: a language and framework, something you describe, or an empty project |
 | `club --stack <id> [--prompt "…"]` | have the setup agent scaffold a starter (Next.js, FastAPI, Rails and so on) with the framework's own tooling, then build the optional prompt on top |
 | `club stacks` | list the starter ids, and whether this machine has each one's toolchain |
-| `club join <pin>` | knock on a session, then stay connected and keep `main` fresh |
+| `club join <pin>` | knock on a session, then stay connected and keep `main` fresh. `club <pin>`, `npx clubhouse.sh [join] <pin>` and `curl -fsSL https://clubhouse.sh/<pin> \| sh` join too |
 | `club open` | open a shell in the session's work tree |
 | `club claude` / `club codex` | open the work tree and start that agent there |
 | `club pull` / `club sync` | the agent's verbs: before and after each task |

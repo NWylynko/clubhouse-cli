@@ -94,8 +94,8 @@ func NewRootCmd() *cobra.Command {
 		Short: "Coordinate many AI agents building one live product",
 		Long: "Clubhouse lets multiple AI agents dump code into one project at once and keeps the\n" +
 			"result coherent and runnable. Run with no arguments to start a session, or\n" +
-			"`club join <pin>` to join one. Most verbs are invoked by your agent (via the\n" +
-			"contract club installs into the repo), not by you.\n\n" +
+			"`club join <pin>` (or just `club <pin>`) to join one. Most verbs are invoked by\n" +
+			"your agent (via the contract club installs into the repo), not by you.\n\n" +
 			agentHelp,
 		Version:       Version,
 		SilenceUsage:  true,
@@ -394,6 +394,31 @@ func rootPinGuidance(root *cobra.Command, args []string) string {
 	return ""
 }
 
+func barePINJoin(args []string) []string {
+	root := NewRootCmd()
+	if target, _, _ := root.Find(args); target != root {
+		return nil
+	}
+	join, _, err := root.Find([]string{"join"})
+	if err != nil || join == root {
+		return nil
+	}
+	join.InitDefaultHelpFlag()
+	if err := join.ParseFlags(args); err != nil {
+		return nil
+	}
+	pos := join.Flags().Args()
+	if len(pos) != 1 || controlplane.ValidatePIN(pos[0]) != nil {
+		return nil
+	}
+	return append([]string{"join"}, args...)
+}
+
+func unknownRootWord(root *cobra.Command, args []string, err error) bool {
+	target, _, _ := root.Find(args)
+	return target == root && strings.HasPrefix(err.Error(), "unknown command ")
+}
+
 type plainError string
 
 func (e plainError) Error() string { return string(e) }
@@ -406,10 +431,18 @@ func Run(args []string, out, errW io.Writer) int {
 		fmt.Fprintln(errW, "error:", msg)
 		return 1
 	}
+	if joinArgs := barePINJoin(args); joinArgs != nil {
+		args = joinArgs
+	}
 	root.SetArgs(args)
 	root.SetOut(out)
 	root.SetErr(errW)
 	if err := root.Execute(); err != nil {
+		if unknownRootWord(NewRootCmd(), args, err) {
+			fmt.Fprintln(errW, "error:", err)
+			fmt.Fprintln(errW, "to join a session: club join <pin>")
+			return 1
+		}
 		var code exitCode
 		if errors.As(err, &code) {
 			if code.msg != "" {

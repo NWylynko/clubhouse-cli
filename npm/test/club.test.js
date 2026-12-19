@@ -83,6 +83,8 @@ test("no arguments, or only club share's flags, run the one-step share; anything
   assert.deepEqual(club.shareArgs(["-y", "--branch", "main", "--host=box"]), ["share", "-y", "--branch", "main", "--host=box"]);
   assert.deepEqual(club.shareArgs(["--from", "new", "--stack", "nextjs", "--prompt", "a todo app"]), ["share", "--from", "new", "--stack", "nextjs", "--prompt", "a todo app"]);
   assert.deepEqual(club.shareArgs(["join", "abc123"]), ["join", "abc123"]);
+  assert.deepEqual(club.shareArgs(["abc123"]), ["abc123"]);
+  assert.deepEqual(club.shareArgs(["abc123", "--wait", "--name", "ana"]), ["abc123", "--wait", "--name", "ana"]);
   assert.deepEqual(club.shareArgs(["--version"]), ["--version"]);
   assert.deepEqual(club.shareArgs(["-v"]), ["-v"]);
   assert.deepEqual(club.shareArgs(["--help"]), ["--help"]);
@@ -132,4 +134,18 @@ test("npx clubhouse.sh with no arguments runs club share and says how it was inv
   assert.match(pass.stdout, /args:join abc123 invoked:$/m, "the club bin is plain club");
   const start = await runNode([path.join(__dirname, "..", "bin", "clubhouse.js"), "--no-console", "--prompt", "x"], env);
   assert.match(start.stdout, /args:--no-console --prompt x invoked:npx clubhouse\.sh/, "root start flags start a session like club does");
+});
+
+test("npx clubhouse.sh <pin> and npx clubhouse.sh join <pin> both hand club the PIN to join", async (t) => {
+  const r = await release(t);
+  const env = { ...process.env, CLUB_RELEASE_BASE: r.base, CLUB_HOME: r.home, CLUB_VERSION: "v9.9.9", npm_command: "exec" };
+  const bin = path.join(__dirname, "..", "bin", "clubhouse.js");
+  const bare = await runNode([bin, "a9wdub"], env);
+  assert.match(bare.stdout, /^args:a9wdub invoked:npx clubhouse\.sh$/m, "club <pin> is a join (internal/flows/bare_pin_test.go)");
+  const flags = await runNode([bin, "a9wdub", "--wait", "--name", "ana"], env);
+  assert.match(flags.stdout, /^args:a9wdub --wait --name ana invoked:npx clubhouse\.sh$/m);
+  const join = await runNode([bin, "join", "rufnfn"], env);
+  assert.match(join.stdout, /^args:join rufnfn invoked:npx clubhouse\.sh$/m);
+  const share = await runNode([bin], env);
+  assert.match(share.stdout, /^args:share invoked:npx clubhouse\.sh$/m, "no arguments still shares");
 });
