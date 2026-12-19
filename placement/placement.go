@@ -56,8 +56,11 @@ func eligible(sess controlplane.Session, m controlplane.Member, service string) 
 		if want == "" {
 			return true, ""
 		}
+		if m.Capability == nil {
+			return false, "not reported yet"
+		}
 		if !m.Capability.Has(want) {
-			if m.Capability != nil && len(m.Capability.Runtimes) == 0 {
+			if len(m.Capability.Runtimes) == 0 {
 				return false, "older club, can't tell if it has " + want + ": club update"
 			}
 			return false, "no " + want
