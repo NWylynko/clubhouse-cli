@@ -399,6 +399,7 @@ type plainError string
 func (e plainError) Error() string { return string(e) }
 
 func Run(args []string, out, errW io.Writer) int {
+	defer sbGit.StopAll(5 * time.Second)
 	setupTracing()
 	root := NewRootCmd()
 	if msg := rootPinGuidance(root, args); msg != "" {
