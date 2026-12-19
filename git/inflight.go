@@ -14,6 +14,8 @@ var inflight = struct {
 	cmds map[*exec.Cmd]struct{}
 }{cmds: map[*exec.Cmd]struct{}{}}
 
+// RunProcess needs a cmd made with exec.CommandContext: it sets cmd.Cancel,
+// and exec refuses to start a Cmd from exec.Command with Cancel set.
 func RunProcess(cmd *exec.Cmd) error {
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = stopGrace
