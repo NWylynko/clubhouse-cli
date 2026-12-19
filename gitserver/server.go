@@ -206,7 +206,7 @@ func (s *Server) infoRefs(w http.ResponseWriter, r *http.Request) {
 	cmd.Stdout = &buf
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
-	if err := cmd.Run(); err != nil {
+	if err := sbGit.RunProcess(cmd); err != nil {
 		http.Error(w, errBuf.String(), http.StatusInternalServerError)
 		return
 	}
@@ -241,7 +241,7 @@ func (s *Server) service(name string) http.HandlerFunc {
 		var errBuf bytes.Buffer
 		cmd.Stderr = &errBuf
 		defer out.Flush() //nolint:errcheck // the client is gone or sees a short response; nothing more to tell it
-		if err := cmd.Run(); err != nil {
+		if err := sbGit.RunProcess(cmd); err != nil {
 			_, _ = io.WriteString(os.Stderr, "gitserver "+name+": "+errBuf.String()+"\n")
 		}
 	}

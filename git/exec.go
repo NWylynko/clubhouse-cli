@@ -122,7 +122,7 @@ func (c *Cmd) Run(ctx context.Context, args ...string) error {
 	if Trace != nil {
 		start = time.Now()
 	}
-	runErr := cmd.Run()
+	runErr := RunProcess(cmd)
 	if Trace != nil {
 		Trace(c.Dir, args, time.Since(start), runErr)
 	}
