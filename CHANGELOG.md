@@ -25,6 +25,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.4
+
+### Fixed
+
+- Taking over a session now names its runtime on the first line (`project: python … — starting session`). Before, a takeover printed just "starting session".
+
 ## v1.17.3
 
 ### New
