@@ -290,6 +290,9 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	if err := controlplane.ValidatePIN(pin); err != nil {
 		return nil, fmt.Errorf("control plane returned an invalid pin %q: %w", pin, err)
 	}
+	if stack == nil && claim.Session.Stack != nil {
+		stack = ProjectStack(claim.Session.Stack.Runtime)
+	}
 	paths := session.ForPin(pin)
 	if err := os.MkdirAll(paths.Root, 0o755); err != nil {
 		return nil, err
