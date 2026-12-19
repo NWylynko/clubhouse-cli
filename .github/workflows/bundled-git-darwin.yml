@@ -3,8 +3,7 @@ name: bundled-git-darwin
 on:
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 env:
   GIT_VERSION: "2.52.0"
@@ -13,6 +12,8 @@ env:
 jobs:
   build:
     runs-on: macos-15
+    permissions:
+      contents: write
     steps:
       - name: Fetch and verify git source
         run: |

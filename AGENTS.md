@@ -55,6 +55,11 @@ Also here:
   `uname` mapping, the Makefile's `PLATFORMS`, and the release workflow's asset
   names. Break one and an install 404s; nothing else would notice.
 - `scripts/updatescript_test.go` — the same for `update.sh`.
+- `scripts/workflows_test.go` — the CI rules in [`SECURITY.md`](./SECURITY.md)
+  § CI and release rules: actions pinned to a SHA, `permissions: {}` plus
+  per-job grants, releases only on `v*` tags, the `workflows-reviewed` label
+  check and the gitleaks `secrets` job. **A PR that touches
+  `.github/workflows/**` stays red until a maintainer applies the label.**
 - `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion`,
   `internal/releasenotes` — the wire tripwire, the ledger parser, the release
   derivation, the release notes and their PR check. See below.

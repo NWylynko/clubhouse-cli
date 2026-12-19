@@ -5,19 +5,101 @@ on:
   push:
     branches-ignore: [main]
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: pr-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # SECURITY.md § CI and release rules.
+  workflows-reviewed:
+    name: ${{ github.event_name == 'pull_request' && 'workflows-reviewed' || 'workflows-reviewed (push run, checked on the PR)' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: A PR that changes .github/workflows/** carries the workflows-reviewed label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          base="${BASE_SHA:-$(git merge-base origin/main "$HEAD_SHA")}"
+          changed="$(git diff --name-only "$base...$HEAD_SHA" -- .github/workflows)"
+          if [ -z "$changed" ]; then
+            echo "no workflow file changed"; exit 0
+          fi
+          echo "workflow files changed:"; echo "$changed" | sed 's/^/  /'
+          if [ -z "$PR" ]; then
+            echo "::notice::push run: the workflows-reviewed label is checked on the pull_request run"
+            exit 0
+          fi
+          labels="$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')"
+          echo "labels on #$PR: $(echo $labels)"
+          if echo "$labels" | grep -qxF workflows-reviewed; then
+            echo "#$PR carries workflows-reviewed"; exit 0
+          fi
+          echo "::error::#$PR changes .github/workflows/** without the workflows-reviewed label. A maintainer reviews the workflow diff, applies the label, and re-runs this job." >&2
+          exit 1
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks (pinned by sha256)
+        run: |
+          set -euo pipefail
+          tgz="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$tgz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tgz" -C "$RUNNER_TEMP" gitleaks
+
+      - name: No secret and no .env file in the commits this branch adds
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          base="${BASE_SHA:-$(git merge-base origin/main "$HEAD_SHA")}"
+          envfiles="$(git diff --name-only --diff-filter=AR "$base...$HEAD_SHA" |
+            grep -E '(^|/)\.env(\.[^/]*)?$' | grep -vE '\.(example|sample|template)$' || true)"
+          if [ -n "$envfiles" ]; then
+            echo "::error::.env files are never committed: $(echo $envfiles)" >&2
+            exit 1
+          fi
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose --exit-code 1 \
+            --log-opts="$base..$HEAD_SHA" .
+
   lint:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
@@ -26,9 +108,13 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
@@ -50,7 +136,7 @@ jobs:
           ./dist/club-linux-amd64 --version
           ./dist/club-linux-amd64 --help >/dev/null
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
