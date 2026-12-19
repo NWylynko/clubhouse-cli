@@ -25,34 +25,27 @@ The hooks sync the folder Claude is running in, when it's the session's: they pu
 
 ### Claude Code
 
-Send each command as its own message. Claude Code runs one slash command per message, so pasting both at once does nothing.
+Send this as one message:
 
-1. Add the marketplace:
+```text
+/plugin install club --marketplace NWylynko/clubhouse-cli
+```
 
-   ```text
-   /plugin marketplace add NWylynko/clubhouse-cli
-   ```
+Press **y** to add the marketplace, then pick **Install for you**. The commands, skill and hooks work in the same session. To update later, send `/plugin marketplace update clubhouse`.
 
-2. Install the plugin (if it asks where, pick **Install for you**):
-
-   ```text
-   /plugin install club@clubhouse
-   ```
-
-The commands, skill and hooks work in the same session. To update later, send `/plugin marketplace update clubhouse`.
+On an older Claude Code that doesn't offer to add the marketplace, send these as two separate messages instead (Claude Code runs one slash command per message): `/plugin marketplace add NWylynko/clubhouse-cli`, then `/plugin install club@clubhouse`.
 
 **Grok Build** reads Claude Code's marketplaces and plugins: install it in Claude Code, and Grok Build gets the commands, skill and hooks too.
 
 ### Codex
 
-1. In your shell, add the marketplace and install the plugin:
+In your shell:
 
-   ```sh
-   codex plugin marketplace add NWylynko/clubhouse-cli
-   codex plugin add club@clubhouse
-   ```
+```sh
+codex plugin marketplace add NWylynko/clubhouse-cli && codex plugin add club@clubhouse
+```
 
-2. Start a new Codex session. One that was already open doesn't see the plugin.
+`codex plugin add` only installs from a marketplace Codex already knows, so it's two commands on one line. Then start a new Codex session: one that was already open doesn't see the plugin.
 
 You get the commands and skill. Codex doesn't run hooks for directory installs, so the skill has the agent pull and sync itself. To update later, run `codex plugin marketplace upgrade clubhouse`, then start a new session.
 
