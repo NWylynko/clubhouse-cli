@@ -25,6 +25,13 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.9
+
+### Fixed
+
+- The `install` and `dev` commands in `.club/run.json` (and `--install`/`--dev`) now run as shell commands, so `&&`, `||`, pipes, parentheses, redirects and quotes work. Before, a line like `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` was split on spaces and failed.
+- In a `club share` session, the error watcher now notices a dev server that stops answering or returns server errors without logging anything, and starts a fix. It used to miss these whenever the conductor started before the dev server's address was published.
+
 ## v1.17.8
 
 ### New
