@@ -53,13 +53,13 @@ func newUpdateEnv(t *testing.T, installed string) *updateEnv {
 func (e *updateEnv) run(extraEnv ...string) (string, error) {
 	e.t.Helper()
 	cmd := exec.Command("sh", filepath.Join(repoRoot(e.t), "scripts", "update.sh"))
-	cmd.Env = append(os.Environ(),
-		"PATH="+filepath.Join(e.dir, "stub")+string(os.PathListSeparator)+
-			filepath.Join(e.dir, "bin")+string(os.PathListSeparator)+pathWithoutClub(),
-		"CLUB_SITE="+e.site.URL,
-		"HOME="+filepath.Join(e.dir, "home"),
-	)
-	cmd.Env = append(cmd.Env, extraEnv...)
+	cmd.Env = scriptEnv(append([]string{
+		"PATH=" + filepath.Join(e.dir, "stub") + string(os.PathListSeparator) +
+			filepath.Join(e.dir, "bin") + string(os.PathListSeparator) + pathWithoutClub(),
+		"CLUB_SITE=" + e.site.URL,
+		"HOME=" + filepath.Join(e.dir, "home"),
+		"SHELL=/bin/sh",
+	}, extraEnv...)...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
