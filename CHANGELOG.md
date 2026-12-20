@@ -25,6 +25,17 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.6
+
+### Improved
+
+- `club sync` stops before sending a change of more than 4000 files or 40 MiB, and lists the biggest folders so you can ignore them. `club sync --force` sends it anyway.
+
+### Fixed
+
+- `club sync` no longer sends game-engine and mobile build caches to your team: Godot's `.godot/`, Unity's `Library/`, `Temp/`, `Logs/`, `Obj/` and `UserSettings/`, Xcode's `DerivedData/` and `xcuserdata/`, CocoaPods' `Pods/`, Gradle's `.gradle/`, Flutter's `.dart_tool/` and Expo's `.expo/`. It skips them without changing your `.gitignore`.
+- The error-watcher no longer starts a fix agent while a project installs and boots for the first time, or when the dev server only prints its normal startup lines. When it does step in because the dev server stopped answering, it now says why instead of "ERROR: unknown".
+
 ## v1.17.5
 
 ### Improved
