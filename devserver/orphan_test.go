@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/devserver"
+	"github.com/nwylynko/clubhouse-cli/internal/testhome"
 )
 
 const (
@@ -29,7 +30,7 @@ func TestMain(m *testing.M) {
 	case "club":
 		fakeClub()
 	}
-	os.Exit(m.Run())
+	testhome.Main(m)
 }
 
 func listen() {

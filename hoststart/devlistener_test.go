@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"testing"
+
+	"github.com/nwylynko/clubhouse-cli/internal/testhome"
 )
 
 const devListenEnv = "CLUB_HOSTSTARTTEST_LISTEN"
@@ -36,5 +38,5 @@ func TestMain(m *testing.M) {
 		}))
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	testhome.Main(m)
 }
