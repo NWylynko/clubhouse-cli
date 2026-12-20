@@ -63,21 +63,38 @@ func (b Base) annotate(intent string) string {
 	return intent
 }
 
-func Push(ctx context.Context, work, branch, remote, intent string, id sbGit.Identity) error {
-	return push(ctx, work, branch, remote, intent, id, false)
+type Option func(*options)
+
+type options struct {
+	force bool
+	verb  string
 }
 
-func PushDuringDemo(ctx context.Context, work, branch, remote, intent string, id sbGit.Identity) error {
-	return push(ctx, work, branch, remote, intent, id, true)
+func Force(on bool) Option { return func(o *options) { o.force = on } }
+
+func buildOptions(verb string, opts []Option) options {
+	o := options{verb: verb}
+	for _, f := range opts {
+		f(&o)
+	}
+	return o
 }
 
-func push(ctx context.Context, work, branch, remote, intent string, id sbGit.Identity, demoAck bool) error {
+func Push(ctx context.Context, work, branch, remote, intent string, id sbGit.Identity, opts ...Option) error {
+	return push(ctx, work, branch, remote, intent, id, false, buildOptions("push", opts))
+}
+
+func PushDuringDemo(ctx context.Context, work, branch, remote, intent string, id sbGit.Identity, opts ...Option) error {
+	return push(ctx, work, branch, remote, intent, id, true, buildOptions("push", opts))
+}
+
+func push(ctx context.Context, work, branch, remote, intent string, id sbGit.Identity, demoAck bool, o options) error {
 	if intent == "" {
 		return fmt.Errorf("push requires an intent note")
 	}
 	c := &sbGit.Cmd{Dir: work, Env: id.EnvVars()}
 
-	if err := commitLocal(ctx, c, intent); err != nil {
+	if err := commitLocal(ctx, c, intent, o); err != nil {
 		return err
 	}
 	if remote == "" {
@@ -95,7 +112,11 @@ func push(ctx context.Context, work, branch, remote, intent string, id sbGit.Ide
 	return nil
 }
 
-func Pull(ctx context.Context, work, remote, mirrorDir, intent string, id sbGit.Identity) (Base, error) {
+func Pull(ctx context.Context, work, remote, mirrorDir, intent string, id sbGit.Identity, opts ...Option) (Base, error) {
+	return pull(ctx, work, remote, mirrorDir, intent, id, buildOptions("pull", opts))
+}
+
+func pull(ctx context.Context, work, remote, mirrorDir, intent string, id sbGit.Identity, o options) (Base, error) {
 	c := &sbGit.Cmd{Dir: work, Env: id.EnvVars()}
 	if remote == "" {
 		remote = "origin"
@@ -106,7 +127,7 @@ func Pull(ctx context.Context, work, remote, mirrorDir, intent string, id sbGit.
 		return base, err
 	}
 
-	if err := commitLocal(ctx, c, base.annotate(intent)); err != nil {
+	if err := commitLocal(ctx, c, base.annotate(intent), o); err != nil {
 		return base, err
 	}
 
@@ -173,27 +194,28 @@ func conflictedFiles(ctx context.Context, c *sbGit.Cmd) []string {
 
 var syncLog = logx.New("sync")
 
-func Sync(ctx context.Context, work, branch, remote, mirrorDir, intent string, id sbGit.Identity) (Base, error) {
-	return sync(ctx, work, branch, remote, mirrorDir, intent, id, false)
+func Sync(ctx context.Context, work, branch, remote, mirrorDir, intent string, id sbGit.Identity, opts ...Option) (Base, error) {
+	return sync(ctx, work, branch, remote, mirrorDir, intent, id, false, buildOptions("sync", opts))
 }
 
-func SyncDuringDemo(ctx context.Context, work, branch, remote, mirrorDir, intent string, id sbGit.Identity) (Base, error) {
-	return sync(ctx, work, branch, remote, mirrorDir, intent, id, true)
+func SyncDuringDemo(ctx context.Context, work, branch, remote, mirrorDir, intent string, id sbGit.Identity, opts ...Option) (Base, error) {
+	return sync(ctx, work, branch, remote, mirrorDir, intent, id, true, buildOptions("sync", opts))
 }
 
-func sync(ctx context.Context, work, branch, remote, mirrorDir, intent string, id sbGit.Identity, demoAck bool) (Base, error) {
+func sync(ctx context.Context, work, branch, remote, mirrorDir, intent string, id sbGit.Identity, demoAck bool, o options) (Base, error) {
 	if intent == "" {
 		return Base{}, fmt.Errorf("sync requires an intent note")
 	}
-	base, err := Pull(ctx, work, remote, mirrorDir, intent, id)
+	base, err := pull(ctx, work, remote, mirrorDir, intent, id, o)
 	var conflict *ConflictError
-	if errors.As(err, &conflict) {
+	var tooBig *TooBigError
+	if errors.As(err, &conflict) || errors.As(err, &tooBig) {
 		return base, err
 	}
 	if err != nil {
 		return base, fmt.Errorf("pull: %w", err)
 	}
-	if err := push(ctx, work, branch, remote, base.annotate(intent), id, demoAck); err != nil {
+	if err := push(ctx, work, branch, remote, base.annotate(intent), id, demoAck, o); err != nil {
 		return base, fmt.Errorf("push: %w", err)
 	}
 	return base, nil
@@ -225,12 +247,25 @@ func CloneClient(ctx context.Context, remote, work, branch string, id sbGit.Iden
 	return c.Run(ctx, "push", "-u", "origin", branch)
 }
 
-func commitLocal(ctx context.Context, c *sbGit.Cmd, intent string) error {
+func commitLocal(ctx context.Context, c *sbGit.Cmd, intent string, o options) error {
+	if err := WriteExclude(ctx, c.Dir); err != nil {
+		return fmt.Errorf("write club's ignore rules into %s: %w", c.Dir, err)
+	}
 	if err := c.Run(ctx, "add", "-A"); err != nil {
 		return err
 	}
 	if marked := conflictMarkerFiles(ctx, c); len(marked) > 0 {
 		return fmt.Errorf("unresolved conflict markers in %s — resolve the conflict(s), then re-run sync", strings.Join(marked, ", "))
+	}
+	if !o.force {
+		if err := GuardStaged(ctx, c.Dir); err != nil {
+			var tooBig *TooBigError
+			if errors.As(err, &tooBig) {
+				tooBig.Verb = o.verb
+				unstage(ctx, c, tooBig.Paths)
+			}
+			return err
+		}
 	}
 	status, err := c.Output(ctx, "status", "--porcelain")
 	if err != nil {
@@ -244,6 +279,16 @@ func commitLocal(ctx context.Context, c *sbGit.Cmd, intent string) error {
 		msg = fmt.Sprintf("club: %s\n\n%s: %s\n", shortIntent(intent), intentTrailer, flatten(intent))
 	}
 	return c.Run(ctx, "commit", "-m", msg)
+}
+
+func unstage(ctx context.Context, c *sbGit.Cmd, paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	r := &sbGit.Cmd{Dir: c.Dir, Env: c.Env, Stdin: []byte(strings.Join(paths, "\x00"))}
+	if err := r.Run(ctx, "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+		syncLog.Warnf("unstage the refused change in %s: %v", c.Dir, err)
+	}
 }
 
 func conflictMarkerFiles(ctx context.Context, c *sbGit.Cmd) []string {

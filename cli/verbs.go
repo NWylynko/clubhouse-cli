@@ -116,6 +116,23 @@ func addIntentFlag(cmd *cobra.Command) {
 	cmd.Flags().String("intent", "", "what changed and why (required for push/sync)")
 }
 
+func addForceFlag(cmd *cobra.Command) {
+	cmd.Flags().Bool("force", false, "sync a change over 4000 files or 40 MiB anyway (it stops and lists the biggest paths without this)")
+}
+
+func syncOptions(cmd *cobra.Command) []syncengine.Option {
+	force, _ := cmd.Flags().GetBool("force")
+	return []syncengine.Option{syncengine.Force(force)}
+}
+
+func tooBig(err error) error {
+	var big *syncengine.TooBigError
+	if errors.As(err, &big) {
+		return plainError(big.Refusal())
+	}
+	return err
+}
+
 func runHost(cmd *cobra.Command, _ []string) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -531,12 +548,12 @@ func syncWorkTree(cmd *cobra.Command, s session.Session, p session.Paths, intent
 	if duringDemo {
 		syncFn = syncengine.SyncDuringDemo
 	}
-	base, err := syncFn(ctx, workDir(p), branch, "origin", mirrorDir(p), intent, id)
+	base, err := syncFn(ctx, workDir(p), branch, "origin", mirrorDir(p), intent, id, syncOptions(cmd)...)
 	if report := base.Report(); report != "" {
 		fmt.Fprintln(cmd.OutOrStdout(), "note: "+report)
 	}
 	if err != nil {
-		return base, err
+		return base, tooBig(err)
 	}
 	syncengine.AnnouncePushed(ctx, controlClient(cmd), s.PIN, clientName(), branch, workDir(p), intent)
 	fmt.Fprintln(cmd.OutOrStdout(), "ok sync")
@@ -564,8 +581,8 @@ func runPush(cmd *cobra.Command, _ []string) error {
 	if duringDemo {
 		pushFn = syncengine.PushDuringDemo
 	}
-	if err := pushFn(ctx, workDir(p), branch, "origin", intent, id); err != nil {
-		return err
+	if err := pushFn(ctx, workDir(p), branch, "origin", intent, id, syncOptions(cmd)...); err != nil {
+		return tooBig(err)
 	}
 	fmt.Fprintln(cmd.OutOrStdout(), "ok push")
 	return nil
@@ -587,12 +604,12 @@ func pullWorkTree(cmd *cobra.Command, s session.Session, p session.Paths) (synce
 	id := sbGit.SessionIdentity(s.Branch, s.PIN)
 	ctx := context.Background()
 	followHost(ctx, s, p, id)
-	base, err := syncengine.Pull(ctx, workDir(p), "origin", mirrorDir(p), "", id)
+	base, err := syncengine.Pull(ctx, workDir(p), "origin", mirrorDir(p), "", id, syncOptions(cmd)...)
 	if report := base.Report(); report != "" {
 		fmt.Fprintln(cmd.OutOrStdout(), "note: "+report)
 	}
 	if err != nil {
-		return base, err
+		return base, tooBig(err)
 	}
 	if d, on := session.ReadDemo(s.PIN); on {
 		fmt.Fprintln(cmd.OutOrStdout(), "note: "+demoOnLine(s.PIN, d)+" — `club sync` is refused until it is off")
