@@ -2,6 +2,7 @@ package conductor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -243,7 +244,11 @@ func (e *ErrorWatcher) pollHealth(ctx context.Context, now time.Time) {
 	if e.Health == nil {
 		return
 	}
-	if err := e.Health(ctx); err != nil {
+	err := e.Health(ctx)
+	if errors.Is(err, ErrHealthUnknown) {
+		return
+	}
+	if err != nil {
 		e.healthErr = err.Error()
 		if !e.everHealthy && now.Sub(e.watching) < e.firstStartGrace() {
 			return
