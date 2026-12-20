@@ -2,6 +2,7 @@ package conductor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -50,7 +51,6 @@ type ErrorWatcher struct {
 	healthErr    string
 	healthFixed  bool
 	watching     time.Time
-	everHealthy  bool
 	Fixes        int
 }
 
@@ -243,16 +243,19 @@ func (e *ErrorWatcher) pollHealth(ctx context.Context, now time.Time) {
 	if e.Health == nil {
 		return
 	}
-	if err := e.Health(ctx); err != nil {
+	err := e.Health(ctx)
+	if errors.Is(err, ErrHealthUnknown) {
+		return
+	}
+	if err != nil {
 		e.healthErr = err.Error()
-		if !e.everHealthy && now.Sub(e.watching) < e.firstStartGrace() {
+		if now.Sub(e.watching) < e.firstStartGrace() {
 			return
 		}
 		e.unhealthy++
 		return
 	}
 	e.unhealthy, e.healthErr, e.healthFixed = 0, "", false
-	e.everHealthy = true
 }
 
 func (e *ErrorWatcher) due(now time.Time) (string, bool) {

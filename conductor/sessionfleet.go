@@ -10,6 +10,7 @@ import (
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/sessionnet"
 )
 
 const (
@@ -90,6 +91,7 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 		watchBrain := brainFor(RoleErrorWatcher)
 		mechanical(RoleErrorWatcher, watchBrain)
 		built.DevURL = SessionDevURL(ctx, spec.Control, spec.PIN, spec.Host)
+		devURL := built.DevURL
 		logs := &RemoteLogSource{
 			URL: built.LogsURL,
 			Resolve: func(ctx context.Context) (string, error) {
@@ -104,7 +106,12 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 			Host: spec.Host, Logs: logs,
 			ID: spec.ID, Fix: HarnessFixer(watchBrain), Harness: HarnessNameOf(watchBrain),
 			Control: spec.Control, PIN: spec.PIN,
-			Health: HTTPHealth(built.DevURL),
+			Health: HTTPHealthDynamic(func(ctx context.Context) string {
+				if devURL == "" {
+					devURL = SessionDevURL(ctx, spec.Control, spec.PIN, spec.Host)
+				}
+				return sessionnet.LoopbackURL(devURL)
+			}),
 			States: built.States,
 		}
 		roles = append(roles, watcher)

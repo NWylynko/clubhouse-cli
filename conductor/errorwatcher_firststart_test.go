@@ -67,6 +67,7 @@ func TestAHealthTriggeredFixReportsTheHealthErrorNotUnknown(t *testing.T) {
 	f := newFirstStart(t, "hlterr")
 	f.down = false
 	f.cycle(1)
+	f.clock.add(3 * time.Minute)
 	f.down = true
 	f.cycle(4)
 

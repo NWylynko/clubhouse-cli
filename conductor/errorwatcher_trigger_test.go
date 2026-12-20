@@ -210,6 +210,7 @@ func TestUnhealthyDevServerTriggersAFixWithSilentLogs(t *testing.T) {
 
 	down = false
 	tick()
+	c.add(3 * time.Minute)
 	down = true
 	tick()
 	tick()
