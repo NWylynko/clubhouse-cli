@@ -2,7 +2,6 @@ package conductor
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -11,17 +10,19 @@ import (
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 )
 
-var ErrHealthUnknown = errors.New("the dev server's address is not known yet")
+func HTTPHealth(url string) func(ctx context.Context) error {
+	return HTTPHealthDynamic(func() string { return url })
+}
 
-func HTTPHealthDynamic(urlFor func(ctx context.Context) string) func(ctx context.Context) error {
+func HTTPHealthDynamic(urlFor func() string) func(ctx context.Context) error {
 	client := &http.Client{Timeout: 5 * time.Second}
 	return func(ctx context.Context) error {
 		url := ""
 		if urlFor != nil {
-			url = urlFor(ctx)
+			url = urlFor()
 		}
 		if url == "" {
-			return ErrHealthUnknown
+			return nil
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
