@@ -25,6 +25,20 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.5
+
+### Improved
+
+- Every agent's instructions now cover projects with no dev server, such as games and mobile apps: they check their work the way the project normally runs and report what changed, instead of looking for a site that never exists.
+- When a project's dev command finishes on its own (a build or an export rather than a server), club now says so after the second clean exit and stops restarting it. Before, it restarted it until it gave up, as if the server kept crashing.
+
+### Fixed
+
+- `club brief "…"` on a session whose project already has files, web apps included, now only publishes the brief for every agent; the setup agent no longer reworks the project from it. Before, setting a brief later started the setup agent, which could add a web server to a game or mobile app. On an empty session, the setup agent still builds the project from the brief.
+- `club dev-setup` on a project with no dev command, such as a game or a mobile app, now says the project has no dev server and to run it the way it normally runs. Before, it still told you port 3000 and http://localhost:3000 were yours.
+- Starting a session on a game, a native mobile app or a program that serves no web page no longer gets a made-up web server added to it. Before, the setup agent added Node and a `dev` script to every project, even a Godot game.
+- On a project with no dev command, such as a game or a mobile app, `club site` now says the project has no dev server and exits 0, and the console's site line reads "none (project has no dev server)". Before, both said there was "no dev server yet", and `club site` failed as an error.
+
 ## v1.17.4
 
 ### Fixed
