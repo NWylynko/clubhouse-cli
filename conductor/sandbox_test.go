@@ -59,6 +59,7 @@ func newSandboxWorld(t *testing.T, srt string) sandboxWorld {
 	t.Setenv("PATH", pathDir)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	conductor.ResetSandboxNotes()
+	t.Cleanup(conductor.SetSandboxGOOS("linux"))
 	if srt != "" {
 		dir := filepath.Join(sandbox.ToolDir(w.clubHome), "node_modules", ".bin")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -241,5 +242,44 @@ func TestTheFixerAndTheScaffolderRunClaudeInsideSrtToo(t *testing.T) {
 	}
 	if agentBin != srt {
 		t.Fatalf("scaffolder ran %s", agentBin)
+	}
+}
+
+func TestOnMacOSTheConductorRunsClaudeAsBeforeAndSaysSoOnce(t *testing.T) {
+	w := newSandboxWorld(t, "exit 0")
+	t.Cleanup(conductor.SetSandboxGOOS("darwin"))
+	logs := logLines(t)
+	c, saw := captureClient(harness.Claude)
+	resolveOnce(t, c, w.workDir)
+	resolveOnce(t, c, w.workDir)
+	bin, args := saw()
+	if bin != "/opt/harness/claude" || args[0] != "-p" || slices.Contains(args, "--settings") {
+		t.Fatalf("on macOS claude must run exactly as before: %s %q", bin, args)
+	}
+	if _, err := os.Stat(filepath.Join(w.clubHome, "sandbox")); !os.IsNotExist(err) {
+		t.Fatalf("on macOS srt is not probed and no settings are written (err=%v)", err)
+	}
+	n := 0
+	for _, l := range logs() {
+		if strings.Contains(l, "srt on macOS isn't verified yet: the conductor runs claude without a sandbox") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("want the macOS line once, got %d:\n%s", n, strings.Join(logs(), "\n"))
+	}
+}
+
+func TestOnMacOSWithoutSrtNothingIsSaid(t *testing.T) {
+	w := newSandboxWorld(t, "")
+	t.Cleanup(conductor.SetSandboxGOOS("darwin"))
+	logs := logLines(t)
+	c, saw := captureClient(harness.Claude)
+	resolveOnce(t, c, w.workDir)
+	if bin, _ := saw(); bin != "/opt/harness/claude" {
+		t.Fatalf("ran %s", bin)
+	}
+	if l := logs(); len(l) != 0 {
+		t.Fatalf("no srt, so nothing to say: %q", l)
 	}
 }
