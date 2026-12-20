@@ -376,23 +376,33 @@ func (e *installEnv) runCmd(cmd *exec.Cmd) (string, error) {
 	if shell == "" {
 		shell = "/bin/sh"
 	}
-	env := []string{
+	set := []string{
 		"PATH=" + path,
 		"CLUB_INSTALL_DIR=" + filepath.Join(e.dir, "bin"),
 		"HOME=" + e.dir,
 	}
 	if !e.noShell {
-		env = append(env, "SHELL="+shell)
+		set = append(set, "SHELL="+shell)
 	}
+	cmd.Env = scriptEnv(set...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func scriptEnv(set ...string) []string {
+	drop := map[string]bool{"GITHUB_TOKEN": true, "GH_TOKEN": true, "SHELL": true, "ZDOTDIR": true}
+	for _, kv := range set {
+		k, _, _ := strings.Cut(kv, "=")
+		drop[k] = true
+	}
+	var env []string
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "GITHUB_TOKEN=") || strings.HasPrefix(kv, "GH_TOKEN=") || strings.HasPrefix(kv, "PATH=") || strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "SHELL=") || strings.HasPrefix(kv, "ZDOTDIR=") {
+		if k, _, _ := strings.Cut(kv, "="); drop[k] {
 			continue
 		}
 		env = append(env, kv)
 	}
-	cmd.Env = env
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return append(env, set...)
 }
 
 func (e *installEnv) asked() string {
