@@ -25,6 +25,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.12
+
+### Fixed
+
+- In a session started with `club share`, the error-watcher now notices a dev server that stops answering or answers with a server error, and starts a fix after a few seconds. Before, it only reacted to errors in the dev server's output. In any session, it no longer acts on this in the first three minutes, while the dev server may still be installing or starting.
+
 ## v1.17.11
 
 ### Fixed
