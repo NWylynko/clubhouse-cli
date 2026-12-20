@@ -25,6 +25,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.10
+
+### Fixed
+
+- In a `club share` session, the error watcher no longer starts a fix agent for a dev server that is running fine. v1.17.9 could do this on machines where `<pin>.club.localhost` doesn't resolve.
+
 ## v1.17.9
 
 ### Fixed
