@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/nwylynko/clubhouse-cli/canonical"
+	"github.com/nwylynko/clubhouse-cli/devserver"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 )
 
@@ -33,6 +34,16 @@ func Read(workDir string) File {
 		return File{}
 	}
 	return File{Install: strings.Fields(w.Install), Dev: strings.Fields(w.Dev)}
+}
+
+func NoDevServer(workDir string) bool {
+	if workDir == "" {
+		return false
+	}
+	if st, err := os.Stat(workDir); err != nil || !st.IsDir() {
+		return false
+	}
+	return len(Read(workDir).Dev) == 0 && len(devserver.DetectDev(workDir)) == 0
 }
 
 func ReadFromMain(ctx context.Context, host *canonical.Host) File {
