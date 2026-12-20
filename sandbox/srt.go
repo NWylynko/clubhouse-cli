@@ -48,7 +48,7 @@ var (
 	detectCache = map[string]Status{}
 )
 
-const probeTimeout = 30 * time.Second
+var probeTimeout = 30 * time.Second
 
 func Detect(ctx context.Context, clubHome string) Status {
 	srt := Locate(clubHome)

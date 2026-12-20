@@ -62,7 +62,7 @@ type Machine struct {
 	Detect   func(ctx context.Context, clubHome string) Status
 }
 
-const toolProbeTimeout = 10 * time.Second
+var toolProbeTimeout = 10 * time.Second
 
 func Here(clubHome string) Machine {
 	return Machine{
