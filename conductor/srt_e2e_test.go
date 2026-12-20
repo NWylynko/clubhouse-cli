@@ -61,6 +61,16 @@ func TestRealSrtFencesTheHarnessAndTheMergeStillLands(t *testing.T) {
 	stub := filepath.Join(stubDir, "claude")
 	mustWrite(t, stub, srtStubHarness, 0o755)
 
+	if pinned := filepath.Join(sandbox.ToolDir(session.Home()), "node_modules", ".bin", "srt"); srt == pinned {
+		dst := sandbox.ToolDir(clubHome)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("cp", "-R", sandbox.ToolDir(session.Home()), dst).CombinedOutput(); err != nil {
+			t.Fatalf("copy srt into the test's club folder: %v %s", err, out)
+		}
+		srt = filepath.Join(dst, "node_modules", ".bin", "srt")
+	}
 	lan, reachable := lanTarget(t)
 	report := filepath.Join(t.TempDir(), "report.txt")
 	t.Setenv("PATH", filepath.Dir(srt)+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -78,6 +88,7 @@ func TestRealSrtFencesTheHarnessAndTheMergeStillLands(t *testing.T) {
 	if !st.Usable {
 		t.Skipf("srt at %s cannot sandbox on this machine: %s", st.Srt, st.Reason)
 	}
+	t.Logf("LAN target %s, reachable without the sandbox: %v", lan, reachable)
 	if reachable {
 		if out, err := exec.CommandContext(ctx, "curl", "-fsS", "-m", "5", "--noproxy", "*", "-o", "/dev/null", lan).CombinedOutput(); err != nil {
 			t.Fatalf("control: %s should be reachable without the sandbox: %v %s", lan, err, out)

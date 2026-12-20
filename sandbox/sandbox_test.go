@@ -87,17 +87,17 @@ func TestTheHarnessCannotReadCredentialsOrOtherSessions(t *testing.T) {
 		t.Errorf("denyRead must cover club's folder, so other sessions stay hidden: %v", deny)
 	}
 	allow := paths(s.Filesystem.AllowRead)
-	if !slices.Contains(allow, l.sessionRoot) {
-		t.Errorf("its own session must stay readable: allowRead = %v", allow)
+	if !slices.Contains(allow, l.runDir) {
+		t.Errorf("its own checkout must stay readable: allowRead = %v", allow)
 	}
 	for _, p := range allow {
 		if strings.Contains(p, "zzz999") || p == filepath.Join(l.clubHome, "sessions") {
 			t.Errorf("allowRead re-opens another session: %v", allow)
 		}
-	}
-	for _, f := range []string{"secret", "member-id", "relay-tickets.json"} {
-		if !slices.Contains(deny, filepath.Join(l.sessionRoot, f)) {
-			t.Errorf("the session's own %s must stay unreadable: %v", f, deny)
+		for _, w := range s.Filesystem.AllowWrite {
+			if p != w.Path && within(w.Path, p) {
+				t.Errorf("allowRead %s sits above writable %s, and srt then mounts the writable one read-only", p, w.Path)
+			}
 		}
 	}
 }
@@ -137,6 +137,29 @@ func TestTheHarnessWritesOnlyItsCheckoutItsOwnStateAndTemp(t *testing.T) {
 		if !e.Literal {
 			t.Errorf("%s is not marked literal, so srt may read it as a pattern and skip it", e.Path)
 		}
+	}
+}
+
+func TestSrtCanReadItsOwnPackageFromInsideClubsFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("srt is not used on Windows")
+	}
+	l := newLayout(t)
+	tools := sandbox.ToolDir(l.clubHome)
+	pkg := filepath.Join(tools, "node_modules", "@anthropic-ai", "sandbox-runtime")
+	writeStub(t, filepath.Join(pkg, "dist"), "cli.js", "exit 0")
+	bin := filepath.Join(tools, "node_modules", ".bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "@anthropic-ai", "sandbox-runtime", "dist", "cli.js"), filepath.Join(bin, "srt")); err != nil {
+		t.Fatal(err)
+	}
+	spec := l.spec()
+	spec.Srt = filepath.Join(bin, "srt")
+	real, _ := filepath.EvalSymlinks(pkg)
+	if allow := paths(sandbox.ClaudeSettings(spec).Filesystem.AllowRead); !slices.Contains(allow, real) {
+		t.Fatalf("srt runs its seccomp helper from %s inside the sandbox, under club's unreadable folder: allowRead = %v", real, allow)
 	}
 }
 
