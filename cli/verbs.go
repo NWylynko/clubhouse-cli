@@ -196,12 +196,19 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		}
 	}
 	warnMirrorCredential(cmd, plan)
+	var sb *sandboxSetup
+	if cmd.Name() != "_host" && !serveOnly {
+		if _, err := rememberSandboxFlag(cmd); err != nil {
+			return err
+		}
+		sb = startSandboxSetup(ctx, cmd, cmd.OutOrStdout(), interactive(cmd))
+	}
 
 	if plan.Box || plan.BoxTarget != "" {
 		if seedRepo != "" {
 			return errors.New("--seed-repo starts on this machine; move the session to a box afterwards")
 		}
-		return standUpOnBox(ctx, cmd, plan, once)
+		return standUpOnBox(ctx, cmd, plan, once, sb)
 	}
 
 	if cmd.Name() != "_host" && !serveOnly && !takeover {
@@ -210,6 +217,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 			seedRepo: seedRepo, seedBranch: seedBranch, source: sourceFlags(cmd, seedRepo, seedBranch), thenBox: thenBox,
 			cond: cond, model: modelStr,
 			install: strings.Fields(installCmd), dev: strings.Fields(devCmd),
+			sandbox: sb,
 		}
 		if wizard {
 			req.install, req.dev = nil, nil
@@ -249,7 +257,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 			fmt.Fprintf(out, "\n  conductor off: %s\n", hoststart.NoConductorWarning)
 		}
 		if !serveOnly && cmd.Name() != "_host" {
-			sandboxBlock(ctx, out)
+			sb.report(ctx, out)
 		}
 
 		if wizard {
@@ -464,6 +472,10 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 	log := logx.New("join")
 	log.Debugf("joining %s via control plane %s", pin, client.Base)
 	ctx := context.Background()
+	if _, err := rememberSandboxFlag(cmd); err != nil {
+		return err
+	}
+	sb := startSandboxSetup(ctx, cmd, cmd.OutOrStdout(), isCharDevice(os.Stdin) && isCharDevice(os.Stdout))
 	knockCtx, stopKnock := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	j, err := joindaemon.Join(knockCtx, joindaemon.Options{
 		PIN: pin, Name: name, Control: client,
@@ -480,7 +492,7 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 	log.Infof("work=%s", j.Paths.Work)
 	log.Infof("mirror refreshing every 2s — Ctrl-C to stop (CLUB_LOG=debug for git traces)")
 	fmt.Fprintf(cmd.OutOrStdout(), "joined %s as %s\nwork: %s\n", pin, j.Session.Branch, j.Paths.Work)
-	sandboxBlock(ctx, cmd.OutOrStdout())
+	sb.report(ctx, cmd.OutOrStdout())
 	fmt.Fprintln(cmd.OutOrStdout(), "mirror daemon running — Ctrl-C to stop")
 
 	lv := &leaver{}

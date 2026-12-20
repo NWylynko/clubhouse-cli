@@ -1,0 +1,142 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/nwylynko/clubhouse-cli/sandbox"
+	"github.com/nwylynko/clubhouse-cli/session"
+	"github.com/spf13/cobra"
+)
+
+const sandboxNotice = "Installing Anthropic's sandbox (srt) so the session's merge agent can't touch the rest of your machine."
+
+var (
+	installSrt   = sandbox.Ensure
+	offerSandbox = func(ctx context.Context) (bool, sandbox.Report) {
+		return sandbox.Offer(ctx, sandbox.Here(session.Home()))
+	}
+	sandboxInstallBudget = 2 * time.Minute
+)
+
+func addSandboxFlag(cmd *cobra.Command) {
+	cmd.Flags().String("sandbox", "", "install|off: whether club installs Anthropic's sandbox (srt) for the merge agent on this machine; remembered for this machine")
+}
+
+func rememberSandboxFlag(cmd *cobra.Command) (string, error) {
+	f := cmd.Flags().Lookup("sandbox")
+	if f == nil || f.Value.String() == "" {
+		return "", nil
+	}
+	c, ok := sandbox.ParseChoice(f.Value.String())
+	if !ok {
+		return "", fmt.Errorf("--sandbox %s: want install or off", f.Value.String())
+	}
+	if !sandbox.Off() {
+		if err := sandbox.Remember(session.Home(), c); err != nil {
+			return "", err
+		}
+	}
+	return string(c), nil
+}
+
+func askSandbox(in io.Reader, out io.Writer) bool {
+	fmt.Fprintf(out, "  %s\n  Install it? [Y/n] ", sandboxNotice)
+	line, _ := bufio.NewReader(in).ReadString('\n')
+	yes := true
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "n", "no":
+		yes = false
+	}
+	choice := sandbox.ChoseOff
+	if yes {
+		choice = sandbox.ChoseInstall
+	}
+	_ = sandbox.Remember(session.Home(), choice)
+	return yes
+}
+
+type sandboxSetup struct {
+	done   chan struct{}
+	failed error
+	hint   bool
+}
+
+func startSandboxSetup(ctx context.Context, cmd *cobra.Command, out io.Writer, interactive bool) *sandboxSetup {
+	s := &sandboxSetup{done: make(chan struct{})}
+	flag, _ := rememberSandboxFlag(cmd)
+	if offer, _ := offerSandbox(ctx); !offer {
+		close(s.done)
+		return s
+	}
+	home := session.Home()
+	remembered := sandbox.Remembered(home)
+	d := sandbox.Decide(os.Getenv(sandbox.EnvVar), flag, remembered, interactive)
+	if d == sandbox.Ask {
+		d = sandbox.Skip
+		if askSandbox(cmd.InOrStdin(), out) {
+			d = sandbox.InstallNow
+		}
+	} else if d == sandbox.InstallNow && sandbox.Verify(home) != nil {
+		fmt.Fprintf(out, "  %s\n", sandboxNotice)
+	}
+	if d != sandbox.InstallNow {
+		s.hint = remembered == sandbox.NoChoice && !sandbox.Off() && !interactive
+		close(s.done)
+		return s
+	}
+	go func() {
+		defer close(s.done)
+		ictx, cancel := context.WithTimeout(context.Background(), sandboxInstallBudget)
+		defer cancel()
+		s.failed = installSrt(ictx, home)
+	}()
+	return s
+}
+
+func (s *sandboxSetup) wait(ctx context.Context) {
+	if s == nil {
+		return
+	}
+	select {
+	case <-s.done:
+	case <-ctx.Done():
+	}
+}
+
+func (s *sandboxSetup) report(ctx context.Context, out io.Writer) {
+	fmt.Fprint(out, "\n"+labelled("sandbox", s.text(ctx)))
+}
+
+func (s *sandboxSetup) text(ctx context.Context) string {
+	s.wait(ctx)
+	text := diagnoseSandbox(ctx).Summary()
+	if s != nil {
+		select {
+		case <-s.done:
+			if s.failed != nil {
+				text = "couldn't install srt: " + s.failed.Error() + "\n" + text
+			}
+		default:
+			text = "srt is still installing; the merge agent uses it once it's in.\n" + text
+		}
+	}
+	if s != nil && s.hint && !strings.Contains(text, "--sandbox install") {
+		text += "\nto install it: " + sandbox.InstallHint
+	}
+	return text
+}
+
+func askSandboxBeforeStarting(ctx context.Context, cmd *cobra.Command, out io.Writer) {
+	if offer, _ := offerSandbox(ctx); !offer {
+		return
+	}
+	if sandbox.Decide(os.Getenv(sandbox.EnvVar), "", sandbox.Remembered(session.Home()), true) == sandbox.Ask {
+		askSandbox(cmd.InOrStdin(), out)
+	}
+}

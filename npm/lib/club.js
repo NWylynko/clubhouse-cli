@@ -101,7 +101,7 @@ async function ensure(log = (m) => process.stderr.write(m + "\n")) {
 // The flags `club share` accepts (cli/npm_wrapper_test.go checks them against cli/share.go).
 const SHARE_FLAGS = new Set([
   "--agent", "--yes", "-y", "--json", "--branch", "--host", "--commit-first",
-  "--from", "--stack", "--prompt", "--foreground", "--control",
+  "--from", "--stack", "--prompt", "--foreground", "--control", "--sandbox",
 ]);
 
 function shareArgs(args) {

@@ -42,6 +42,7 @@ func newShareCmd() *cobra.Command {
 	c.Flags().String("from", "", "outside a git repo: folder (make this folder a repo and share it) or new (start a new blank app)")
 	c.Flags().String("stack", "", "with --from=new: starter to build from (club stacks lists them)")
 	c.Flags().String("prompt", "", "with --from=new: one line saying what you're building")
+	addSandboxFlag(c)
 	c.Flags().Bool("foreground", false, "run the session in this process even in agent mode")
 	_ = c.Flags().MarkHidden("foreground")
 	return c
@@ -60,6 +61,9 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	yes, _ := cmd.Flags().GetBool("yes")
 	asJSON, _ := cmd.Flags().GetBool("json")
 	foreground, _ := cmd.Flags().GetBool("foreground")
+	if _, err := rememberSandboxFlag(cmd); err != nil {
+		return err
+	}
 
 	wd, err := os.Getwd()
 	if err != nil {
@@ -106,7 +110,9 @@ func runShare(cmd *cobra.Command, _ []string) error {
 		if ans.Host == share.HostBox && sit.BoxesOff != "" {
 			return fmt.Errorf("hosted boxes are unavailable right now: %s — rerun with --host=laptop", sit.BoxesOff)
 		}
-		return startShareInBackground(ctx, out, sit.Flags(ans), asJSON)
+		sb := startSandboxSetup(ctx, cmd, out, false)
+		sb.wait(ctx)
+		return startShareInBackground(ctx, out, sit.Flags(ans), asJSON, sb)
 	case yes, agent:
 	default:
 		fmt.Fprint(out, share.HumanPrompt(sit, preview, hint))
@@ -123,6 +129,7 @@ func runShare(cmd *cobra.Command, _ []string) error {
 			return nil
 		}
 		ans = reply.Answers
+		askSandboxBeforeStarting(ctx, cmd, out)
 	}
 	if ans.Host == share.HostBox && sit.BoxesOff != "" {
 		return fmt.Errorf("hosted boxes are unavailable right now: %s — rerun with --host=laptop", sit.BoxesOff)

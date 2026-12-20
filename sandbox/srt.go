@@ -20,9 +20,8 @@ func ToolDir(clubHome string) string {
 }
 
 func Locate(clubHome string) string {
-	pinned := filepath.Join(ToolDir(clubHome), "node_modules", ".bin", "srt")
-	if isExecutable(pinned) {
-		return pinned
+	if bin := pinnedBin(ToolDir(clubHome)); isExecutable(bin) && Verify(clubHome) == nil {
+		return bin
 	}
 	if p, err := exec.LookPath("srt"); err == nil {
 		if abs, err := filepath.Abs(p); err == nil {

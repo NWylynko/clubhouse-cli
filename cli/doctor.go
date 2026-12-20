@@ -3,7 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
+	"os"
 	"runtime"
 	"strings"
 
@@ -18,12 +18,14 @@ var diagnoseSandbox = func(ctx context.Context) sandbox.Report {
 }
 
 func newDoctorCmd() *cobra.Command {
-	return &cobra.Command{
+	c := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check this machine: its club, its agent CLI, and whether its merge agent runs in a sandbox",
 		Args:  cobra.NoArgs,
 		RunE:  runDoctor,
 	}
+	addSandboxFlag(c)
+	return c
 }
 
 func runDoctor(cmd *cobra.Command, _ []string) error {
@@ -38,12 +40,12 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	} else {
 		fmt.Fprintf(out, "  agent     none logged in: this machine can't run the session's merge agent\n")
 	}
-	fmt.Fprint(out, labelled("sandbox", diagnoseSandbox(ctx).Summary()))
+	if _, err := rememberSandboxFlag(cmd); err != nil {
+		return err
+	}
+	sb := startSandboxSetup(ctx, cmd, out, isCharDevice(os.Stdin) && isCharDevice(os.Stdout))
+	fmt.Fprint(out, labelled("sandbox", sb.text(ctx)))
 	return nil
-}
-
-func sandboxBlock(ctx context.Context, out io.Writer) {
-	fmt.Fprint(out, "\n"+labelled("sandbox", diagnoseSandbox(ctx).Summary()))
 }
 
 func labelled(label, text string) string {

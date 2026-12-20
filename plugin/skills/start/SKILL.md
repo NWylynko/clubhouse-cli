@@ -35,6 +35,8 @@ Read what it prints:
 - **Still starting** (it names a log): tell the human, and read the log for the join link in a minute.
 - Anything else: show the human exactly what club printed.
 
+If what it printed has a `sandbox` line that names `club doctor --sandbox install`, ask the human, in one question step: "Install Anthropic's sandbox (srt) so the session's merge agent can't touch the rest of your machine?" (recommend yes). Run `npx clubhouse.sh doctor --sandbox install` for yes, or `npx clubhouse.sh doctor --sandbox off` for no. club remembers the answer on this machine, so ask only once.
+
 ## 2. Check auto-sync reaches this folder
 
 Once it's running, run:
