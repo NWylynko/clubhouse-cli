@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -256,9 +257,23 @@ func TestABackgroundShareLeavesTheInstallToTheSessionAndIsNotDelayed(t *testing.
 	if got := sandbox.Remembered(session.Home()); got != sandbox.ChoseInstall {
 		t.Fatalf("the background session can't inherit the choice: remembered %q", got)
 	}
-	for _, want := range []string{installNoticeWant, "installing in the background", "once it's in"} {
+	for _, want := range []string{"installing in the background", "once it's in"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+	if n := strings.Count(out, installNoticeWant); n > 0 {
+		t.Errorf("the share's own process printed the install notice (%d times); the background session prints it and its output is relayed:\n%s", n, out)
+	}
+}
+
+func TestABackgroundShareWithJSONPrintsOnlyJSONWhenItInstalls(t *testing.T) {
+	shareRepo(t)
+	withSandboxFakes(t, true).block = true
+	fakeBackgroundShare(t, liveSessionScript)
+	out, _ := runShareCmd(t, "", "--agent", "--json", "--sandbox", "install")
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("club share --agent --json --sandbox install printed more than JSON: %v\n%s", err, out)
 	}
 }
