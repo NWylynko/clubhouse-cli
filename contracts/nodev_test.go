@@ -66,3 +66,14 @@ func TestTheContractOnlyGivesABranchPort3000WhenThereIsADevServer(t *testing.T) 
 		t.Errorf("the contract lost the port-3000 rule for projects that do have a dev server:\n%s", body)
 	}
 }
+
+func TestTheContractAsksForWhatNowWorksNotOnlyWhatIsOnTheSite(t *testing.T) {
+	body := freshContract(t)
+	flat := strings.Join(strings.Fields(body), " ")
+	if strings.Contains(flat, "tell them what is now visible on the site.") {
+		t.Errorf("after each sync the contract asks every agent what is visible on the site, dev server or not:\n%s", body)
+	}
+	if !strings.Contains(flat, "what now works, on the site if the project has one") {
+		t.Errorf("the contract does not ask what now works, on the site if there is one:\n%s", body)
+	}
+}

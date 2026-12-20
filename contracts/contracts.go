@@ -196,7 +196,7 @@ you sync, nobody can build on what you did.
   fake data → sync → make the data real → sync. A human can redirect you at minute 3
   instead of finding out at minute 30 that you built the wrong thing well.
 - Tell the human your slices before you write code, and after each sync tell them
-  what is now visible on the site. Never go dark for half the hackathon.
+  what now works, on the site if the project has one. Never go dark for half the hackathon.
 
 ## Ship only what you have seen work
 
