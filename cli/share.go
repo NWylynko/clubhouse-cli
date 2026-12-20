@@ -110,7 +110,7 @@ func runShare(cmd *cobra.Command, _ []string) error {
 		if ans.Host == share.HostBox && sit.BoxesOff != "" {
 			return fmt.Errorf("hosted boxes are unavailable right now: %s — rerun with --host=laptop", sit.BoxesOff)
 		}
-		sb := leaveSandboxToBackground(ctx, cmd, out)
+		sb := leaveSandboxToBackground(ctx, cmd, out, false)
 		return startShareInBackground(ctx, out, sit.Flags(ans), asJSON, sb)
 	case yes, agent:
 	default:

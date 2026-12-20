@@ -238,14 +238,14 @@ func TestASlowInstallHoldsTheSetupLineOnlyBrieflyAndCarriesOn(t *testing.T) {
 // leaves the install to the background session it starts, which inherits
 // the choice, so a slow install never delays the share.
 func TestABackgroundShareLeavesTheInstallToTheSessionAndIsNotDelayed(t *testing.T) {
-	shareRepo(t)
 	f := withSandboxFakes(t, true)
 	f.block = true
+	shareRepo(t)
 	shortReportWait(t)
 	bg := fakeBackgroundShare(t, liveSessionScript)
 	start := time.Now()
 	out, _ := runShareCmd(t, "", "--agent", "--sandbox", "install")
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > 15*time.Second { // the install budget is 2 minutes; the share harness alone takes ~3s
 		t.Fatalf("club share --agent took %s with a hung install", d)
 	}
 	if len(*bg) != 1 || !strings.Contains(out, "https://clubhouse.sh/482913") {
@@ -268,8 +268,8 @@ func TestABackgroundShareLeavesTheInstallToTheSessionAndIsNotDelayed(t *testing.
 }
 
 func TestABackgroundShareWithJSONPrintsOnlyJSONWhenItInstalls(t *testing.T) {
-	shareRepo(t)
 	withSandboxFakes(t, true).block = true
+	shareRepo(t)
 	fakeBackgroundShare(t, liveSessionScript)
 	out, _ := runShareCmd(t, "", "--agent", "--json", "--sandbox", "install")
 	var got map[string]any
