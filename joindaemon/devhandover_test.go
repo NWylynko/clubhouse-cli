@@ -17,6 +17,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/devserver"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/internal/testhome"
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/session"
 )
@@ -37,7 +38,7 @@ func TestMain(m *testing.M) {
 			c.Close()
 		}
 	}
-	os.Exit(m.Run())
+	testhome.Main(m)
 }
 
 type fakeControl struct {

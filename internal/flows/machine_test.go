@@ -17,6 +17,7 @@ import (
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/internal/fakecontrol"
 	"github.com/nwylynko/clubhouse-cli/internal/gittest"
+	"github.com/nwylynko/clubhouse-cli/internal/testhome"
 )
 
 const runAsClub = "FLOWS_TEST_RUN_AS_CLUB"
@@ -25,7 +26,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv(runAsClub) == "1" {
 		os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	os.Exit(m.Run())
+	testhome.Main(m)
 }
 
 type machine struct {

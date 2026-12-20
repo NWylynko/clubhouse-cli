@@ -51,6 +51,11 @@ server enforces belong in private tests, not the fake.
 
 Also here:
 
+- `internal/testhome` — every test package calls `testhome.Main(m)` from
+  `TestMain` (or `testhome.Run(m)` when it has its own teardown). It runs the
+  package under a temp `CLUB_HOME` and fails the run if the real
+  `~/.club/sessions` changed. Its own test fails for a package that doesn't call
+  it. The private repo keeps an identical copy at its top-level `testhome/`.
 - `scripts/installer_test.go` — the three-way agreement between `install.sh`'s
   `uname` mapping, the Makefile's `PLATFORMS`, and the release workflow's asset
   names. Break one and an install 404s; nothing else would notice.
