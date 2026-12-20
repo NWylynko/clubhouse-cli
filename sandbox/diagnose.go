@@ -64,6 +64,8 @@ type Machine struct {
 
 var toolProbeTimeout = 10 * time.Second
 
+const probeWaitDelay = 500 * time.Millisecond
+
 func Here(clubHome string) Machine {
 	return Machine{
 		GOOS:     runtime.GOOS,
@@ -74,7 +76,9 @@ func Here(clubHome string) Machine {
 		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
 			ctx, cancel := context.WithTimeout(ctx, toolProbeTimeout)
 			defer cancel()
-			return exec.CommandContext(ctx, name, args...).CombinedOutput()
+			cmd := exec.CommandContext(ctx, name, args...)
+			cmd.WaitDelay = probeWaitDelay
+			return cmd.CombinedOutput()
 		},
 		Detect: Detect,
 	}
