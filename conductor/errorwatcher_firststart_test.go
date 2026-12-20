@@ -134,3 +134,27 @@ func TestARealDevLogErrorDuringTheFirstStartStillStartsAFixAgent(t *testing.T) {
 		t.Fatalf("the watcher reported %q, not the error from the logs", f.said[0])
 	}
 }
+
+func TestRuntimeErrorsWithoutTheClassicSignalsStillStartAFixAgent(t *testing.T) {
+	for _, line := range []string{
+		"TypeError: Cannot read properties of undefined (reading 'map')",
+		" ⨯ app/page.tsx (12:3) @ Home",
+		"Exception in thread \"main\" java.lang.NullPointerException",
+		"npm ERR! code ELIFECYCLE",
+		"error[E0425]: cannot find value `x` in this scope",
+	} {
+		t.Run(strings.Fields(line)[0], func(t *testing.T) {
+			f := newFirstStart(t, "rterr1")
+			f.down = false
+			f.cycle(1)
+			f.logs.WriteLine(devserver.StreamStderr, devserver.PhaseDev, line)
+			f.cycle(2)
+			if f.calls != 1 {
+				t.Fatalf("%q in the dev logs started %d fix agents, want 1", line, f.calls)
+			}
+			if strings.Contains(f.said[0], "ERROR: unknown") {
+				t.Fatalf("the watcher reported %q for %q", f.said[0], line)
+			}
+		})
+	}
+}
