@@ -733,6 +733,12 @@ func (r *Running) KeepDevAlive(ctx context.Context, mainAdvanced bool) {
 			}
 			go watchDevStartup(ctx, r.Dev, r.Dev.Command, r.devLogs(), log)
 		}
+	case errors.Is(err, devserver.ErrFinishes):
+		msg := fmt.Sprintf("dev command %q exited cleanly after %s, twice in a row: this project's dev command finishes on its own, "+
+			"so club is not restarting it. club runs dev as a long-running server; leave dev unset if it has no server "+
+			"(a game, a mobile app, a CLI). The next commit on main gives it another go.", command, lasted)
+		log.Warnf("%s", msg)
+		r.writeDevLog("club: " + msg)
 	case errors.Is(err, devserver.ErrGaveUp):
 		msg := fmt.Sprintf("dev server %q exited immediately %d times in a row — not restarting it again. "+
 			"Fix the command (or the project) and merge; the next commit on main gives it another go. Its last output:\n%s",

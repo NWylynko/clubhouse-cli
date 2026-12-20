@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nwylynko/clubhouse-cli/conductor"
 	"github.com/nwylynko/clubhouse-cli/contracts"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/syncengine"
@@ -64,6 +65,11 @@ func runBrief(cmd *cobra.Command, args []string) error {
 	}
 	if err := os.WriteFile(path, []byte(brief+"\n"), 0o644); err != nil {
 		return err
+	}
+	if conductor.HasProject(ctx, work, s.PIN) {
+		if err := conductor.MarkSetUp(work, "skipped: the brief was set with club brief on a session that already had a project"); err != nil {
+			return err
+		}
 	}
 	if err := contracts.Install(work, s.PIN); err != nil {
 		return err

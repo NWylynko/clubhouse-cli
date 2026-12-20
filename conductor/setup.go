@@ -272,18 +272,44 @@ func (s *Setup) projectFiles(ctx context.Context) []string {
 	if err != nil {
 		return nil
 	}
+	return projectPaths(out, s.Host.PIN, func(p string) string { return s.showMain(ctx, p) })
+}
+
+func projectPaths(lsFiles, pin string, read func(string) string) []string {
 	var paths []string
-	for _, p := range strings.Split(out, "\n") {
+	for _, p := range strings.Split(lsFiles, "\n") {
 		p = strings.TrimSpace(p)
 		if p == "" || isClubArtifact(p) {
 			continue
 		}
-		if p == "README.md" && strings.TrimSpace(s.showMain(ctx, p)) == strings.TrimSpace(canonical.SeedReadme(s.Host.PIN)) {
+		if p == "README.md" && strings.TrimSpace(read(p)) == strings.TrimSpace(canonical.SeedReadme(pin)) {
 			continue
 		}
 		paths = append(paths, p)
 	}
 	return paths
+}
+
+func HasProject(ctx context.Context, work, pin string) bool {
+	out, err := sbGit.Output(ctx, work, "ls-tree", "-r", "--name-only", "HEAD")
+	if err != nil {
+		return false
+	}
+	return len(projectPaths(out, pin, func(p string) string {
+		b, _ := sbGit.Output(ctx, work, "show", "HEAD:"+p)
+		return b
+	})) > 0
+}
+
+func MarkSetUp(work, reason string) error {
+	path := filepath.Join(work, filepath.FromSlash(MarkerFile))
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(reason+"\n"), 0o644)
 }
 
 func isClubArtifact(p string) bool {
@@ -444,11 +470,12 @@ const sharedSetupRules = `
 Hard rules:
 - Work IN THE CURRENT DIRECTORY. It is an existing git work tree (it has dotfiles). Do not create a subdirectory for the project, do not run "git init", and NEVER run any git command — club makes the commit.
 - Do not create, edit or delete anything under .club/.
-- Leave the project runnable: a dev script in package.json (or the ecosystem's equivalent) and a committed lockfile.
+- Leave the project runnable the way its kind of project runs, with a committed lockfile if it has dependencies. A project that serves over HTTP (a web app, an API) gets a dev script in package.json (or the ecosystem's equivalent).
+- A dev server is only for projects that serve something over HTTP. If this is a game, a native mobile app or a program that serves no HTTP (a bot, a worker, a CLI), it has no dev server: leave `+"`dev`"+` unset (write no dev script), do not invent a web server or a web export to stand in for one, and do not add Node, a package.json or any other toolchain to a project that does not already use it.
 - Do not start a dev server or any other long-running process. Install dependencies if you need to, but exit when the files are written.
 - Dependencies and build output are already gitignored; leave those rules alone.
-- The dev server must read its port from the PORT environment variable, default to 3000 when PORT is unset, and accept connections from outside localhost — club runs it on the port it passes in PORT, which is often not 3000. Never hard-code the port. Next.js and similar stacks honor PORT already; Vite does NOT — in vite.config set server: { port: Number(process.env.PORT) || 3000, strictPort: true, host: true } (or the ecosystem equivalent).
-- Teammates open the dev server through club, so it will see requests with a Host header like "<pin>.club.localhost:<port>" rather than localhost. If the framework gates on that (Next.js allowedDevOrigins, Vite server.allowedHosts), allow "*.club.localhost" in the dev config.`
+- If the project serves HTTP, its dev server must read its port from the PORT environment variable, default to 3000 when PORT is unset, and accept connections from outside localhost — club runs it on the port it passes in PORT, which is often not 3000. Never hard-code the port. Next.js and similar stacks honor PORT already; Vite does NOT — in vite.config set server: { port: Number(process.env.PORT) || 3000, strictPort: true, host: true } (or the ecosystem equivalent).
+- If the project serves HTTP, teammates open its dev server through club, so it will see requests with a Host header like "<pin>.club.localhost:<port>" rather than localhost. If the framework gates on that (Next.js allowedDevOrigins, Vite server.allowedHosts), allow "*.club.localhost" in the dev config.`
 
 func finishRule(leftPath string) string {
 	return "\n- Finish what you build. No TODO or FIXME comments, no placeholder text (lorem ipsum, \"coming soon\"), no stubs that throw \"not implemented\". " +

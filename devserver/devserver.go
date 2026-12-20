@@ -327,6 +327,7 @@ type Supervisor struct {
 	done      chan struct{}
 
 	shortExits int
+	cleanExits int
 	gaveUp     bool
 
 	waitingForPort bool
@@ -564,6 +565,10 @@ const (
 
 var ErrGaveUp = errors.New("dev server exited immediately too many times in a row")
 
+const maxCleanExits = 2
+
+var ErrFinishes = errors.New("dev command finishes on its own")
+
 func (s *Supervisor) NeedsRestart() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -583,6 +588,9 @@ func (s *Supervisor) Restart(ctx context.Context) error {
 	s.mu.Lock()
 	if s.gaveUp {
 		s.mu.Unlock()
+		if s.cleanExits >= maxCleanExits {
+			return ErrFinishes
+		}
 		return ErrGaveUp
 	}
 	if s.waitingForPort {
@@ -595,8 +603,18 @@ func (s *Supervisor) Restart(ctx context.Context) error {
 	}
 	if s.exitedAt.Sub(s.startedAt) < shortRun {
 		s.shortExits++
+		if s.exitErr == nil {
+			s.cleanExits++
+		} else {
+			s.cleanExits = 0
+		}
 	} else {
-		s.shortExits = 0
+		s.shortExits, s.cleanExits = 0, 0
+	}
+	if s.cleanExits >= maxCleanExits {
+		s.gaveUp = true
+		s.mu.Unlock()
+		return ErrFinishes
 	}
 	if s.shortExits > maxShortExits {
 		s.gaveUp = true
@@ -616,7 +634,7 @@ func (s *Supervisor) ShortExits() int {
 func (s *Supervisor) ClearGiveUp() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.shortExits, s.gaveUp = 0, false
+	s.shortExits, s.cleanExits, s.gaveUp = 0, 0, false
 }
 
 var lockfiles = []string{
