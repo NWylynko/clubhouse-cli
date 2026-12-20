@@ -156,6 +156,8 @@ func NewRootCmd() *cobra.Command {
 			"normal git merge. It never resets or rewrites your history. It stops and says why if you're on\n" +
 			"another branch, teammates changed files you have uncommitted edits in, or the sync would take back\n" +
 			"changes you synced earlier (you discarded them here; --yes to remove them for the team too).\n" +
+			"Caches and build output (node_modules/, .godot/, Unity's Library/, DerivedData/, .gradle/ …) never sync.\n" +
+			"A change over 4000 files or 40 MiB stops with the biggest paths listed; --force syncs it anyway.\n" +
 			"A session started from a copy of the files (a secret in the history) syncs one way only.",
 		RunE: runSync,
 	}
@@ -163,6 +165,7 @@ func NewRootCmd() *cobra.Command {
 	addIntentFlag(syncCmd)
 	addDuringDemoFlag(syncCmd)
 	syncCmd.Flags().Bool("yes", false, "in a folder you shared: sync even if it removes changes you synced from here earlier")
+	addForceFlag(syncCmd)
 
 	push := &cobra.Command{
 		Use:   "push",
@@ -172,6 +175,7 @@ func NewRootCmd() *cobra.Command {
 	addPinFlag(push)
 	addIntentFlag(push)
 	addDuringDemoFlag(push)
+	addForceFlag(push)
 
 	pull := &cobra.Command{
 		Use:   "pull",
@@ -179,6 +183,7 @@ func NewRootCmd() *cobra.Command {
 		RunE:  runPull,
 	}
 	addPinFlag(pull)
+	addForceFlag(pull)
 
 	repoint := &cobra.Command{
 		Use:   "repoint",

@@ -20,6 +20,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/runtime"
+	"github.com/nwylynko/clubhouse-cli/syncengine"
 )
 
 var setupLog = logx.New("setup")
@@ -396,12 +397,7 @@ func WriteContracts(ctx context.Context, host *canonical.Host, id sbGit.Identity
 	return c.Run(ctx, "push", "origin", "main")
 }
 
-var ignoreRules = []string{
-	"node_modules/", ".next/", "dist/", "build/", "target/",
-	"__pycache__/", ".venv/", ".env", ".DS_Store",
-}
-
-func IgnoreRules() []string { return append([]string(nil), ignoreRules...) }
+func IgnoreRules() []string { return syncengine.IgnoreRules() }
 
 func ensureIgnore(dir string) error {
 	path := filepath.Join(dir, ".gitignore")
@@ -411,7 +407,7 @@ func ensureIgnore(dir string) error {
 		have[strings.TrimSpace(l)] = true
 	}
 	var add []string
-	for _, rule := range ignoreRules {
+	for _, rule := range syncengine.IgnoresFor(dir) {
 		if !have[rule] && !have[strings.TrimSuffix(rule, "/")] {
 			add = append(add, rule)
 		}
@@ -430,32 +426,8 @@ func ensureIgnore(dir string) error {
 	return os.WriteFile(path, []byte(body), 0o644)
 }
 
-const (
-	maxStagedFiles = 4000
-	maxStagedBytes = 40 << 20
-)
-
 func guardStaged(ctx context.Context, dir string) error {
-	out, err := sbGit.Output(ctx, dir, "diff", "--cached", "--name-only")
-	if err != nil {
-		return err
-	}
-	var files int
-	var bytes int64
-	for _, p := range strings.Split(out, "\n") {
-		if p = strings.TrimSpace(p); p == "" {
-			continue
-		}
-		files++
-		if st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err == nil {
-			bytes += st.Size()
-		}
-	}
-	if files > maxStagedFiles || bytes > maxStagedBytes {
-		return fmt.Errorf("staged tree is %d files / %d MiB — that looks like committed dependencies, not a project (limits: %d files / %d MiB)",
-			files, bytes>>20, maxStagedFiles, maxStagedBytes>>20)
-	}
-	return nil
+	return syncengine.GuardStaged(ctx, dir)
 }
 
 func oneLine(s string) string {

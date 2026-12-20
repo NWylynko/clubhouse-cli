@@ -13,6 +13,7 @@ import (
 
 var dependencyDirs = []string{
 	"node_modules", ".next", "dist", "build", "target", "__pycache__", ".venv",
+	".godot", "DerivedData", "xcuserdata", "Pods", ".gradle", ".cxx", ".dart_tool", ".expo",
 }
 
 func SeedGuardDirs() []string { return append([]string(nil), dependencyDirs...) }
