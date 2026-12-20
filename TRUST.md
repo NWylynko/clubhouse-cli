@@ -70,8 +70,8 @@ database is read access to every session's code.**
 Two things run on your machine that you did not type:
 
 - **The dev lease** runs the repo's own committed install and dev commands
-  (`.club/run.json` in the project — you can read it) whenever your
-  machine holds the dev role.
+  (`.club/run.json` in the project — you can read it; each is a shell
+  command, run with `sh -c`) whenever your machine holds the dev role.
 - **The conductor** runs the harness CLI you picked (Claude Code, Codex,
   Cursor) with its permission prompts turned off — Claude Code is invoked with
   `--dangerously-skip-permissions`

@@ -298,8 +298,9 @@ var commandRuntimes = map[string]string{
 }
 
 func CommandRuntime(cmd []string) string {
-	if len(cmd) == 0 {
+	f := strings.Fields(CommandText(cmd))
+	if len(f) == 0 {
 		return ""
 	}
-	return commandRuntimes[filepath.Base(cmd[0])]
+	return commandRuntimes[filepath.Base(f[0])]
 }

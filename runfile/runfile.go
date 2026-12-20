@@ -33,7 +33,7 @@ func Read(workDir string) File {
 	if err := json.Unmarshal(data, &w); err != nil {
 		return File{}
 	}
-	return File{Install: strings.Fields(w.Install), Dev: strings.Fields(w.Dev)}
+	return File{Install: devserver.ShellCommand(w.Install), Dev: devserver.ShellCommand(w.Dev)}
 }
 
 func NoDevServer(workDir string) bool {
@@ -58,7 +58,7 @@ func ReadFromMain(ctx context.Context, host *canonical.Host) File {
 	if err := json.Unmarshal([]byte(out), &w); err != nil {
 		return File{}
 	}
-	return File{Install: strings.Fields(w.Install), Dev: strings.Fields(w.Dev)}
+	return File{Install: devserver.ShellCommand(w.Install), Dev: devserver.ShellCommand(w.Dev)}
 }
 
 func Resolve(flag, committed []string, detect func() []string) []string {
@@ -79,8 +79,8 @@ func Commit(ctx context.Context, host *canonical.Host, id sbGit.Identity, instal
 		return nil
 	}
 	body, err := json.MarshalIndent(wire{
-		Install: strings.Join(install, " "),
-		Dev:     strings.Join(dev, " "),
+		Install: devserver.CommandText(install),
+		Dev:     devserver.CommandText(dev),
 	}, "", "  ")
 	if err != nil {
 		return err

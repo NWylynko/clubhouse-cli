@@ -665,7 +665,7 @@ func Install(ctx context.Context, workDir string, cmd []string, out io.Writer) e
 	var buf bytes.Buffer
 	w := io.MultiWriter(out, &buf)
 	if err := Run(ctx, workDir, cmd, w); err != nil {
-		return fmt.Errorf("install %v: %w\n%s", cmd, err, buf.String())
+		return fmt.Errorf("install %q: %w\n%s", CommandText(cmd), err, buf.String())
 	}
 	return nil
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/conductor"
 	"github.com/nwylynko/clubhouse-cli/console"
 	"github.com/nwylynko/clubhouse-cli/controlplane"
+	"github.com/nwylynko/clubhouse-cli/devserver"
 	"github.com/nwylynko/clubhouse-cli/firstrun"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/harness"
@@ -98,10 +99,10 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 		plan.BoxTarget, asked[firstrun.QBox] = target, true
 	}
 	if v, _ := cmd.Flags().GetString("install"); v != "" {
-		plan.Install, asked[firstrun.QInstall] = strings.Fields(v), true
+		plan.Install, asked[firstrun.QInstall] = devserver.ShellCommand(v), true
 	}
 	if v, _ := cmd.Flags().GetString("dev"); v != "" {
-		plan.Dev, asked[firstrun.QDev] = strings.Fields(v), true
+		plan.Dev, asked[firstrun.QDev] = devserver.ShellCommand(v), true
 	}
 	if v, _ := cmd.Flags().GetString("mirror"); v != "" {
 		plan.MirrorURL, asked[firstrun.QMirror] = v, true
@@ -257,7 +258,7 @@ func recordRunCommands(ctx context.Context, cmd *cobra.Command, out io.Writer, h
 		return plan
 	}
 	fmt.Fprintf(out, "  detected: install %q  dev %q\n",
-		strings.Join(plan.Install, " "), strings.Join(plan.Dev, " "))
+		devserver.CommandText(plan.Install), devserver.CommandText(plan.Dev))
 	if err := runfile.Commit(ctx, host, sbGit.SessionIdentity("club", pin),
 		plan.Install, plan.Dev); err != nil {
 		fmt.Fprintf(out, "warning: could not record %s (whoever runs the dev server will re-detect): %v\n", runfile.Path, err)
@@ -417,7 +418,7 @@ func startLocalDev(ctx context.Context, cmd *cobra.Command, running *hoststart.R
 		return
 	}
 	if len(plan.Dev) > 0 {
-		fmt.Fprintf(cmd.OutOrStdout(), "dev: %q supervised here\n", strings.Join(plan.Dev, " "))
+		fmt.Fprintf(cmd.OutOrStdout(), "dev: %q supervised here\n", devserver.CommandText(plan.Dev))
 	}
 }
 

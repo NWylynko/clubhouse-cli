@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/canonical"
 	"github.com/nwylynko/clubhouse-cli/console"
+	"github.com/nwylynko/clubhouse-cli/devserver"
 	"github.com/nwylynko/clubhouse-cli/firstrun"
 	"github.com/nwylynko/clubhouse-cli/hoststart"
 	"github.com/nwylynko/clubhouse-cli/joindaemon"
@@ -97,7 +97,7 @@ func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
 				scaffoldNow(ctx, cmd, out, setup, pin, req.plan)
 				plan := recordRunCommands(ctx, cmd, out, setup, pin, req.plan)
 				if len(plan.Dev) > 0 {
-					fmt.Fprintf(out, "dev: %q — whichever member runs the dev server starts it\n", strings.Join(plan.Dev, " "))
+					fmt.Fprintf(out, "dev: %q — whichever member runs the dev server starts it\n", devserver.CommandText(plan.Dev))
 				}
 				_ = setup.Close(context.Background())
 			}
