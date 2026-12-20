@@ -304,6 +304,11 @@ func checkVersion(ctx context.Context, r Runner, opt Options) error {
 func parseVersionOutput(out string) string {
 	line := strings.TrimSpace(strings.Split(out, "\n")[0])
 	fields := strings.Fields(line)
+	for i, f := range fields[:max(len(fields)-1, 0)] {
+		if f == "version" {
+			return fields[i+1]
+		}
+	}
 	if len(fields) == 0 {
 		return strings.TrimSpace(out)
 	}
