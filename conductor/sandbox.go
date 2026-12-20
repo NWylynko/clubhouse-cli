@@ -55,6 +55,9 @@ func sandboxed(c *harness.Client, scaffold bool) *harness.Client {
 }
 
 func inSandbox(name harness.Name, bin string, args []string, dir string, scaffold bool) (string, []string) {
+	if sandbox.Off() {
+		return bin, args
+	}
 	clubHome := session.Home()
 	if sandboxGOOS != "linux" {
 		if name == harness.Claude && sandbox.Locate(clubHome) != "" && sandboxNotes.first("unverified-os\x00"+sandboxGOOS) {

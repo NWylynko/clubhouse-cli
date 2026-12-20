@@ -283,3 +283,22 @@ func TestOnMacOSWithoutSrtNothingIsSaid(t *testing.T) {
 		t.Fatalf("no srt, so nothing to say: %q", l)
 	}
 }
+
+func TestClubSandboxOffRunsClaudeAsBeforeEvenWithAUsableSrt(t *testing.T) {
+	w := newSandboxWorld(t, "exit 0")
+	t.Setenv("CLUB_SANDBOX", "off")
+	logs := logLines(t)
+	c, saw := captureClient(harness.Claude)
+	resolveOnce(t, c, w.workDir)
+	if bin, args := saw(); bin != "/opt/harness/claude" || args[0] != "-p" {
+		t.Fatalf("CLUB_SANDBOX=off ran %s %q, want claude exactly as before", bin, args)
+	}
+	if _, err := os.Stat(filepath.Join(w.clubHome, "sandbox")); !os.IsNotExist(err) {
+		t.Fatalf("CLUB_SANDBOX=off still probed srt or wrote settings (err=%v)", err)
+	}
+	for _, l := range logs() {
+		if strings.Contains(l, "srt") {
+			t.Fatalf("CLUB_SANDBOX=off: the conductor says nothing about srt, said %q", l)
+		}
+	}
+}

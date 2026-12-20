@@ -29,7 +29,7 @@ func ValidatePIN(pin string) error {
 // is PIN-shaped, so `club <pin>` and clubhouse.sh/<pin> always reach a session.
 var reservedPINs = []string{
 	"access", "claude", "export", "logout", "report", "resume", "stacks", "status", "update", "whoami",
-	"device", "guides",
+	"device", "guides", "doctor",
 }
 
 func IsReservedPIN(pin string) bool {
