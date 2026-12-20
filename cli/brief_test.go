@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nwylynko/clubhouse-cli/conductor"
 	"github.com/nwylynko/clubhouse-cli/contracts"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/session"
@@ -20,6 +21,11 @@ type briefSession struct {
 }
 
 func joinedForBrief(t *testing.T) briefSession {
+	t.Helper()
+	return joinedForBriefWith(t, map[string]string{"index.html": "hi\n"})
+}
+
+func joinedForBriefWith(t *testing.T, files map[string]string) briefSession {
 	t.Helper()
 	t.Setenv("CLUB_HOME", t.TempDir())
 	t.Setenv("CLUB_PIN", "")
@@ -38,8 +44,13 @@ func joinedForBrief(t *testing.T) briefSession {
 	if err := contracts.Install(seed, pin); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(seed, "index.html"), []byte("hi\n"), 0o644); err != nil {
-		t.Fatal(err)
+	for rel, body := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(seed, rel)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(seed, rel), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, args := range [][]string{{"add", "-A"}, {"commit", "-m", "seed"}} {
 		if err := c.Run(ctx, args...); err != nil {
@@ -138,5 +149,35 @@ func TestTheContractSaysWhichClubFilesAgentsMayEditAndThatAgentsMdIsGenerated(t 
 	}
 	if strings.Contains(agents, "Everything else under `.club/` belongs to club. Do not edit it.") {
 		t.Error("the contract still has the blanket .club/ rule an agent broke to set a brief")
+	}
+}
+
+func TestClubBriefOnASessionThatAlreadyHasAProjectDoesNotStartAnAdaptPass(t *testing.T) {
+	s := joinedForBriefWith(t, map[string]string{
+		"project.godot": "config_version=5\n",
+		"main.tscn":     "[gd_scene format=3]\n",
+	})
+
+	code, out, errb := run("brief", "a small 2D platformer in Godot", "--pin", s.pin, "--control", s.control)
+	if code != 0 {
+		t.Fatalf("club brief exited %d\nstdout:\n%s\nstderr:\n%s", code, out, errb)
+	}
+	if got := strings.TrimSpace(onBranch(t, s.origin, "client/alice", contracts.BriefFile)); got != "a small 2D platformer in Godot" {
+		t.Fatalf("%s on the member's branch = %q, want the new brief", contracts.BriefFile, got)
+	}
+	if onBranch(t, s.origin, "client/alice", conductor.MarkerFile) == "" {
+		t.Fatalf("the brief landed on a session that already has a project without %s, so the setup role would start an adapt pass on it", conductor.MarkerFile)
+	}
+}
+
+func TestClubBriefOnAnEmptySessionStillLeavesTheProjectToTheSetupRole(t *testing.T) {
+	s := joinedForBriefWith(t, nil)
+
+	code, out, errb := run("brief", "a tiny todo web app", "--pin", s.pin, "--control", s.control)
+	if code != 0 {
+		t.Fatalf("club brief exited %d\nstdout:\n%s\nstderr:\n%s", code, out, errb)
+	}
+	if got := onBranch(t, s.origin, "client/alice", conductor.MarkerFile); got != "" {
+		t.Fatalf("club brief on an empty session wrote %s (%q), so nothing would ever scaffold the project", conductor.MarkerFile, got)
 	}
 }
