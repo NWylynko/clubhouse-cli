@@ -90,7 +90,6 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 		watchBrain := brainFor(RoleErrorWatcher)
 		mechanical(RoleErrorWatcher, watchBrain)
 		built.DevURL = SessionDevURL(ctx, spec.Control, spec.PIN, spec.Host)
-		devURL := built.DevURL
 		logs := &RemoteLogSource{
 			URL: built.LogsURL,
 			Resolve: func(ctx context.Context) (string, error) {
@@ -105,12 +104,7 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 			Host: spec.Host, Logs: logs,
 			ID: spec.ID, Fix: HarnessFixer(watchBrain), Harness: HarnessNameOf(watchBrain),
 			Control: spec.Control, PIN: spec.PIN,
-			Health: HTTPHealthDynamic(func(ctx context.Context) string {
-				if devURL == "" {
-					devURL = SessionDevURL(ctx, spec.Control, spec.PIN, spec.Host)
-				}
-				return devURL
-			}),
+			Health: HTTPHealth(built.DevURL),
 			States: built.States,
 		}
 		roles = append(roles, watcher)
