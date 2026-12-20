@@ -20,9 +20,8 @@ func ToolDir(clubHome string) string {
 }
 
 func Locate(clubHome string) string {
-	pinned := filepath.Join(ToolDir(clubHome), "node_modules", ".bin", "srt")
-	if isExecutable(pinned) {
-		return pinned
+	if bin := pinnedBin(ToolDir(clubHome)); isExecutable(bin) && Verify(clubHome) == nil {
+		return bin
 	}
 	if p, err := exec.LookPath("srt"); err == nil {
 		if abs, err := filepath.Abs(p); err == nil {
@@ -46,10 +45,15 @@ type Status struct {
 
 var (
 	detectMu    sync.Mutex
-	detectCache = map[string]Status{}
+	detectCache = map[string]detected{}
 )
 
-const probeTimeout = 30 * time.Second
+type detected struct {
+	st Status
+	at time.Time
+}
+
+var probeTimeout = 30 * time.Second
 
 func Detect(ctx context.Context, clubHome string) Status {
 	srt := Locate(clubHome)
@@ -59,8 +63,8 @@ func Detect(ctx context.Context, clubHome string) Status {
 	key := clubHome + "\x00" + srt
 	detectMu.Lock()
 	defer detectMu.Unlock()
-	if st, ok := detectCache[key]; ok {
-		return st
+	if d, ok := detectCache[key]; ok && (d.st.Usable || time.Since(d.at) < detectRetry) {
+		return d.st
 	}
 	st := Status{Srt: srt}
 	if err := Probe(ctx, clubHome, srt); err != nil {
@@ -68,7 +72,7 @@ func Detect(ctx context.Context, clubHome string) Status {
 	} else {
 		st.Usable = true
 	}
-	detectCache[key] = st
+	detectCache[key] = detected{st: st, at: time.Now()}
 	return st
 }
 
@@ -90,6 +94,8 @@ func Probe(ctx context.Context, clubHome, srt string) error {
 	cmd := exec.CommandContext(ctx, srt, "--settings", file, "--", "true")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.Dir = dir
+	cmd.WaitDelay = probeWaitDelay
 	if err := cmd.Run(); err != nil {
 		if msg := lastLines(out.String(), 3); msg != "" {
 			return fmt.Errorf("%s", msg)
@@ -130,3 +136,7 @@ func writeJSON(path string, v any) error {
 	}
 	return os.Rename(tmp.Name(), path)
 }
+
+// A failed check is rerun after this long, so a fixed machine or a fresh
+// install takes effect mid-session without probing before every claude.
+var detectRetry = time.Minute

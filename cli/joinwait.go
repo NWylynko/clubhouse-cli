@@ -115,6 +115,10 @@ func runJoinWait(cmd *cobra.Command, pin, name string) error {
 	timeout, _ := cmd.Flags().GetDuration("timeout")
 	out := cmd.OutOrStdout()
 	logPath := joinLogPath(pin)
+	if _, err := rememberSandboxFlag(cmd); err != nil {
+		return err
+	}
+	sb := leaveSandboxToBackground(cmd.Context(), cmd, out, true)
 
 	var exited <-chan struct{}
 	if st := session.StatusOf(pin); st.State != session.StateWaiting && st.State != session.StateAdmitted {
@@ -150,6 +154,7 @@ func runJoinWait(cmd *cobra.Command, pin, name string) error {
 		switch st.State {
 		case session.StateAdmitted:
 			printStatus(out, st, logPath)
+			sb.report(ctx, out)
 			return nil
 		case session.StateDeclined:
 			printStatus(out, st, logPath)

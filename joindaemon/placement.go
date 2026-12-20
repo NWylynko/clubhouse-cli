@@ -6,8 +6,10 @@ import (
 	"net"
 	neturl "net/url"
 	"path/filepath"
+	goruntime "runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/canonical"
@@ -23,6 +25,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/placement"
 	"github.com/nwylynko/clubhouse-cli/runfile"
 	"github.com/nwylynko/clubhouse-cli/runtime"
+	"github.com/nwylynko/clubhouse-cli/sandbox"
 	"github.com/nwylynko/clubhouse-cli/session"
 	"github.com/nwylynko/clubhouse-cli/sessionnet"
 	"github.com/nwylynko/clubhouse-cli/syncengine"
@@ -499,7 +502,28 @@ func (j *Joined) keepDevPublished(ctx context.Context) {
 	rt.AnnounceDev(ctx)
 }
 
+var srtBackstop sync.Once
+
+func (j *Joined) installSrtBackstop() {
+	srtBackstop.Do(func() {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), srtBackstopBudget)
+			defer cancel()
+			installed, err := sandbox.Backstop(ctx, session.Home(), goruntime.GOOS)
+			switch {
+			case err != nil:
+				j.log.Warnf("couldn't install srt for the merge agent (it runs without a sandbox): %v", err)
+			case installed:
+				j.log.Infof("installed srt %s for the merge agent in %s", sandbox.SrtVersion, sandbox.ToolDir(session.Home()))
+			}
+		}()
+	})
+}
+
+const srtBackstopBudget = 2 * time.Minute
+
 func (j *Joined) startConductor(ctx context.Context) error {
+	j.installSrtBackstop()
 	published := j.publishedGitEndpoint(ctx)
 	url, _, err := j.Control.GitURL(ctx, j.Session.PIN)
 	if err != nil {

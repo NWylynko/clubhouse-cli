@@ -121,6 +121,7 @@ func NewRootCmd() *cobra.Command {
 	}
 	_ = root.Flags().MarkHidden("seed-repo")
 	_ = root.Flags().MarkHidden("seed-branch")
+	addSandboxFlag(root)
 	root.Flags().String("mirror", "", "git URL for the durability snapshot; the token is read from $GITHUB_TOKEN/$GH_TOKEN here and never published")
 	root.PersistentFlags().StringVar(&controlFlag, "control", "", "control plane URL (default: "+controlplane.DefaultURL+")")
 
@@ -143,6 +144,7 @@ func NewRootCmd() *cobra.Command {
 	}
 	join.Flags().String("name", "", "your name in the session, also your branch (default: this computer's username, or its hostname for shared accounts like root or node)")
 	join.Flags().Bool("wait", false, "join in the background and wait until you're let in: prints admitted and the work tree (exit 0), declined (exit 2), or still waiting at --timeout (exit 3)")
+	addSandboxFlag(join)
 	join.Flags().Duration("timeout", 0, "with --wait, stop waiting after this long (e.g. 90s); the join keeps running in the background")
 	addConsoleFlag(join)
 

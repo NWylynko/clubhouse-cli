@@ -44,6 +44,14 @@ func Wrap(spec Spec, settings Settings, bin string, args []string) (string, []st
 			}
 		}
 	}
+	if spec.ClubHome != "" {
+		tools := resolved(filepath.Join(spec.ClubHome, "tools"))
+		for _, w := range writable {
+			if within(tools, w) || within(w, tools) {
+				return "", nil, fmt.Errorf("club's tools folder (%s) would be writable from inside the sandbox (%s)", tools, w)
+			}
+		}
+	}
 	cache := cacheDir(spec)
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		return "", nil, err

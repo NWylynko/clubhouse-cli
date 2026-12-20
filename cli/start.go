@@ -36,6 +36,7 @@ type startRequest struct {
 	model      string
 	install    []string
 	dev        []string
+	sandbox    *sandboxSetup
 }
 
 func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
@@ -83,7 +84,7 @@ func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
 		if joindaemon.UsableHarness(ctx) == "" && testHooks().SetupAgent == nil {
 			fmt.Fprintf(out, "\n  conductor off here: %s\n", hoststart.NoConductorWarning)
 		}
-		sandboxBlock(ctx, out)
+		req.sandbox.report(ctx, out)
 		if req.source.Dir != "" && !req.thenBox {
 			fmt.Fprintf(out, "\n%s\n", BoxUpgradeHint())
 		}

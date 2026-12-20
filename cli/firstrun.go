@@ -265,7 +265,7 @@ func recordRunCommands(ctx context.Context, cmd *cobra.Command, out io.Writer, h
 	return plan
 }
 
-func standUpOnBox(ctx context.Context, cmd *cobra.Command, plan firstrun.Plan, once bool) error {
+func standUpOnBox(ctx context.Context, cmd *cobra.Command, plan firstrun.Plan, once bool, sb *sandboxSetup) error {
 	out := cmd.OutOrStdout()
 	var pin string
 	opt, err := BoxAddOptions(cmd, "")
@@ -323,7 +323,7 @@ func standUpOnBox(ctx context.Context, cmd *cobra.Command, plan firstrun.Plan, o
 			return fmt.Errorf("join the session this laptop just created: %w", err)
 		}
 		lv.holds(j.Close)
-		sandboxBlock(ctx, out)
+		sb.report(ctx, out)
 		ann.Announce(console.MemberMsg{
 			PIN: pin, MemberID: j.MemberID, Branch: j.Session.Branch, WorkPath: j.Paths.Work,
 		})

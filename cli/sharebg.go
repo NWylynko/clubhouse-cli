@@ -30,7 +30,7 @@ type shareStarted struct {
 	PID      int    `json:"pid"`
 }
 
-func startShareInBackground(ctx context.Context, out io.Writer, flags []string, asJSON bool) error {
+func startShareInBackground(ctx context.Context, out io.Writer, flags []string, asJSON bool, sb *sandboxSetup) error {
 	logPath := filepath.Join(session.Home(), "logs", "share-"+time.Now().Format("20060102-150405")+".log")
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		return err
@@ -75,6 +75,7 @@ func startShareInBackground(ctx context.Context, out io.Writer, flags []string, 
 			if hasFlag(flags, "--from=new") {
 				fmt.Fprintln(out, "Setup is still building the app. When it's done, the log says \"landed on main\", and \"left for the team: …\" if part of the brief had to wait.")
 			}
+			sb.report(ctx, out)
 			return nil
 		}
 		select {

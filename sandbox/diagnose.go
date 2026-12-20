@@ -62,7 +62,9 @@ type Machine struct {
 	Detect   func(ctx context.Context, clubHome string) Status
 }
 
-const toolProbeTimeout = 10 * time.Second
+var toolProbeTimeout = 10 * time.Second
+
+const probeWaitDelay = 500 * time.Millisecond
 
 func Here(clubHome string) Machine {
 	return Machine{
@@ -74,7 +76,9 @@ func Here(clubHome string) Machine {
 		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
 			ctx, cancel := context.WithTimeout(ctx, toolProbeTimeout)
 			defer cancel()
-			return exec.CommandContext(ctx, name, args...).CombinedOutput()
+			cmd := exec.CommandContext(ctx, name, args...)
+			cmd.WaitDelay = probeWaitDelay
+			return cmd.CombinedOutput()
 		},
 		Detect: Detect,
 	}
@@ -92,22 +96,7 @@ var linuxTools = []struct{ bin, pkg string }{
 }
 
 func Diagnose(ctx context.Context, m Machine) Report {
-	if strings.EqualFold(strings.TrimSpace(m.Getenv(EnvVar)), "off") {
-		return Report{Case: TurnedOff, Problem: EnvVar + "=off is set.", Fix: "unset " + EnvVar + " to let club sandbox it."}
-	}
-	switch m.GOOS {
-	case "linux":
-	case "windows":
-		return Report{Case: Windows, Problem: "club doesn't sandbox it on Windows.",
-			Fix: "let a teammate on Linux run it: `club hand-off conductor` on this machine."}
-	case "darwin":
-		return Report{Case: MacOS, Problem: "srt isn't verified on macOS yet, so club runs it unsandboxed there for now.",
-			Fix: "nothing to do here: a later club release sandboxes it on macOS."}
-	default:
-		return Report{Case: OtherOS, Problem: "club only sandboxes it on Linux, and this is " + m.GOOS + ".",
-			Fix: "let a teammate on Linux run it: `club hand-off conductor` on this machine."}
-	}
-	if r, ok := nodeProblem(ctx, m); !ok {
+	if r, ok := precheck(ctx, m); !ok {
 		return r
 	}
 	var missing []string
@@ -126,8 +115,13 @@ func Diagnose(ctx context.Context, m Machine) Report {
 	}
 	st := m.Detect(ctx, m.ClubHome)
 	if st.Srt == "" {
-		return Report{Case: NotInstalled, Problem: "srt isn't installed.",
-			Fix: "install srt " + SrtVersion + " where club looks for it: `npm install --prefix " + ToolDir(m.ClubHome) + " @anthropic-ai/sandbox-runtime@" + SrtVersion + "`."}
+		problem := "srt isn't installed."
+		if isExecutable(pinnedBin(ToolDir(m.ClubHome))) {
+			if err := Verify(m.ClubHome); err != nil {
+				problem = "club's copy of srt in " + ToolDir(m.ClubHome) + " doesn't match the pinned one (" + err.Error() + "), so club won't run it."
+			}
+		}
+		return Report{Case: NotInstalled, Problem: problem, Fix: InstallHint}
 	}
 	if !st.Usable {
 		return Report{Case: SrtFailed, Srt: st.Srt,
@@ -135,6 +129,27 @@ func Diagnose(ctx context.Context, m Machine) Report {
 			Fix:     "what srt said above is what it is missing; `club doctor` checks again."}
 	}
 	return Report{Case: Sandboxed, Srt: st.Srt}
+}
+
+const InstallHint = "run `club doctor --sandbox install` to install srt " + SrtVersion + " (or start club with CLUB_SANDBOX=install); club remembers the choice for this machine."
+
+func precheck(ctx context.Context, m Machine) (Report, bool) {
+	if strings.EqualFold(strings.TrimSpace(m.Getenv(EnvVar)), "off") {
+		return Report{Case: TurnedOff, Problem: EnvVar + "=off is set.", Fix: "unset " + EnvVar + " to let club sandbox it."}, false
+	}
+	switch m.GOOS {
+	case "linux":
+	case "windows":
+		return Report{Case: Windows, Problem: "club doesn't sandbox it on Windows.",
+			Fix: "let a teammate on Linux run it: `club hand-off conductor` on this machine."}, false
+	case "darwin":
+		return Report{Case: MacOS, Problem: "srt isn't verified on macOS yet, so club runs it unsandboxed there for now.",
+			Fix: "nothing to do here: a later club release sandboxes it on macOS."}, false
+	default:
+		return Report{Case: OtherOS, Problem: "club only sandboxes it on Linux, and this is " + m.GOOS + ".",
+			Fix: "let a teammate on Linux run it: `club hand-off conductor` on this machine."}, false
+	}
+	return nodeProblem(ctx, m)
 }
 
 func nodeProblem(ctx context.Context, m Machine) (Report, bool) {
