@@ -3,6 +3,7 @@ package conductor
 import (
 	"context"
 	"os"
+	"runtime"
 	"sync"
 
 	"github.com/nwylynko/clubhouse-cli/harness"
@@ -38,6 +39,7 @@ func (n *noteSet) reset() {
 var (
 	sandboxNotes = &noteSet{}
 	sandboxLog   = logx.New("conductor")
+	sandboxGOOS  = runtime.GOOS
 )
 
 func sandboxed(c *harness.Client, scaffold bool) *harness.Client {
@@ -54,6 +56,12 @@ func sandboxed(c *harness.Client, scaffold bool) *harness.Client {
 
 func inSandbox(name harness.Name, bin string, args []string, dir string, scaffold bool) (string, []string) {
 	clubHome := session.Home()
+	if sandboxGOOS != "linux" {
+		if name == harness.Claude && sandbox.Locate(clubHome) != "" && sandboxNotes.first("unverified-os\x00"+sandboxGOOS) {
+			sandboxLog.Warnf("srt on %s isn't verified yet: the conductor runs claude without a sandbox", osName(sandboxGOOS))
+		}
+		return bin, args
+	}
 	st := sandbox.Detect(context.Background(), clubHome)
 	if st.Srt == "" {
 		return bin, args
@@ -95,4 +103,11 @@ func inSandbox(name harness.Name, bin string, args []string, dir string, scaffol
 		sandboxLog.Infof("the conductor runs claude under srt (%s)", st.Srt)
 	}
 	return wbin, wargs
+}
+
+func osName(goos string) string {
+	if goos == "darwin" {
+		return "macOS"
+	}
+	return goos
 }
