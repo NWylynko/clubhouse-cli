@@ -25,6 +25,13 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.8
+
+### New
+
+- `club doctor` checks this machine, and the setup screen of `club`, `club share` and `club join` now says once when the session's merge agent here would run without a sandbox, why, and what would fix it (a missing package, Node too old, user namespaces blocked). Set `CLUB_SANDBOX=off` to turn the sandbox off on purpose; the session works either way.
+- On Linux, `club`, `club share` and `club join` offer once to install Anthropic's sandbox (srt) for the session's merge agent, into club's own folder, checked against its published hash. Scripted runs install it only with `--sandbox install` or `CLUB_SANDBOX=install`, `--sandbox off` declines it for this machine, and a failed or slow install never holds up the session.
+
 ## v1.17.7
 
 ### Improved
