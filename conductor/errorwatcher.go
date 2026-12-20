@@ -33,8 +33,9 @@ type ErrorWatcher struct {
 	MaxWait  time.Duration
 	Cooldown time.Duration
 
-	Health       func(ctx context.Context) error
-	HealthStreak int
+	Health          func(ctx context.Context) error
+	HealthStreak    int
+	FirstStartGrace time.Duration
 
 	Now func() time.Time
 
@@ -48,6 +49,8 @@ type ErrorWatcher struct {
 	unhealthy    int
 	healthErr    string
 	healthFixed  bool
+	watching     time.Time
+	everHealthy  bool
 	Fixes        int
 }
 
@@ -56,6 +59,7 @@ const (
 	defaultMaxWait      = 30 * time.Second
 	defaultCooldown     = 60 * time.Second
 	defaultHealthStreak = 3
+	defaultFirstStart   = 3 * time.Minute
 )
 
 func (e *ErrorWatcher) now() time.Time {
@@ -93,6 +97,13 @@ func (e *ErrorWatcher) healthStreak() int {
 	return defaultHealthStreak
 }
 
+func (e *ErrorWatcher) firstStartGrace() time.Duration {
+	if e.FirstStartGrace > 0 {
+		return e.FirstStartGrace
+	}
+	return defaultFirstStart
+}
+
 func (e *ErrorWatcher) harnessName() string {
 	if e.Harness == "" {
 		return "harness"
@@ -110,8 +121,11 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 	defer e.mu.Unlock()
 	now := e.now()
 
+	if e.watching.IsZero() {
+		e.watching = now
+	}
 	e.pollLogs(now)
-	e.pollHealth(ctx)
+	e.pollHealth(ctx, now)
 
 	chunk, fromHealth := e.due(now)
 	if chunk == "" {
@@ -126,6 +140,9 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 		return nil
 	}
 	errLine := firstErrorLine(chunk)
+	if fromHealth {
+		errLine = "dev server not answering: " + e.healthErr
+	}
 	if e.Control != nil && e.PIN != "" {
 		msg := errLine
 		e.Control.PutConvergenceBestEffort(ctx, e.PIN, controlplane.Convergence{
@@ -151,11 +168,11 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 	}
 
 	writePath := "clubhouse-fix.log"
-	writeBody := fmt.Sprintf("auto-fix for log error:\n%s\n", firstErrorLine(chunk))
+	writeBody := fmt.Sprintf("auto-fix for log error:\n%s\n", errLine)
 	commitMsg := "error-watcher: auto-fix"
 	if e.Fix != nil {
-		watcherLog.Infof("dev-server error detected — %s generating a fix: %s", e.harnessName(), firstErrorLine(chunk))
-		e.States.Working(RoleErrorWatcher, e.harnessName()+" fixing: "+firstErrorLine(chunk))
+		watcherLog.Infof("dev-server error detected — %s generating a fix: %s", e.harnessName(), errLine)
+		e.States.Working(RoleErrorWatcher, e.harnessName()+" fixing: "+errLine)
 		defer e.States.Idle(RoleErrorWatcher)
 		p, body, ferr := e.Fix(ctx, chunk, readTree(tmp))
 		if ferr != nil {
@@ -167,7 +184,7 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 		commitMsg = "error-watcher: fix " + p
 		watcherLog.Infof("%s wrote a fix for %s — pushing to main", e.harnessName(), p)
 	} else {
-		watcherLog.Infof("dev-server error detected — no harness, writing marker file: %s", firstErrorLine(chunk))
+		watcherLog.Infof("dev-server error detected — no harness, writing marker file: %s", errLine)
 	}
 
 	dst := filepath.Join(tmp, writePath)
@@ -222,16 +239,20 @@ func (e *ErrorWatcher) pollLogs(now time.Time) {
 	e.lastAppend = now
 }
 
-func (e *ErrorWatcher) pollHealth(ctx context.Context) {
+func (e *ErrorWatcher) pollHealth(ctx context.Context, now time.Time) {
 	if e.Health == nil {
 		return
 	}
 	if err := e.Health(ctx); err != nil {
-		e.unhealthy++
 		e.healthErr = err.Error()
+		if !e.everHealthy && now.Sub(e.watching) < e.firstStartGrace() {
+			return
+		}
+		e.unhealthy++
 		return
 	}
 	e.unhealthy, e.healthErr, e.healthFixed = 0, "", false
+	e.everHealthy = true
 }
 
 func (e *ErrorWatcher) due(now time.Time) (string, bool) {
@@ -239,7 +260,10 @@ func (e *ErrorWatcher) due(now time.Time) (string, bool) {
 		quiet := now.Sub(e.lastAppend) >= e.settle()
 		waited := now.Sub(e.firstPending) >= e.maxWait()
 		if quiet || waited {
-			return e.pending, false
+			if looksLikeError(e.pending) {
+				return e.pending, false
+			}
+			e.pending = ""
 		}
 	}
 	if e.unhealthy >= e.healthStreak() && !e.healthFixed {
@@ -340,6 +364,12 @@ var errorSignals = []string{
 	"error TS",
 	"panic:",
 	"Traceback (",
+	"Error:",
+	"Exception",
+	"FATAL",
+	"npm ERR!",
+	"error[E",
+	"⨯",
 }
 
 func looksLikeError(s string) bool {
