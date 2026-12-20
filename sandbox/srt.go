@@ -89,6 +89,7 @@ func Probe(ctx context.Context, clubHome, srt string) error {
 	cmd := exec.CommandContext(ctx, srt, "--settings", file, "--", "true")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.Dir = dir
 	cmd.WaitDelay = probeWaitDelay
 	if err := cmd.Run(); err != nil {
 		if msg := lastLines(out.String(), 3); msg != "" {
