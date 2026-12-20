@@ -124,6 +124,26 @@ func TestUpdateShPrefersTheDirectoryItIsGiven(t *testing.T) {
 	}
 }
 
+func TestUpdateShLeavesTheDevelopersZshrcAlone(t *testing.T) {
+	requireSh(t)
+	requireCurl(t)
+	zdotdir := t.TempDir()
+	t.Setenv("ZDOTDIR", zdotdir)
+	t.Setenv("SHELL", "/bin/zsh")
+	env := newUpdateEnv(t, "#!/bin/sh\necho the old one\n")
+	elsewhere := filepath.Join(env.dir, "opt")
+	if err := os.MkdirAll(elsewhere, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := env.run("CLUB_INSTALL_DIR=" + elsewhere)
+	if err != nil {
+		t.Fatalf("update.sh failed: %v\n%s", err, out)
+	}
+	if b, err := os.ReadFile(filepath.Join(zdotdir, ".zshrc")); err == nil {
+		t.Fatalf("the test's update.sh wrote to the developer's $ZDOTDIR/.zshrc:\n%s\n%s", b, out)
+	}
+}
+
 func TestUpdateShRefusesWhenThereIsNothingToUpdate(t *testing.T) {
 	requireSh(t)
 	requireCurl(t)
