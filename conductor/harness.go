@@ -27,6 +27,7 @@ func HarnessResolver(c *harness.Client) ConflictResolver {
 	if c == nil {
 		return nil
 	}
+	c = sandboxed(c, false)
 	return func(ctx context.Context, workDir, branch, intent string, conflicted []string) (map[string]string, error) {
 		c := withDir(c, workDir)
 		docs := readDocs(workDir)
@@ -59,6 +60,7 @@ func HarnessFixer(c *harness.Client) Fixer {
 	if c == nil {
 		return nil
 	}
+	c = sandboxed(c, false)
 	return func(ctx context.Context, errLog string, files map[string]string) (string, string, error) {
 		user := fmt.Sprintf("Runtime error from the dev server logs:\n%s\n\nCurrent source files:\n%s", errLog, renderTree(files))
 		raw, err := c.Complete(ctx, fixSystem, user)
@@ -83,6 +85,7 @@ func HarnessScaffolder(c *harness.Client) Scaffolder {
 	if c == nil {
 		return nil
 	}
+	c = sandboxed(c, true)
 	return func(ctx context.Context, dir, prompt string, onActivity func(string)) error {
 		run := *c
 		if onActivity != nil {

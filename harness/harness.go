@@ -33,6 +33,8 @@ type Client struct {
 	OnEvent func(Event)
 
 	RunAgent func(ctx context.Context, bin string, args []string, dir string, out io.Writer) error
+
+	Wrap func(bin string, args []string, dir string) (string, []string)
 }
 
 func Fake(fn func(ctx context.Context, system, user string) (string, error)) *Client {
@@ -160,7 +162,8 @@ func (c *Client) Complete(ctx context.Context, system, user string) (string, err
 	if run == nil {
 		run = defaultRun
 	}
-	out, err := run(ctx, c.Bin, args, c.Dir, stdin)
+	bin, args := c.command(args, c.Dir)
+	out, err := run(ctx, bin, args, c.Dir, stdin)
 	if err != nil {
 		return "", c.explainFailure(ctx, err)
 	}
@@ -230,9 +233,17 @@ func (c *Client) Agent(ctx context.Context, dir, prompt string, out io.Writer) e
 		}
 		_, _ = io.WriteString(out, e.Line()+"\n")
 	})
-	err = run(ctx, c.Bin, args, dir, dec)
+	bin, args := c.command(args, dir)
+	err = run(ctx, bin, args, dir, dec)
 	dec.Close()
 	return c.explainFailure(ctx, err)
+}
+
+func (c *Client) command(args []string, dir string) (string, []string) {
+	if c.Wrap == nil {
+		return c.Bin, args
+	}
+	return c.Wrap(c.Bin, args, dir)
 }
 
 func (c *Client) agentArgs(prompt string) ([]string, error) {

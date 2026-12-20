@@ -163,3 +163,36 @@ func TestLookupUnknownReturnsNil(t *testing.T) {
 		t.Fatalf("want nil, got %+v", c)
 	}
 }
+
+func TestWrapRewritesTheCommandOfEveryTurn(t *testing.T) {
+	wrap := func(bin string, args []string, dir string) (string, []string) {
+		return "/opt/srt", append([]string{"--in", dir, "--", bin}, args...)
+	}
+	c := &harness.Client{Name: harness.Claude, Bin: "/bin/claude", Dir: "/work/merge", Wrap: wrap}
+	var sawBin string
+	var sawArgs []string
+	c.Run = func(_ context.Context, bin string, args []string, dir, _ string) (string, error) {
+		sawBin, sawArgs = bin, args
+		if dir != "/work/merge" {
+			t.Fatalf("ran in %q", dir)
+		}
+		return "ok", nil
+	}
+	if _, err := c.Complete(context.Background(), "sys", "user"); err != nil {
+		t.Fatal(err)
+	}
+	if sawBin != "/opt/srt" || strings.Join(sawArgs[:4], " ") != "--in /work/merge -- /bin/claude" || sawArgs[4] != "-p" {
+		t.Fatalf("Complete ran %s %v", sawBin, sawArgs)
+	}
+
+	c.RunAgent = func(_ context.Context, bin string, args []string, dir string, _ io.Writer) error {
+		sawBin, sawArgs = bin, args
+		return nil
+	}
+	if err := c.Agent(context.Background(), "/work/setup", "scaffold", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if sawBin != "/opt/srt" || strings.Join(sawArgs[:4], " ") != "--in /work/setup -- /bin/claude" {
+		t.Fatalf("Agent ran %s %v", sawBin, sawArgs)
+	}
+}
