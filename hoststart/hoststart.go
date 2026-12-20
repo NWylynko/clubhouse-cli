@@ -493,7 +493,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	merger := &conductor.Merger{Host: host, ID: id, Resolve: conductor.HarnessResolver(brains[roleMerger]), Harness: harnessName(brains[roleMerger]), Control: client, PIN: pin, Mirror: mirror}
 	rt := &runtime.Reconciler{WorkDir: host.Work, Dev: dev, Control: client, PIN: pin, Generation: gen, SessionNetwork: sessNet != nil}
 	watcher := &conductor.ErrorWatcher{Host: host, Logs: logs, ID: id, Fix: conductor.HarnessFixer(brains[roleWatcher]), Harness: harnessName(brains[roleWatcher]), Control: client, PIN: pin,
-		Health: conductor.HTTPHealthDynamic(rt.DevURL)}
+		Health: conductor.HTTPHealthDynamic(func(context.Context) string { return rt.DevURL() })}
 	setup := &conductor.Setup{
 		Host: host, ID: id, Agent: conductor.HarnessScaffolder(brains[roleSetup]), Login: conductor.HarnessLogin(brains[roleSetup]),
 		Harness: harnessName(brains[roleSetup]), Control: client, PIN: pin,
