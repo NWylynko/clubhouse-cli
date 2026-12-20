@@ -40,19 +40,19 @@ var (
 	sandboxLog   = logx.New("conductor")
 )
 
-func sandboxed(c *harness.Client) *harness.Client {
+func sandboxed(c *harness.Client, scaffold bool) *harness.Client {
 	if c == nil || c.Wrap != nil || (c.Name != harness.Claude && c.Name != harness.Grok) {
 		return c
 	}
 	cp := *c
 	name := c.Name
 	cp.Wrap = func(bin string, args []string, dir string) (string, []string) {
-		return inSandbox(name, bin, args, dir)
+		return inSandbox(name, bin, args, dir, scaffold)
 	}
 	return &cp
 }
 
-func inSandbox(name harness.Name, bin string, args []string, dir string) (string, []string) {
+func inSandbox(name harness.Name, bin string, args []string, dir string, scaffold bool) (string, []string) {
 	clubHome := session.Home()
 	st := sandbox.Detect(context.Background(), clubHome)
 	if st.Srt == "" {
@@ -82,7 +82,7 @@ func inSandbox(name harness.Name, bin string, args []string, dir string) (string
 	home, _ := os.UserHomeDir()
 	spec := sandbox.Spec{
 		Srt: st.Srt, Home: home, ClubHome: clubHome, RunDir: dir,
-		ConfigDir: sandbox.ClaudeConfigDir(home), TempDirs: sandbox.TempDirs(),
+		ConfigDir: sandbox.ClaudeConfigDir(home), TempDirs: sandbox.TempDirs(), Scaffold: scaffold,
 	}
 	wbin, wargs, err := sandbox.Wrap(spec, sandbox.ClaudeSettings(spec), bin, args)
 	if err != nil {

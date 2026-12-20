@@ -204,14 +204,27 @@ func TestRegistriesFollowTheProjectsManifests(t *testing.T) {
 			t.Fatalf("Registries = %v", got)
 		}
 	})
-	t.Run("an empty project, which setup scaffolds, gets every known registry", func(t *testing.T) {
-		got := sandbox.Registries(t.TempDir())
-		for _, want := range []string{"registry.npmjs.org", "pypi.org", "proxy.golang.org", "crates.io", "rubygems.org"} {
-			if !slices.Contains(got, want) {
-				t.Fatalf("Registries of an empty project = %v, missing %s", got, want)
-			}
+	t.Run("an empty project has none", func(t *testing.T) {
+		if got := sandbox.Registries(t.TempDir()); len(got) != 0 {
+			t.Fatalf("Registries of an empty project = %v", got)
 		}
 	})
+}
+
+func TestOnlyScaffoldingAProjectWithNoManifestGetsEveryRegistry(t *testing.T) {
+	l := newLayout(t)
+	merge := sandbox.ClaudeSettings(l.spec())
+	if got := merge.Network.AllowedDomains; !slices.Equal(got, []string{"api.anthropic.com", "platform.claude.com"}) {
+		t.Fatalf("a merge in a project with no manifest needs no registry: %v", got)
+	}
+	spec := l.spec()
+	spec.Scaffold = true
+	got := sandbox.ClaudeSettings(spec).Network.AllowedDomains
+	for _, want := range []string{"registry.npmjs.org", "pypi.org", "proxy.golang.org", "crates.io", "rubygems.org"} {
+		if !slices.Contains(got, want) {
+			t.Fatalf("setup scaffolding an empty project picks its stack, so every known registry: %v, missing %s", got, want)
+		}
+	}
 }
 
 func TestWrapPutsTheHarnessBehindSrtWithASettingsFileItCannotWrite(t *testing.T) {

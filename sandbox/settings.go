@@ -40,6 +40,7 @@ type Spec struct {
 	RunDir    string
 	ConfigDir string
 	TempDirs  []string
+	Scaffold  bool
 }
 
 // Measured with Claude Code 2.1.337 under srt 0.0.84 (SRT_DEBUG=1, nothing else
@@ -96,9 +97,13 @@ func TempDirs() []string {
 }
 
 func ClaudeSettings(spec Spec) Settings {
+	registries := Registries(spec.RunDir)
+	if len(registries) == 0 && spec.Scaffold {
+		registries = AllRegistries()
+	}
 	s := Settings{
 		Network: Network{
-			AllowedDomains:          uniqueSorted(append(slices.Clone(claudeHosts), Registries(spec.RunDir)...)),
+			AllowedDomains:          uniqueSorted(append(slices.Clone(claudeHosts), registries...)),
 			DeniedDomains:           []string{},
 			DeniedResolvedAddresses: slices.Clone(lanRanges),
 			StrictAllowlist:         true,

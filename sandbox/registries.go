@@ -51,9 +51,15 @@ func Registries(dir string) []string {
 		}
 	}
 	if len(hosts) == 0 {
-		for _, h := range [][]string{yarnHosts, pyHosts, goHosts, rustHosts, rubyHosts} {
-			hosts = append(hosts, h...)
-		}
+		return nil
+	}
+	return uniqueSorted(hosts)
+}
+
+func AllRegistries() []string {
+	var hosts []string
+	for _, h := range [][]string{yarnHosts, pyHosts, goHosts, rustHosts, rubyHosts} {
+		hosts = append(hosts, h...)
 	}
 	return uniqueSorted(hosts)
 }
