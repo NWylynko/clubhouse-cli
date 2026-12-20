@@ -131,3 +131,5 @@ func writeJSON(path string, v any) error {
 	}
 	return os.Rename(tmp.Name(), path)
 }
+
+var detectRetry = time.Minute

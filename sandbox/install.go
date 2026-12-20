@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 type Package struct {
@@ -317,3 +318,5 @@ func integrityOf(b []byte) string {
 	sum := sha512.Sum512(b)
 	return "sha512-" + base64.StdEncoding.EncodeToString(sum[:])
 }
+
+var staleInstallAge = 15 * time.Minute

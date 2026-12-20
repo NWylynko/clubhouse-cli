@@ -22,6 +22,7 @@ var (
 		return sandbox.Offer(ctx, sandbox.Here(session.Home()))
 	}
 	sandboxInstallBudget = 2 * time.Minute
+	sandboxReportWait    = 5 * time.Second
 )
 
 func addSandboxFlag(cmd *cobra.Command) {
