@@ -192,9 +192,9 @@ you sync, nobody can build on what you did.
 
 - **A task that names more than one page, screen or endpoint is more than one slice.**
   Land each slice on its own.
-- **Build the steel thread first**: the route renders with fake data → sync → make
-  the data real → sync. A human can redirect you at minute 3 instead of finding
-  out at minute 30 that you built the wrong thing well.
+- **Build the steel thread first**: the first screen, route or endpoint works with
+  fake data → sync → make the data real → sync. A human can redirect you at minute 3
+  instead of finding out at minute 30 that you built the wrong thing well.
 - Tell the human your slices before you write code, and after each sync tell them
   what is now visible on the site. Never go dark for half the hackathon.
 
@@ -243,11 +243,11 @@ lists your branch as refused, it did not land: `+"`"+`club sync`+"`"+`, resolve,
 - **`+"`"+`club site`+"`"+`** prints the URL the session's site is on from this machine. It
   serves `+"`"+`main`+"`"+`: everyone's merged work, not yours. After a sync, this is where you
   check your change landed and still works alongside everyone else's. The URL never changes.
+  Scripts (Node fetch, Python, Go) use `+"`"+`club site --plain`+"`"+`, which needs no `+"`"+`*.localhost`+"`"+` DNS.
 - **`+"`"+`club dev-setup`+"`"+`** prints how to install and run *this branch*. Nothing serves
-  your branch until you do, so it is the only way to see unsynced work.
-
-Both are commands rather than URLs, because the answers differ per machine. Scripts
-(Node fetch, Python, Go) use `+"`"+`club site --plain`+"`"+`, which needs no `+"`"+`*.localhost`+"`"+` DNS.
+  your branch until you do, so it is the only way to see unsynced work. If it shows
+  no dev command (a game, a mobile app, a CLI), there is no site: check your work
+  the way it normally runs (a local build, the simulator or the editor) and say what changed.
 
 ## Other commands
 
@@ -264,8 +264,8 @@ Never ask the human to run a git command or surface git to them: club drives git
 
 - The dev server reads its port from `+"`"+`PORT`+"`"+` and defaults to 3000 when it is unset; never
   hard-code it (Vite: `+"`"+`server: { port: Number(process.env.PORT) || 3000, strictPort: true }`+"`"+`).
-  Your branch runs on 3000; the session's copy of main may run beside it on this machine,
-  on a port club picks and passes in `+"`"+`PORT`+"`"+`.
+  If the project has a dev server, your branch runs on 3000; the session's copy of main may
+  run beside it on this machine, on a port club picks and passes in `+"`"+`PORT`+"`"+`.
 - Shared env goes in `+"`"+`.club/runtime.env`+"`"+` (tracked): whoever runs the dev server materializes `+"`"+`.env`+"`"+` from
   it and restarts the dev server when it changes. A `+"`"+`PORT=`+"`"+` line there does not choose the splice target.
 - Migration files (`+"`"+`migrations/`+"`"+` and the like) are applied on the host automatically
