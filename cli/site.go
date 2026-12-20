@@ -56,8 +56,11 @@ func newDevSetupCmd() *cobra.Command {
 		Use:   "dev-setup",
 		Short: "Print how to run this branch's dev server on this machine",
 		Long: "Running the project here shows YOUR work, including changes you have not\n" +
-			"synced yet, on the standard port 3000. The session's own site (`club site`)\n" +
-			"serves main, so it cannot show you anything you have not published.",
+			"synced yet. A dev server runs on the standard port 3000. The session's own\n" +
+			"site (`club site`) serves main, so it cannot show you anything you have not\n" +
+			"published.\n\n" +
+			"A project with no dev command (a game, a mobile app, a CLI) has no dev\n" +
+			"server and no port: run it the way it normally runs.",
 		Args: cobra.NoArgs,
 		RunE: runDevSetup,
 	}
@@ -82,7 +85,12 @@ func runDevSetup(cmd *cobra.Command, _ []string) error {
 	fmt.Fprintf(out, "  work tree  %s\n", work)
 	fmt.Fprintf(out, "  install    %s%s\n", devSetupValue(install), devFromLabel(installFrom))
 	fmt.Fprintf(out, "  dev        %s%s\n", devSetupValue(dev), devFromLabel(devFrom))
-	fmt.Fprintf(out, "\nRun them in the work tree. %s\n", devSetupPortAdvice(sess.PIN))
+	if len(dev) > 0 {
+		fmt.Fprintf(out, "\nRun them in the work tree. %s\n", devSetupPortAdvice(sess.PIN))
+	} else {
+		fmt.Fprintf(out, "\nThis project has no dev server, so there is no port to open. Run it the way it\n"+
+			"normally runs: its tests, a local build, the simulator or the editor.\n")
+	}
 	if installFrom == "" && devFrom == "" {
 		fmt.Fprintf(out, "\nNothing is declared in %s and nothing recognizable is checked out yet —\n"+
 			"use whatever the project's own README or package manifest says.\n", filepath.ToSlash(runfile.Path))
