@@ -15,7 +15,6 @@ import (
 	"github.com/nwylynko/clubhouse-cli/conductor"
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/logx"
-	"github.com/nwylynko/clubhouse-cli/sandbox"
 )
 
 func homeOutsideTmp(t *testing.T) string {
@@ -61,11 +60,7 @@ func newSandboxWorld(t *testing.T, srt string) sandboxWorld {
 	conductor.ResetSandboxNotes()
 	t.Cleanup(conductor.SetSandboxGOOS("linux"))
 	if srt != "" {
-		dir := filepath.Join(sandbox.ToolDir(w.clubHome), "node_modules", ".bin")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "srt"), []byte("#!/bin/sh\n"+srt+"\n"), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(pathDir, "srt"), []byte("#!/bin/sh\n"+srt+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -143,8 +138,8 @@ func TestWithSrtTheConductorRunsClaudeInsideIt(t *testing.T) {
 	c, saw := captureClient(harness.Claude)
 	resolveOnce(t, c, w.workDir)
 	bin, args := saw()
-	if bin != filepath.Join(sandbox.ToolDir(w.clubHome), "node_modules", ".bin", "srt") {
-		t.Fatalf("ran %s %q, want club's srt", bin, args)
+	if bin != filepath.Join(w.home, "bin", "srt") {
+		t.Fatalf("ran %s %q, want the srt found", bin, args)
 	}
 	if len(args) < 4 || args[0] != "--settings" || args[2] != "--" {
 		t.Fatalf("argv %q, want srt --settings <file> -- …", args)
@@ -216,7 +211,7 @@ func TestCodexKeepsItsOwnSandboxAndIsNotWrapped(t *testing.T) {
 
 func TestTheFixerAndTheScaffolderRunClaudeInsideSrtToo(t *testing.T) {
 	w := newSandboxWorld(t, "exit 0")
-	srt := filepath.Join(sandbox.ToolDir(w.clubHome), "node_modules", ".bin", "srt")
+	srt := filepath.Join(w.home, "bin", "srt")
 
 	c, saw := captureClient(harness.Claude)
 	c.Dir = w.workDir

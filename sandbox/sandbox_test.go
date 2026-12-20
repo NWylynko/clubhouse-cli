@@ -301,10 +301,8 @@ func TestWrapRefusesWhenTheSandboxCouldRewriteItsOwnRules(t *testing.T) {
 	})
 }
 
-func TestLocatePrefersClubsPinnedCopyThenPATH(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("srt is not used on Windows")
-	}
+func TestLocatePrefersClubsVerifiedPinnedCopyThenPATH(t *testing.T) {
+	newFakeSrt(t, "exit 0")
 	clubHome := t.TempDir()
 	pathDir := t.TempDir()
 	t.Setenv("PATH", pathDir)
@@ -315,9 +313,13 @@ func TestLocatePrefersClubsPinnedCopyThenPATH(t *testing.T) {
 	if got := sandbox.Locate(clubHome); got != onPath {
 		t.Fatalf("Locate = %q, want the one on PATH %q", got, onPath)
 	}
-	pinned := writeStub(t, filepath.Join(sandbox.ToolDir(clubHome), "node_modules", ".bin"), "srt", "exit 0")
-	if got := sandbox.Locate(clubHome); got != pinned {
-		t.Fatalf("Locate = %q, want club's pinned copy %q", got, pinned)
+	unverified := writeStub(t, filepath.Join(sandbox.ToolDir(clubHome), "node_modules", ".bin"), "srt", "exit 0")
+	if got := sandbox.Locate(clubHome); got != onPath {
+		t.Fatalf("Locate = %q, want PATH's over an unverified copy at %q", got, unverified)
+	}
+	mustInstall(t, clubHome)
+	if got := sandbox.Locate(clubHome); got != pinnedSrt(clubHome) {
+		t.Fatalf("Locate = %q, want club's verified pinned copy %q", got, pinnedSrt(clubHome))
 	}
 	if !strings.Contains(sandbox.ToolDir(clubHome), filepath.Join("tools", "srt", sandbox.SrtVersion)) {
 		t.Fatalf("ToolDir = %q", sandbox.ToolDir(clubHome))
@@ -329,17 +331,19 @@ func TestDetectSaysWhySrtCannotSandboxHere(t *testing.T) {
 		t.Skip("srt is not used on Windows")
 	}
 	broken := t.TempDir()
-	writeStub(t, filepath.Join(sandbox.ToolDir(broken), "node_modules", ".bin"), "srt",
+	t.Setenv("PATH", broken)
+	writeStub(t, broken, "srt",
 		`echo "bwrap: No permissions to create new namespace, likely because the kernel does not allow non-privileged user namespaces." >&2; exit 1`)
-	st := sandbox.Detect(context.Background(), broken)
+	st := sandbox.Detect(context.Background(), t.TempDir())
 	if st.Usable || st.Srt == "" || !strings.Contains(st.Reason, "No permissions to create new namespace") {
 		t.Fatalf("Detect = %+v, want unusable with bwrap's own words", st)
 	}
 
+	newFakeSrt(t, `[ "$1" = --settings ] && [ -f "$2" ] && [ "$3" = -- ] || exit 9; exit 0`)
 	works := t.TempDir()
-	writeStub(t, filepath.Join(sandbox.ToolDir(works), "node_modules", ".bin"), "srt", `[ "$1" = --settings ] && [ -f "$2" ] && [ "$3" = -- ] || exit 9; exit 0`)
-	if st := sandbox.Detect(context.Background(), works); !st.Usable {
-		t.Fatalf("Detect = %+v, want usable", st)
+	mustInstall(t, works)
+	if st := sandbox.Detect(context.Background(), works); !st.Usable || st.Srt != pinnedSrt(works) {
+		t.Fatalf("Detect = %+v, want club's pinned copy, usable", st)
 	}
 }
 
