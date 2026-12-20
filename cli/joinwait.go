@@ -118,7 +118,7 @@ func runJoinWait(cmd *cobra.Command, pin, name string) error {
 	if _, err := rememberSandboxFlag(cmd); err != nil {
 		return err
 	}
-	sb := startSandboxSetup(cmd.Context(), cmd, out, false)
+	sb := leaveSandboxToBackground(cmd.Context(), cmd, out)
 
 	var exited <-chan struct{}
 	if st := session.StatusOf(pin); st.State != session.StateWaiting && st.State != session.StateAdmitted {

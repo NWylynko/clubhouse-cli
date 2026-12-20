@@ -44,7 +44,7 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	sb := startSandboxSetup(ctx, cmd, out, isCharDevice(os.Stdin) && isCharDevice(os.Stdout))
-	fmt.Fprint(out, labelled("sandbox", sb.text(ctx)))
+	fmt.Fprint(out, labelled("sandbox", sb.text(ctx, 0)))
 	return nil
 }
 

@@ -82,6 +82,7 @@ func install(ctx context.Context, clubHome string) error {
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
+	sweepStaleInstalls(parent)
 	stage, err := os.MkdirTemp(parent, ".install-")
 	if err != nil {
 		return err
@@ -319,4 +320,23 @@ func integrityOf(b []byte) string {
 	return "sha512-" + base64.StdEncoding.EncodeToString(sum[:])
 }
 
+// A staging folder older than this belongs to a club that exited
+// mid-install; a live install finishes within its 2-minute budget.
 var staleInstallAge = 15 * time.Minute
+
+func sweepStaleInstalls(parent string) {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), ".install-") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || time.Since(info.ModTime()) < staleInstallAge {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(parent, e.Name()))
+	}
+}

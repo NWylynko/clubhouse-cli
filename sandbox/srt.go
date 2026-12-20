@@ -45,8 +45,13 @@ type Status struct {
 
 var (
 	detectMu    sync.Mutex
-	detectCache = map[string]Status{}
+	detectCache = map[string]detected{}
 )
+
+type detected struct {
+	st Status
+	at time.Time
+}
 
 var probeTimeout = 30 * time.Second
 
@@ -58,8 +63,8 @@ func Detect(ctx context.Context, clubHome string) Status {
 	key := clubHome + "\x00" + srt
 	detectMu.Lock()
 	defer detectMu.Unlock()
-	if st, ok := detectCache[key]; ok {
-		return st
+	if d, ok := detectCache[key]; ok && (d.st.Usable || time.Since(d.at) < detectRetry) {
+		return d.st
 	}
 	st := Status{Srt: srt}
 	if err := Probe(ctx, clubHome, srt); err != nil {
@@ -67,7 +72,7 @@ func Detect(ctx context.Context, clubHome string) Status {
 	} else {
 		st.Usable = true
 	}
-	detectCache[key] = st
+	detectCache[key] = detected{st: st, at: time.Now()}
 	return st
 }
 
@@ -132,4 +137,6 @@ func writeJSON(path string, v any) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// A failed check is rerun after this long, so a fixed machine or a fresh
+// install takes effect mid-session without probing before every claude.
 var detectRetry = time.Minute
