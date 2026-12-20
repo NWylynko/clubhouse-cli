@@ -208,6 +208,9 @@ func TestUnhealthyDevServerTriggersAFixWithSilentLogs(t *testing.T) {
 		}
 	}
 
+	down = false
+	tick()
+	down = true
 	tick()
 	tick()
 	if *calls != 0 {
