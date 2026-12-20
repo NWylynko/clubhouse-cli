@@ -65,13 +65,26 @@ type sandboxSetup struct {
 	done   chan struct{}
 	failed error
 	hint   bool
+	diag   sandbox.Report
+}
+
+func (s *sandboxSetup) finish(install bool) {
+	go func() {
+		defer close(s.done)
+		if install {
+			ictx, cancel := context.WithTimeout(context.Background(), sandboxInstallBudget)
+			s.failed = installSrt(ictx, session.Home())
+			cancel()
+		}
+		s.diag = diagnoseSandbox(context.Background())
+	}()
 }
 
 func startSandboxSetup(ctx context.Context, cmd *cobra.Command, out io.Writer, interactive bool) *sandboxSetup {
 	s := &sandboxSetup{done: make(chan struct{})}
 	flag, _ := rememberSandboxFlag(cmd)
 	if offer, _ := offerSandbox(ctx); !offer {
-		close(s.done)
+		s.finish(false)
 		return s
 	}
 	home := session.Home()
@@ -87,15 +100,8 @@ func startSandboxSetup(ctx context.Context, cmd *cobra.Command, out io.Writer, i
 	}
 	if d != sandbox.InstallNow {
 		s.hint = remembered == sandbox.NoChoice && !sandbox.Off() && !interactive
-		close(s.done)
-		return s
 	}
-	go func() {
-		defer close(s.done)
-		ictx, cancel := context.WithTimeout(context.Background(), sandboxInstallBudget)
-		defer cancel()
-		s.failed = installSrt(ictx, home)
-	}()
+	s.finish(d == sandbox.InstallNow)
 	return s
 }
 
@@ -114,17 +120,19 @@ func (s *sandboxSetup) report(ctx context.Context, out io.Writer) {
 }
 
 func (s *sandboxSetup) text(ctx context.Context) string {
+	if s == nil {
+		return diagnoseSandbox(ctx).Summary()
+	}
 	s.wait(ctx)
-	text := diagnoseSandbox(ctx).Summary()
-	if s != nil {
-		select {
-		case <-s.done:
-			if s.failed != nil {
-				text = "couldn't install srt: " + s.failed.Error() + "\n" + text
-			}
-		default:
-			text = "srt is still installing; the merge agent uses it once it's in.\n" + text
+	var text string
+	select {
+	case <-s.done:
+		text = s.diag.Summary()
+		if s.failed != nil {
+			text = "couldn't install srt: " + s.failed.Error() + "\n" + text
 		}
+	default:
+		text = "srt is still being set up; the merge agent uses it once it's in."
 	}
 	if s != nil && s.hint && !strings.Contains(text, "--sandbox install") {
 		text += "\nto install it: " + sandbox.InstallHint

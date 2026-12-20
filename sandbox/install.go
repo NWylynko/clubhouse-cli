@@ -143,7 +143,51 @@ func install(ctx context.Context, clubHome string) error {
 	return nil
 }
 
-func Verify(clubHome string) error { return verifyDir(ToolDir(clubHome)) }
+var (
+	verifiedMu sync.Mutex
+	verified   = map[string]string{}
+)
+
+func Verify(clubHome string) error {
+	dir := ToolDir(clubHome)
+	fp := fingerprint(dir)
+	verifiedMu.Lock()
+	ok := fp != "" && verified[dir] == fp
+	verifiedMu.Unlock()
+	if ok {
+		return nil
+	}
+	if err := verifyDir(dir); err != nil {
+		return err
+	}
+	verifiedMu.Lock()
+	verified[dir] = fp
+	verifiedMu.Unlock()
+	return nil
+}
+
+func fingerprint(dir string) string {
+	h := sha256.New()
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		target := ""
+		if d.Type()&fs.ModeSymlink != 0 {
+			target, _ = os.Readlink(p)
+		}
+		fmt.Fprintf(h, "%s\x00%d\x00%d\x00%o\x00%s\n", p, info.Size(), info.ModTime().UnixNano(), info.Mode(), target)
+		return nil
+	})
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
 
 func verifyDir(dir string) error {
 	want := map[string]tarFile{}
