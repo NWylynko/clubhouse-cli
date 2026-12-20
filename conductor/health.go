@@ -2,27 +2,28 @@ package conductor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/canonical"
 	"github.com/nwylynko/clubhouse-cli/controlplane"
+	"github.com/nwylynko/clubhouse-cli/sessionnet"
 )
 
-func HTTPHealth(url string) func(ctx context.Context) error {
-	return HTTPHealthDynamic(func() string { return url })
-}
+var ErrHealthUnknown = errors.New("the dev server's address is not known yet")
 
-func HTTPHealthDynamic(urlFor func() string) func(ctx context.Context) error {
-	client := &http.Client{Timeout: 5 * time.Second}
+func HTTPHealthDynamic(urlFor func(ctx context.Context) string) func(ctx context.Context) error {
+	client := sessionnet.LocalhostAwareClient()
+	client.Timeout = 5 * time.Second
 	return func(ctx context.Context) error {
 		url := ""
 		if urlFor != nil {
-			url = urlFor()
+			url = urlFor(ctx)
 		}
 		if url == "" {
-			return nil
+			return ErrHealthUnknown
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
