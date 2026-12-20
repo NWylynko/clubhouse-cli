@@ -25,6 +25,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.11
+
+### Fixed
+
+- `club box add` no longer warns that the box runs a different version of club when the two match, and `--require-version-match` no longer refuses a box that is on the same version.
+
 ## v1.17.10
 
 ### Fixed
