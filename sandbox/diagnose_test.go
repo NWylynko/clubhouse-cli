@@ -210,9 +210,9 @@ func TestOtherUserNamespaceBlocksAreNamedToo(t *testing.T) {
 		say   []string
 		fix   string
 	}{
-		"max_user_namespaces": {map[string]string{"/proc/sys/user/max_user_namespaces": "0\n"}, []string{"user.max_user_namespaces=0"}, "sudo sysctl -w user.max_user_namespaces="},
+		"max_user_namespaces":       {map[string]string{"/proc/sys/user/max_user_namespaces": "0\n"}, []string{"user.max_user_namespaces=0"}, "sudo sysctl -w user.max_user_namespaces="},
 		"unprivileged_userns_clone": {map[string]string{"/proc/sys/kernel/unprivileged_userns_clone": "0\n"}, []string{"kernel.unprivileged_userns_clone=0"}, "sudo sysctl -w kernel.unprivileged_userns_clone=1"},
-		"a container": {map[string]string{}, []string{"user namespaces", "No permissions to create new namespace"}, "container"},
+		"a container":               {map[string]string{}, []string{"user namespaces", "No permissions to create new namespace"}, "container"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

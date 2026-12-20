@@ -1,0 +1,61 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"runtime"
+	"strings"
+
+	"github.com/nwylynko/clubhouse-cli/joindaemon"
+	"github.com/nwylynko/clubhouse-cli/sandbox"
+	"github.com/nwylynko/clubhouse-cli/session"
+	"github.com/spf13/cobra"
+)
+
+var diagnoseSandbox = func(ctx context.Context) sandbox.Report {
+	return sandbox.Diagnose(ctx, sandbox.Here(session.Home()))
+}
+
+func newDoctorCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "doctor",
+		Short: "Check this machine: its club, its agent CLI, and whether its merge agent runs in a sandbox",
+		Args:  cobra.NoArgs,
+		RunE:  runDoctor,
+	}
+}
+
+func runDoctor(cmd *cobra.Command, _ []string) error {
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	out := cmd.OutOrStdout()
+	fmt.Fprintf(out, "  club      %s (%s/%s)\n", Version, runtime.GOOS, runtime.GOARCH)
+	if h := joindaemon.UsableHarness(ctx); h != "" {
+		fmt.Fprintf(out, "  agent     %s: this machine can run the session's merge agent\n", h)
+	} else {
+		fmt.Fprintf(out, "  agent     none logged in: this machine can't run the session's merge agent\n")
+	}
+	fmt.Fprint(out, labelled("sandbox", diagnoseSandbox(ctx).Summary()))
+	return nil
+}
+
+func sandboxBlock(ctx context.Context, out io.Writer) {
+	fmt.Fprint(out, "\n"+labelled("sandbox", diagnoseSandbox(ctx).Summary()))
+}
+
+func labelled(label, text string) string {
+	pad := strings.Repeat(" ", 10)
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	var b strings.Builder
+	for i, l := range lines {
+		if i == 0 {
+			fmt.Fprintf(&b, "  %-8s  %s\n", label, l)
+		} else {
+			fmt.Fprintf(&b, "  %s%s\n", pad, l)
+		}
+	}
+	return b.String()
+}

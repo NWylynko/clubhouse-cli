@@ -248,6 +248,9 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		if !serveOnly && !r.Conducts() {
 			fmt.Fprintf(out, "\n  conductor off: %s\n", hoststart.NoConductorWarning)
 		}
+		if !serveOnly && cmd.Name() != "_host" {
+			sandboxBlock(ctx, out)
+		}
 
 		if wizard {
 			scaffoldNow(ctx, cmd, out, r.Host, r.PIN, plan)
@@ -477,6 +480,7 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 	log.Infof("work=%s", j.Paths.Work)
 	log.Infof("mirror refreshing every 2s — Ctrl-C to stop (CLUB_LOG=debug for git traces)")
 	fmt.Fprintf(cmd.OutOrStdout(), "joined %s as %s\nwork: %s\n", pin, j.Session.Branch, j.Paths.Work)
+	sandboxBlock(ctx, cmd.OutOrStdout())
 	fmt.Fprintln(cmd.OutOrStdout(), "mirror daemon running — Ctrl-C to stop")
 
 	lv := &leaver{}
