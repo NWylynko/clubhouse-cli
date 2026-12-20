@@ -22,7 +22,9 @@ func newSiteCmd() *cobra.Command {
 			"That site serves main — everyone's merged work, from whichever member\n" +
 			"holds the dev lease. The URL stays the same for the whole session on\n" +
 			"this machine, even when the dev lease moves. It is NOT your branch:\n" +
-			"run `club dev-setup` for that.",
+			"run `club dev-setup` for that.\n\n" +
+			"A project with no dev command (a game, a mobile app, a CLI) has no site:\n" +
+			"club site then says so on stderr, prints nothing on stdout and exits 0.",
 		Args: cobra.NoArgs,
 		RunE: runSiteURL,
 	}
@@ -41,6 +43,15 @@ func runSiteURL(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("no live club for session %s on this machine — the site URL is held by that process, so start it with `club join %s`", pin, pin)
 	}
 	if marker.DevURL == "" {
+		work := marker.WorkTree
+		if work == "" {
+			work = session.ForPin(pin).Work
+		}
+		if runfile.NoDevServer(work) {
+			fmt.Fprintln(cmd.ErrOrStderr(), "this project has no dev server (fine for a game, a mobile app or a CLI), so there is no site URL.\n"+
+				"Run it the way the project runs; `club dev-setup` shows the commands.")
+			return nil
+		}
 		return fmt.Errorf("session %s has no dev server yet — nothing is serving the project. `club monitor` shows what the session is doing", pin)
 	}
 	url := marker.DevURL

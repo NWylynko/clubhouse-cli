@@ -14,6 +14,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/devserver"
 	"github.com/nwylynko/clubhouse-cli/placement"
 	"github.com/nwylynko/clubhouse-cli/reach"
+	"github.com/nwylynko/clubhouse-cli/runfile"
 	"github.com/nwylynko/clubhouse-cli/update"
 )
 
@@ -117,6 +118,7 @@ type Model struct {
 	selectedID string
 
 	devURL string
+	noDev  bool
 }
 
 func New(opt Options) *Model {
@@ -143,6 +145,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyEvents(msg)
 	case DevURLMsg:
 		m.devURL = string(msg)
+		m.noDev = m.devURL == "" && runfile.NoDevServer(m.opt.WorkPath)
 	case LogsMsg:
 		m.applyLogLines(msg)
 	case LogsResetMsg:
@@ -445,6 +448,8 @@ func (m *Model) dashboard() string {
 	}
 	if url := m.devURL; url != "" {
 		fmt.Fprintf(&b, "  site      %s\n", url)
+	} else if m.noDev {
+		fmt.Fprintf(&b, "  site      none (project has no dev server)\n")
 	} else {
 		fmt.Fprintf(&b, "  site      no dev server up yet\n")
 	}
