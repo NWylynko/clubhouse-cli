@@ -216,7 +216,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 			plan: plan, wizard: wizard, once: once, pin: pin, seed: seed, seedURL: seedURL,
 			seedRepo: seedRepo, seedBranch: seedBranch, source: sourceFlags(cmd, seedRepo, seedBranch), thenBox: thenBox,
 			cond: cond, model: modelStr,
-			install: strings.Fields(installCmd), dev: strings.Fields(devCmd),
+			install: devserver.ShellCommand(installCmd), dev: devserver.ShellCommand(devCmd),
 			sandbox: sb,
 		}
 		if wizard {
@@ -225,7 +225,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		return runStart(ctx, cmd, req)
 	}
 
-	startInstall, startDev := strings.Fields(installCmd), strings.Fields(devCmd)
+	startInstall, startDev := devserver.ShellCommand(installCmd), devserver.ShellCommand(devCmd)
 	if wizard {
 		startInstall, startDev = nil, nil
 	}

@@ -272,7 +272,7 @@ Never ask the human to run a git command or surface git to them: club drives git
   after a merge. Do not run them yourself.
 - A destructive database reset or reseed happens only when your intent note contains
   `+"`"+`club:reseed`+"`"+` — never silently.
-- The only `+"`"+`.club/`+"`"+` files you edit are `+"`"+`.club/runtime.env`+"`"+` and `+"`"+`.club/run.json`+"`"+` (`+"`"+`{"install": "…", "dev": "…"}`+"`"+`).
+- The only `+"`"+`.club/`+"`"+` files you edit are `+"`"+`.club/runtime.env`+"`"+` and `+"`"+`.club/run.json`+"`"+` (`+"`"+`{"install": "…", "dev": "…"}`+"`"+`). Each value is a shell command, run with `+"`"+`sh -c`+"`"+` in the work tree, so `+"`"+`&&`+"`"+`, pipes and quotes work.
   Set the brief with `+"`"+`club brief "…"`+"`"+`; never edit `+"`"+`AGENTS.md`+"`"+`, `+"`"+`CLAUDE.md`+"`"+` or the rest of `+"`"+`.club/`+"`"+`: club generates them.
 `, pin)
 }

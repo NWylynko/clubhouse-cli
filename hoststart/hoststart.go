@@ -456,7 +456,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	installCmd := runfile.Resolve(opt.InstallCommand, declared.Install, nil)
 	devCmd := runfile.Resolve(opt.DevCommand, declared.Dev, nil)
 	if len(opt.DevCommand) == 0 && len(declared.Dev) > 0 {
-		log.Infof("dev command from the project itself (%s): %s", runfile.Path, strings.Join(devCmd, " "))
+		log.Infof("dev command from the project itself (%s): %s", runfile.Path, devserver.CommandText(devCmd))
 	} else if len(opt.DevCommand) > 0 || len(opt.InstallCommand) > 0 {
 		if err := runfile.Commit(ctx, host, sbGit.SessionIdentity("club", pin), installCmd, devCmd); err != nil {
 			log.Warnf("could not record %s (whoever runs the dev server next will re-detect): %v", runfile.Path, err)
@@ -631,7 +631,7 @@ func (r *Running) AdoptDeclaredRun(ctx context.Context) error {
 		log = logx.New("serve")
 	}
 	log.Infof("the project now declares its own run commands (%s) — installing and supervising: %s",
-		runfile.Path, strings.Join(declared.Dev, " "))
+		runfile.Path, devserver.CommandText(declared.Dev))
 	return r.StartDev(ctx, runfile.Resolve(r.InstallCommand, declared.Install, nil), declared.Dev)
 }
 
@@ -646,7 +646,7 @@ func (r *Running) StartDev(ctx context.Context, install, dev []string) error {
 			cmd = devserver.DetectInstall(r.Host.Work)
 		}
 		if len(cmd) > 0 {
-			log.Infof("installing deps: %s (in %s)", strings.Join(cmd, " "), r.Host.Work)
+			log.Infof("installing deps: %s (in %s)", devserver.CommandText(cmd), r.Host.Work)
 			if err := devserver.Install(ctx, r.Host.Work, cmd,
 				r.logs.Writer(devserver.StreamStderr, devserver.PhaseInstall)); err != nil {
 				if ctx.Err() != nil {
@@ -666,7 +666,7 @@ func (r *Running) StartDev(ctx context.Context, install, dev []string) error {
 		return nil
 	}
 	if !r.Dev.WaitingForPort() {
-		log.Infof("dev server started: %s (in %s)", strings.Join(dev, " "), r.Host.Work)
+		log.Infof("dev server started: %s (in %s)", devserver.CommandText(dev), r.Host.Work)
 		go watchDevStartup(ctx, r.Dev, dev, r.logs, log)
 	}
 	r.startDevHolder(ctx, log)
@@ -721,7 +721,7 @@ func (r *Running) KeepDevAlive(ctx context.Context, mainAdvanced bool) {
 	if log == nil {
 		log = logx.New("serve")
 	}
-	command := strings.Join(r.Dev.Command, " ")
+	command := devserver.CommandText(r.Dev.Command)
 	lasted := r.Dev.RanFor().Round(time.Millisecond)
 	waited := r.Dev.WaitingForPort()
 	err := r.Dev.Restart(ctx)

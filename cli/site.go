@@ -123,7 +123,7 @@ func devSetupValue(cmd []string) string {
 	if len(cmd) == 0 {
 		return "(none)"
 	}
-	return strings.Join(cmd, " ")
+	return devserver.CommandText(cmd)
 }
 
 func devFromLabel(from string) string {

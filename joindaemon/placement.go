@@ -436,7 +436,7 @@ func (j *Joined) startDev(ctx context.Context) error {
 	j.dev, j.devHolder, j.devRuntime, j.devInstall = sup, holder, rt, install
 	j.mu.Unlock()
 	rt.AnnounceDev(ctx)
-	j.log.Infof("dev server running here: %s", strings.Join(dev, " "))
+	j.log.Infof("dev server running here: %s", devserver.CommandText(dev))
 	return nil
 }
 
@@ -493,11 +493,11 @@ func (j *Joined) keepDevPublished(ctx context.Context) {
 	}
 	waited := sup.WaitingForPort()
 	if err := sup.Restart(context.WithoutCancel(ctx)); err != nil {
-		j.log.Warnf("dev server %q could not be restarted: %v", strings.Join(sup.Command, " "), err)
+		j.log.Warnf("dev server %q could not be restarted: %v", devserver.CommandText(sup.Command), err)
 		return
 	}
 	if !waited {
-		j.log.Infof("dev server %q had exited — restarted it", strings.Join(sup.Command, " "))
+		j.log.Infof("dev server %q had exited — restarted it", devserver.CommandText(sup.Command))
 	}
 	rt.AnnounceDev(ctx)
 }
