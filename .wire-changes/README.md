@@ -9,10 +9,12 @@ Two things read it:
 - **the entry guard** (`go test ./internal/wirechanges/`) — every entry parses,
   and a `breaking` one names a `floor:`;
 - **`make next-version`** (plan 48 step 7) — at tag time it derives the release
-  number from the pending classes, prints the changelog from the sentences
-  *verbatim*, and consuming an entry means deleting it and appending its
-  sentence to `CHANGELOG.md`. The folder is empty on the commit a tag points at,
-  the same way a plan file is deleted once its work ships.
+  number from the pending classes and the `.changes/` note types (an `additive`
+  or `breaking` entry, or a `type: new` note, moves the minor; the major stays
+  at 1), prints the changelog from the sentences *verbatim*, and consuming an
+  entry means deleting it and appending its sentence to `CHANGELOG.md`. The
+  folder is empty on the commit a tag points at, the same way a plan file is
+  deleted once its work ships.
 
 You will usually arrive here because a test stopped you. It stopped you because
 the **wire surface snapshot** (`internal/wiresnapshot/wire-surface.txt`) moved

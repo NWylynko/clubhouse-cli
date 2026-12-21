@@ -3,7 +3,7 @@
 The header this fixture keeps, to prove the newest release lands under it and
 above every older one.
 
-## v1.0.0
+## v0.2.0
 
 ### New
 
