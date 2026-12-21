@@ -15,10 +15,8 @@ const unsandboxed = "the merge agent on this machine runs without a sandbox"
 
 func sandboxReason() string {
 	switch runtime.GOOS {
-	case "linux":
+	case "linux", "darwin":
 		return "Node 22.12"
-	case "darwin":
-		return "macOS"
 	case "windows":
 		return "Windows"
 	}
