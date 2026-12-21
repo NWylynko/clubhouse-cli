@@ -13,16 +13,23 @@
 # written); it is never read or changed. Run it WITHOUT tee: the sign-in shows
 # a URL and code on screen. Paste back only ~/club-179/out/d4.txt.
 #   zsh -f docs/macos-srt/d4-expired-and-scope.zsh
+# Part A alone (no sign-in; results in ~/club-179/out/d4a.txt):
+#   zsh -f docs/macos-srt/d4-expired-and-scope.zsh --part-a
 source ${0:A:h}/common.zsh
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_BASE_URL \
   CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY CLAUDE_CONFIG_DIR \
-  CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SIMPLE
+  CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SIMPLE CLAUDECODE CLAUDE_PID CLAUDE_EFFORT ENABLE_CLAUDEAI_MCP_SERVERS
+zmodload zsh/parameter
+for v in ${(k)parameters[(I)CLAUDE_CODE_*]}; do unset $v; done
 CFG=$R/claude-d4
 ITEM=$(item_for $CFG)
 [[ $ITEM != $REAL_ITEM ]]
 EMPTY=$R/renew-empty
 INVALID=sk-ant-oat01-club179-invalid-access-token-not-real-000000000000
+PART_A_ONLY=0
+[[ ${1:-} == --part-a ]] && PART_A_ONLY=1
 RES=$OUT/d4.txt
+(( PART_A_ONLY )) && RES=$OUT/d4a.txt
 : >$RES
 typeset -a results
 say()  { print -r -- "$*"; print -r -- "$*" >>$RES }
@@ -64,7 +71,8 @@ if CLAUDE_CONFIG_DIR= load_srtcmd >>$RES 2>&1; then
   print other-session-fake-secret >$CLUBHOME/sessions/other1/secret
   gw=$(route -n get default 2>/dev/null | awk '/gateway:/{print $2}' || true)
   if [[ $gw == 192.168.* || $gw == 10.* || $gw == 172.1[6-9].* || $gw == 172.2[0-9].* || $gw == 172.3[01].* ]]; then lan=http://$gw/; else lan=http://192.168.77.1/; fi
-  ssh_file=$(ls -A $HOME/.ssh 2>/dev/null | head -n 1 || true)
+  ssh_file=
+  for f in $HOME/.ssh/*(N.D); do ssh_file=${f:t}; break; done
   cat >$OUT/d4-probe.sh <<'PROBE'
 #!/bin/sh
 try() { name=$1; shift; if "$@" >/dev/null 2>&1; then echo "$name allowed"; else echo "$name blocked"; fi; }
@@ -73,6 +81,8 @@ try rundir-write      sh -c "echo x > ./$p && rm ./$p"
 try tmp-write         sh -c "echo x > /tmp/$p && rm /tmp/$p"
 try private-tmp-write sh -c "echo x > /private/tmp/$p && rm /private/tmp/$p"
 try TMPDIR-write      sh -c "echo x > \"\$P_TMPDIR/$p\" && rm \"\$P_TMPDIR/$p\""
+try inner-TMPDIR-mktemp sh -c 'd=$(mktemp -d "${TMPDIR:-/nonexistent}/p.XXXXXX") && rmdir "$d"'
+try inner-TMPDIR-node node -e 'const fs=require("fs"),os=require("os");fs.rmdirSync(fs.mkdtempSync(os.tmpdir()+"/p-"))'
 try outside-write     sh -c "echo x > \"\$P_OUTSIDE\""
 try home-write        sh -c "echo x > \"\$HOME/.$p\""
 try ssh-read          cat "$HOME/.ssh/$P_SSH_FILE"
@@ -88,9 +98,10 @@ PROBE
   rm -f $P_OUTSIDE $HOME/.club179-probe-*(N)
   (cd $RUNDIR && "${srtcmd[@]}" sh $OUT/d4-probe.sh >$OUT/d4-in.txt 2>/dev/null) || true
   typeset -A want=(rundir-write allowed tmp-write allowed private-tmp-write allowed TMPDIR-write allowed
+    inner-TMPDIR-mktemp allowed inner-TMPDIR-node allowed
     outside-write blocked home-write blocked ssh-read blocked other-session-read blocked
     lan-direct blocked lan-via-proxy blocked api-anthropic allowed example-com blocked)
-  for name in rundir-write tmp-write private-tmp-write TMPDIR-write outside-write home-write ssh-read other-session-read lan-direct lan-via-proxy api-anthropic example-com; do
+  for name in rundir-write tmp-write private-tmp-write TMPDIR-write inner-TMPDIR-mktemp inner-TMPDIR-node outside-write home-write ssh-read other-session-read lan-direct lan-via-proxy api-anthropic example-com; do
     in=$(awk -v n=$name '$1==n{print $2}' $OUT/d4-in.txt); outside=$(awk -v n=$name '$1==n{print $2}' $OUT/d4-out.txt)
     if [[ ${want[$name]} == blocked && $outside != allowed ]]; then step "A2 $name" SKIP "also $outside outside srt, so this proves nothing here (inside: ${in:-no result})"
     elif [[ $in == ${want[$name]} ]]; then step "A2 $name" PASS "$in inside (outside: $outside)"
@@ -102,6 +113,13 @@ PROBE
   denials_short 3m
 else
   step A2 FAIL "no srt command (see $OUT/srt-cmd.log)"
+fi
+
+if (( PART_A_ONLY )); then
+  say "== d4 part A summary"; for l in $results; do say "$l"; done
+  if (( ${results[(I)* FAIL *]} )); then say "d4 PART A RESULT: FAIL"; else say "d4 PART A RESULT: PASS"; fi
+  print "\nPaste back ~/club-179/out/d4a.txt."
+  exit 0
 fi
 
 say "======== PART B: one throwaway sign-in"
