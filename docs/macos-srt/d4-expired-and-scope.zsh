@@ -171,8 +171,10 @@ edit_item() {
       const okExp=Math.abs(o.expiresAt-(Date.now()+Number(process.env.MIN)*60000))<120000;const okRef=typeof o.refreshToken==="string"&&o.refreshToken.length>20;
       console.log(okTok&&okExp&&okRef?"ok":`mismatch token=${okTok} expiry=${okExp} refresh=${okRef}`)})'
 }
+finished=0
 finish() {
-  trap - EXIT INT TERM
+  (( finished )) && return
+  finished=1
   say "== cleanup"
   if [[ -d $CFG ]]; then
     CLAUDE_CONFIG_DIR=$CFG claude auth logout >/dev/null 2>&1 && say "   signed out the throwaway login (outside srt)" || say "   claude auth logout failed or had nothing to do"
