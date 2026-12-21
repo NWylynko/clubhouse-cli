@@ -38,7 +38,7 @@ const pin = "model1"
 var files = []string{"app.txt", "lib.txt"}
 
 type coverage struct {
-	steps, localConflicts, mergerResolves, refusals, handovers, rejoins, hostMoves, drains, stuckMerges int
+	steps, localConflicts, mergerResolves, refusals, handovers, rejoins, hostMoves, drains int
 }
 
 var seen coverage
@@ -180,7 +180,6 @@ func (m *model) syncMember(rt *rapid.T, mb *member) {
 					rt.Fatal(werr)
 				}
 			}
-			m.concludeEmptyMerge(rt, mb)
 			continue
 		}
 		if err != nil {
@@ -195,23 +194,6 @@ func (m *model) syncMember(rt *rapid.T, mb *member) {
 		return
 	}
 	rt.Fatalf("%s sync still conflicted after resolving three times", mb.name)
-}
-
-func (m *model) concludeEmptyMerge(rt *rapid.T, mb *member) {
-	if _, err := os.Stat(filepath.Join(mb.work, ".git", "MERGE_HEAD")); err != nil {
-		return
-	}
-	c := &sbGit.Cmd{Dir: mb.work, Env: mb.id.EnvVars()}
-	if err := c.Run(m.ctx, "add", "-A"); err != nil {
-		rt.Fatal(err)
-	}
-	if status, _ := c.Output(m.ctx, "status", "--porcelain"); strings.TrimSpace(status) != "" {
-		return
-	}
-	seen.stuckMerges++
-	if err := c.Run(m.ctx, "commit", "--no-edit"); err != nil {
-		rt.Fatalf("%s conclude merge: %v", mb.name, err)
-	}
 }
 
 func (m *model) sync(rt *rapid.T) { m.syncMember(rt, m.pick(rt)) }
