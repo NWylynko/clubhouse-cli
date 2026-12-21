@@ -2,6 +2,7 @@ package joindaemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	neturl "net/url"
@@ -155,6 +156,9 @@ func (j *Joined) serveGit(ctx context.Context) error {
 	host.Srv.LogsSince = logs.Since
 	host.Srv.LogsSubscribe = logs.Subscribe
 	url, err := host.StartServer()
+	if err != nil && sessNet != nil && errors.Is(err, sessionnet.ErrHolderBusy) {
+		url, err = hoststart.WaitForIncumbentToStandDown(ctx, j.log, controlplane.ServiceGit, host.StartServer, j.standDownBound())
+	}
 	if err != nil {
 		_ = host.Close(ctx)
 		return fmt.Errorf("serve git: %w", err)
@@ -183,6 +187,13 @@ func (j *Joined) serveGit(ctx context.Context) error {
 	j.startDurableMirror(ctx)
 	j.log.Infof("serving git for %s from %s — %s", pin, host.Bare, url)
 	return nil
+}
+
+func (j *Joined) standDownBound() time.Duration {
+	if j.incumbentBound > 0 {
+		return j.incumbentBound
+	}
+	return time.Duration(controlplane.DefaultLeaseTTL) * time.Second
 }
 
 func (j *Joined) newMechanicalMerger(ctx context.Context) *conductor.Merger {

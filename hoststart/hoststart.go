@@ -357,7 +357,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	}
 	gitURL, err := host.StartServer()
 	if err != nil && opt.Takeover && sessNet != nil && errors.Is(err, sessionnet.ErrHolderBusy) {
-		gitURL, err = waitForIncumbentToStandDown(ctx, log, host, time.Duration(controlplane.DefaultLeaseTTL)*time.Second)
+		gitURL, err = WaitForIncumbentToStandDown(ctx, log, "git", host.StartServer, time.Duration(controlplane.DefaultLeaseTTL)*time.Second)
 	}
 	if err != nil {
 		_ = host.Close(ctx)
@@ -1456,25 +1456,38 @@ func sessionNetFor(ctx context.Context, sess controlplane.Session, bind string, 
 	}, nil
 }
 
-func waitForIncumbentToStandDown(ctx context.Context, log *logx.Logger, host *canonical.Host, bound time.Duration) (string, error) {
-	log.Infof("the previous git holder is still registered — waiting for it to stand down (up to %s)", bound)
+func WaitForIncumbentToStandDown(ctx context.Context, log *logx.Logger, service string, start func() (string, error), bound time.Duration) (string, error) {
 	deadline := time.Now().Add(bound)
+	if d, ok := ctx.Deadline(); ok && d.Add(-standDownMargin).Before(deadline) {
+		deadline = d.Add(-standDownMargin)
+		bound = time.Until(deadline).Round(time.Second)
+	}
+	log.Infof("the previous %s holder is still registered — waiting for it to stand down (up to %s)", service, bound)
 	for {
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(500 * time.Millisecond):
+			return "", fmt.Errorf("stopped waiting for the previous %s holder to stand down: %w", service, ctx.Err())
+		case <-time.After(standDownPoll):
 		}
-		url, err := host.StartServer()
+		url, err := start()
 		if err == nil {
-			log.Infof("the previous git holder stood down — serving")
+			log.Infof("the previous %s holder stood down — serving", service)
 			return url, nil
 		}
-		if !errors.Is(err, sessionnet.ErrHolderBusy) || time.Now().After(deadline) {
+		if !errors.Is(err, sessionnet.ErrHolderBusy) {
 			return "", err
+		}
+		if time.Now().After(deadline) {
+			log.Warnf("the previous %s holder is still registered after %s — giving up", service, bound)
+			return "", fmt.Errorf("the previous %s holder did not stand down within %s: %w", service, bound, err)
 		}
 	}
 }
+
+const (
+	standDownPoll   = 500 * time.Millisecond
+	standDownMargin = 5 * time.Second
+)
 
 func DirectIsPublishable(bind string) bool {
 	if netbind.DirectSuppressed() {
