@@ -28,6 +28,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.16
+
+### Fixed
+
+- When the session's git moved and the old host was slow to let go, git could be left with nobody serving it, so nobody could sync until someone restarted. Now another member picks it up on its own as soon as the old host has let go.
+
 ## v1.17.15
 
 ### Fixed
