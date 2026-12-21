@@ -279,10 +279,14 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 			j.Placement.Outbox = j.Outbox
 		}
 	}
-	go j.mirrorLoop()
-	go j.fleetLoop()
+	j.startLoops()
 	log.Infof("member daemon running for %s (branch %s)", opt.PIN, branch)
 	return j, nil
+}
+
+func (j *Joined) startLoops() {
+	go j.mirrorLoop()
+	go j.fleetLoop()
 }
 
 func (j *Joined) mirrorLoop() {
