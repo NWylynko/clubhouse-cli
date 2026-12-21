@@ -595,7 +595,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 			r.Placement.Outbox = r.Outbox
 		}
 	}
-	go r.heartbeat(ctx, logs)
+	r.startHeartbeat(ctx, logs)
 	if opt.BoxBoot {
 		r.startExecHolder(ctx, log)
 		if telemetry.BoxManaged() {
@@ -838,6 +838,10 @@ func (e *mirrorNotRecordedError) Error() string {
 }
 
 func (e *mirrorNotRecordedError) Unwrap() error { return e.err }
+
+func (r *Running) startHeartbeat(ctx context.Context, logs *devserver.LogBuffer) {
+	go r.heartbeat(ctx, logs)
+}
 
 func (r *Running) heartbeat(ctx context.Context, logs *devserver.LogBuffer) {
 	t := time.NewTicker(controlplane.MemberCycle)
