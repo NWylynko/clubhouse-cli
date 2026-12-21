@@ -53,6 +53,8 @@ type Joined struct {
 
 	conductsElsewhereInThisProcess bool
 
+	incumbentBound time.Duration
+
 	mirrorMu sync.Mutex
 
 	mu          sync.Mutex
@@ -309,9 +311,7 @@ func (j *Joined) mirrorLoop() {
 				if e.Kind == controlplane.EventSessionEnded {
 					j.log.Warnf("%s ended session %s", payloadName(e), j.Session.PIN)
 				}
-				if e.Kind == "host.takeover" {
-					j.standDownWhatWasTaken()
-				}
+				j.standDownIfMoved(e)
 				if r, ok := controlplane.MergeRefusalOf(e); ok &&
 					(r.Branch == j.Session.Branch || r.Reason == controlplane.RefusedMarkersOnMain) {
 					j.log.Warnf("%s", r.Line())
@@ -458,6 +458,21 @@ func (j *Joined) followHost(ctx context.Context, mirror string, id sbGit.Identit
 	case pushed:
 		j.log.Debugf("offered %s to the new git host", j.Session.Branch)
 	}
+}
+
+func (j *Joined) standDownIfMoved(e controlplane.Event) {
+	if e.Kind == "host.takeover" || j.handedAway(e) {
+		j.standDownWhatWasTaken()
+	}
+}
+
+func (j *Joined) handedAway(e controlplane.Event) bool {
+	if e.Kind != "lease.handover" || j.Placement == nil {
+		return false
+	}
+	service, _ := e.Payload["service"].(string)
+	to, _ := e.Payload["memberId"].(string)
+	return service != "" && to != j.MemberID && j.Placement.HoldsService(service)
 }
 
 func (j *Joined) standDownWhatWasTaken() {
