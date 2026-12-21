@@ -14,7 +14,7 @@ import (
 
 // CLUB_SRT_PRINT=<file> writes the conductor's real srt command for claude,
 // one argument per line, up to (not including) the command srt runs. Used by
-// docs/macos-srt-runbook.md to run commands under exactly these settings.
+// the docs/macos-srt/ scripts to run commands under exactly these settings.
 func TestPrintTheConductorsSrtCommand(t *testing.T) {
 	out := os.Getenv("CLUB_SRT_PRINT")
 	if out == "" {

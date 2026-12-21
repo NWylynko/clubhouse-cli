@@ -94,6 +94,7 @@ func inSandbox(name harness.Name, bin string, args []string, dir string, scaffol
 	spec := sandbox.Spec{
 		Srt: st.Srt, Home: home, ClubHome: clubHome, RunDir: dir,
 		ConfigDir: sandbox.ClaudeConfigDir(home), TempDirs: sandbox.TempDirs(), Scaffold: scaffold,
+		OwnTmp: sandboxGOOS == "darwin",
 	}
 	wbin, wargs, err := sandbox.Wrap(spec, sandbox.ClaudeSettings(spec), bin, args)
 	if err != nil {

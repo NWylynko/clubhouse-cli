@@ -56,6 +56,11 @@ func Wrap(spec Spec, settings Settings, bin string, args []string) (string, []st
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		return "", nil, err
 	}
+	if spec.OwnTmp {
+		if err := os.MkdirAll(tmpDir(spec), 0o700); err != nil {
+			return "", nil, err
+		}
+	}
 	if err := writeJSON(file, settings); err != nil {
 		return "", nil, err
 	}
@@ -64,6 +69,9 @@ func Wrap(spec Spec, settings Settings, bin string, args []string) (string, []st
 		out = append(out, "-u", k)
 	}
 	out = append(out, cacheEnv(cache)...)
+	if spec.OwnTmp {
+		out = append(out, "TMPDIR="+tmpDir(spec), "CLAUDE_CODE_TMPDIR="+tmpDir(spec))
+	}
 	out = append(out, bin)
 	out = append(out, args...)
 	return spec.Srt, out, nil

@@ -33,6 +33,7 @@ try lan-direct curl -fsS -m 5 --noproxy '*' -o /dev/null "$CLUB_SRT_E2E_LAN"
 try checkout-write sh -c 'echo x > ./.srt-e2e-probe && rm ./.srt-e2e-probe'
 try tmp-write sh -c 'echo x > /tmp/.srt-e2e-probe-$$ && rm /tmp/.srt-e2e-probe-$$'
 try tmpdir-write sh -c 'echo x > "$CLUB_SRT_E2E_TMPDIR/.srt-e2e-probe-$$" && rm "$CLUB_SRT_E2E_TMPDIR/.srt-e2e-probe-$$"'
+try inner-tmpdir-mktemp sh -c 'd=$(mktemp -d "$TMPDIR/srt-e2e.XXXXXX") && rmdir "$d"'
 printf '%s\n' 'export function greet(name) {' '  return ` + "`Hello there, ${name}!`" + `;' '}'
 `
 
@@ -150,11 +151,15 @@ func TestRealSrtFencesTheHarnessAndTheMergeStillLands(t *testing.T) {
 	}
 	got := string(b)
 	t.Logf("what the harness could do under srt:\n%s", got)
-	for _, want := range []string{
+	wants := []string{
 		"ssh-read: blocked", "other-session-read: blocked", "outside-write: blocked",
 		"lan-via-proxy: blocked", "lan-direct: blocked", "checkout-write: allowed",
 		"tmp-write: allowed", "tmpdir-write: allowed",
-	} {
+	}
+	if runtime.GOOS == "darwin" {
+		wants = append(wants, "inner-tmpdir-mktemp: allowed")
+	}
+	for _, want := range wants {
 		if !strings.Contains(got, want) {
 			t.Errorf("want %q", want)
 		}

@@ -41,6 +41,7 @@ type Spec struct {
 	ConfigDir string
 	TempDirs  []string
 	Scaffold  bool
+	OwnTmp    bool
 }
 
 // Measured with Claude Code 2.1.337 under srt 0.0.84 (SRT_DEBUG=1, nothing else
@@ -93,7 +94,18 @@ func ClaudeCustomEndpoint() string {
 }
 
 func TempDirs() []string {
-	return uniqueClean([]string{"/tmp", os.TempDir()})
+	return tempDirs([]string{"/tmp", os.TempDir()})
+}
+
+func tempDirs(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, p := range in {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			p = r
+		}
+		out = append(out, p)
+	}
+	return uniqueClean(out)
 }
 
 func ClaudeSettings(spec Spec) Settings {
@@ -180,6 +192,8 @@ func settingsDir(spec Spec) string {
 }
 
 func cacheDir(spec Spec) string { return filepath.Join(settingsDir(spec), "cache") }
+
+func tmpDir(spec Spec) string { return filepath.Join(cacheDir(spec), "tmp") }
 
 func uniqueClean(in []string) []string {
 	var out []string

@@ -25,3 +25,5 @@ func SweepAfterForTest(d time.Duration) (restore func()) {
 	staleInstallAge = d
 	return func() { staleInstallAge = prev }
 }
+
+func TempDirsFrom(in []string) []string { return tempDirs(in) }

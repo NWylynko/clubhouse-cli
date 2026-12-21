@@ -363,3 +363,66 @@ func within(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
+
+func TestTempDirsAreListedResolvedBecauseSrtKeepsABareSymlinkAsIs(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "tmp")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	realResolved, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(real, "not-there")
+	if got := sandbox.TempDirsFrom([]string{link, missing, realResolved}); !slices.Equal(got, []string{realResolved, missing}) {
+		t.Fatalf("got %q, want the symlink resolved, a missing path kept, and no duplicate", got)
+	}
+	for _, p := range sandbox.TempDirs() {
+		if r, err := filepath.EvalSymlinks(p); err == nil && r != p {
+			t.Fatalf("TempDirs lists %s, a symlink to %s", p, r)
+		}
+	}
+}
+
+func TestWithItsOwnTmpTheHarnessGetsATempFolderItCanWrite(t *testing.T) {
+	l := newLayout(t)
+	spec := l.spec()
+	spec.Srt = filepath.Join(l.home, "bin", "srt")
+	_, args, err := sandbox.Wrap(spec, sandbox.ClaudeSettings(spec), "claude", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range args {
+		if strings.HasPrefix(a, "TMPDIR=") || strings.HasPrefix(a, "CLAUDE_CODE_TMPDIR=") {
+			t.Fatalf("without OwnTmp, srt's TMPDIR is left alone: %q", args)
+		}
+	}
+	spec.OwnTmp = true
+	_, args, err = sandbox.Wrap(spec, sandbox.ClaudeSettings(spec), "claude", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tmp string
+	for _, a := range args {
+		if v, ok := strings.CutPrefix(a, "TMPDIR="); ok {
+			tmp = v
+		}
+	}
+	if tmp == "" || !slices.Contains(args, "CLAUDE_CODE_TMPDIR="+tmp) {
+		t.Fatalf("want TMPDIR and CLAUDE_CODE_TMPDIR set to one folder: %q", args)
+	}
+	if info, err := os.Stat(tmp); err != nil || !info.IsDir() {
+		t.Fatalf("%s must exist before the run: %v", tmp, err)
+	}
+	if !within(tmp, l.clubHome) {
+		t.Fatalf("%s should be club's own folder", tmp)
+	}
+	writable := false
+	for _, w := range sandbox.ClaudeSettings(spec).Filesystem.AllowWrite {
+		writable = writable || within(tmp, w.Path)
+	}
+	if !writable {
+		t.Fatalf("%s is not writable from inside", tmp)
+	}
+}

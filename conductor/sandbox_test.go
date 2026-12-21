@@ -157,6 +157,11 @@ func TestWithSrtTheConductorRunsClaudeInsideIt(t *testing.T) {
 			t.Fatalf("settings are missing %s:\n%s", want, b)
 		}
 	}
+	for _, a := range args[:at] {
+		if strings.HasPrefix(a, "TMPDIR=") || strings.HasPrefix(a, "CLAUDE_CODE_TMPDIR=") {
+			t.Fatalf("on Linux srt's own TMPDIR is left as it was: %q", args)
+		}
+	}
 }
 
 func TestSrtThatCannotSandboxHereLeavesClaudeAsBefore(t *testing.T) {
@@ -266,6 +271,10 @@ func TestOnMacOSTheConductorRunsClaudeInsideSrt(t *testing.T) {
 		if strings.Contains(l, "isn't verified") {
 			t.Fatalf("macOS is covered now, but the conductor said %q", l)
 		}
+	}
+	tmp := filepath.Join(w.clubHome, "sandbox", "sbx001", "cache", "tmp")
+	if !slices.Contains(args, "TMPDIR="+tmp) || !slices.Contains(args, "CLAUDE_CODE_TMPDIR="+tmp) {
+		t.Fatalf("on macOS claude gets club's own temp folder %s inside srt: %q", tmp, args)
 	}
 }
 
