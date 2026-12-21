@@ -57,6 +57,6 @@ print "== K6 other Seatbelt refusals for security(...) since K1"
 
 print "== K7 delete the throwaway keychain"
 security delete-keychain $KC && print "K7 deleted ${KC/#$HOME/~}"
-rm -f $KC $KC.sb-* 2>/dev/null || true
+rm -f $KC $KC.sb-*(N) 2>/dev/null || true
 restore_list
 print "== K8 after: default keychain $(security default-keychain -d user | sed -E "s#$HOME#~#g; s/^ +//"); search list:"; kclist
