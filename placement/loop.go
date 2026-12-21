@@ -10,6 +10,7 @@ import (
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/sessionnet"
 )
 
 var log = logx.New("placement")
@@ -122,22 +123,6 @@ func (l *Loop) noteStartFailure(service, fingerprint, reason string) bool {
 	return was.reason != reason
 }
 
-type transientError struct{ error }
-
-func (e transientError) Unwrap() error { return e.error }
-
-func Transient(err error) error {
-	if err == nil {
-		return nil
-	}
-	return transientError{err}
-}
-
-func isTransient(err error) bool {
-	var t transientError
-	return errors.As(err, &t)
-}
-
 func (l *Loop) Retry(service string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -220,7 +205,7 @@ func (l *Loop) take(ctx context.Context, service, fingerprint, why string) error
 	if l.Start != nil {
 		if err := l.Start(ctx, service); err != nil {
 			reason := oneLine(err)
-			if isTransient(err) {
+			if errors.Is(err, sessionnet.ErrHolderBusy) {
 				fingerprint = ""
 			}
 			if l.noteStartFailure(service, fingerprint, reason) {

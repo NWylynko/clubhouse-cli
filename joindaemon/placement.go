@@ -51,14 +51,6 @@ func (j *Joined) newPlacementLoop() *placement.Loop {
 }
 
 func (j *Joined) startService(ctx context.Context, service string) error {
-	err := j.startServiceOnce(ctx, service)
-	if errors.Is(err, sessionnet.ErrHolderBusy) {
-		return placement.Transient(err)
-	}
-	return err
-}
-
-func (j *Joined) startServiceOnce(ctx context.Context, service string) error {
 	switch service {
 	case controlplane.ServiceGit:
 		return j.serveGit(ctx)
