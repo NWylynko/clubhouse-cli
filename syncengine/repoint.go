@@ -129,10 +129,29 @@ func CatchUp(ctx context.Context, fromURL, toURL string) error {
 	if err := sbGit.Run(ctx, "", "clone", "--bare", fromURL, bare); err != nil {
 		return fmt.Errorf("catch-up clone: %w", err)
 	}
-	if err := sbGit.Run(ctx, bare, "push", toURL, "+refs/heads/main:refs/heads/main"); err != nil {
+	if err := sbGit.Run(ctx, bare, "push", toURL, "+refs/heads/main:refs/heads/main", clientRefspec); err != nil {
 		return fmt.Errorf("catch-up push main: %w", err)
 	}
 	return nil
+}
+
+const clientRefspec = "+refs/heads/client/*:refs/heads/client/*"
+
+func RefreshMirror(ctx context.Context, mirror string) error {
+	return sbGit.Run(ctx, mirror, "fetch", "--quiet", "origin", "+refs/heads/main:refs/heads/main", clientRefspec)
+}
+
+func OfferBranch(ctx context.Context, work, branch string) (pushed bool, err error) {
+	if err := sbGit.Run(ctx, work, "fetch", "--quiet", "origin", "refs/heads/main"); err != nil {
+		return false, fmt.Errorf("read the new host's main: %w", err)
+	}
+	if sbGit.Run(ctx, work, "merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD") == nil {
+		return false, nil
+	}
+	if err := sbGit.Run(ctx, work, "push", "--quiet", "origin", "HEAD:refs/heads/"+branch); err != nil {
+		return false, fmt.Errorf("offer %s to the new host: %w", branch, err)
+	}
+	return true, nil
 }
 
 func LoadCursors(path string) Cursors {
