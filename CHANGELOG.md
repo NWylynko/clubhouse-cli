@@ -25,6 +25,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.14
+
+### Fixed
+
+- Work you synced just before the session's host changed now reaches main, even if you had already left. Before, it could stay off main until you synced again, and someone who rejoined after a host change could start from an out-of-date copy of their own work.
+
 ## v1.17.13
 
 ### Fixed
