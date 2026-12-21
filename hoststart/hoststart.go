@@ -158,6 +158,7 @@ type Running struct {
 	logs              *devserver.LogBuffer
 	log               *logx.Logger
 	stopHB            chan struct{}
+	heartbeats        sync.WaitGroup
 	demoted           chan struct{}
 	stopReason        atomic.Value
 	Outbox            *controlplane.Outbox
@@ -840,7 +841,11 @@ func (e *mirrorNotRecordedError) Error() string {
 func (e *mirrorNotRecordedError) Unwrap() error { return e.err }
 
 func (r *Running) startHeartbeat(ctx context.Context, logs *devserver.LogBuffer) {
-	go r.heartbeat(ctx, logs)
+	r.heartbeats.Add(1)
+	go func() {
+		defer r.heartbeats.Done()
+		r.heartbeat(ctx, logs)
+	}()
 }
 
 func (r *Running) heartbeat(ctx context.Context, logs *devserver.LogBuffer) {
@@ -1031,6 +1036,7 @@ func (r *Running) Close(ctx context.Context) error {
 	default:
 		close(r.stopHB)
 	}
+	r.heartbeats.Wait()
 	if r.Control != nil {
 		r.Control.CloseWatch(r.PIN)
 		r.Control.UnregisterOutbox(r.PIN)

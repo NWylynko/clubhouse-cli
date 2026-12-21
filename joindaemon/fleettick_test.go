@@ -16,7 +16,11 @@ func TestFleetTickIsNotBoundedByTheMirrorLoopsDeadline(t *testing.T) {
 	probe := &deadlineProbe{seen: make(chan time.Duration, 1)}
 	j.fleet = &conductor.Fleet{Roles: []conductor.Role{probe}}
 
-	go j.fleetLoop()
+	j.loops.Add(1)
+	go func() {
+		defer j.loops.Done()
+		j.fleetLoop()
+	}()
 
 	select {
 	case budget := <-probe.seen:
