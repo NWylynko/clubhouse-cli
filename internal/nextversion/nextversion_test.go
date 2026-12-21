@@ -19,8 +19,8 @@ const repoRoot = "../.."
 func TestAFixtureLedgerDerivesThePinnedVersionAndPageByteForByte(t *testing.T) {
 	rel := loadFixture(t, "ledger-mixed", "v0.1.0")
 
-	if rel.Next != "v1.0.0" {
-		t.Fatalf("derived %q from a ledger holding a breaking entry, want v1.0.0", rel.Next)
+	if rel.Next != "v0.2.0" {
+		t.Fatalf("derived %q from a ledger holding a breaking entry and a New note, want v0.2.0", rel.Next)
 	}
 	var out bytes.Buffer
 	if err := nextversion.RenderNextVersion(&out, rel); err != nil {
@@ -45,7 +45,7 @@ func TestAnEmptyLedgerDerivesAPatchAndSaysWhy(t *testing.T) {
 	assertGolden(t, "empty-print.txt", out.String())
 }
 
-func TestTheBumpIsMaxClassOverThePendingEntries(t *testing.T) {
+func TestTheWireAloneBumpsTheMinorOrThePatchAndNeverTheMajor(t *testing.T) {
 	breaking := wirechanges.Entry{File: ".wire-changes/b.md", Slug: "b", Class: wirechanges.ClassBreaking, Floor: "v1.4.0", Sentence: "An old client is refused."}
 	additive := wirechanges.Entry{File: ".wire-changes/a.md", Slug: "a", Class: wirechanges.ClassAdditive, Sentence: "An old client keeps working."}
 	patch := wirechanges.Entry{File: ".wire-changes/p.md", Slug: "p", Class: wirechanges.ClassPatch, Sentence: "An old client sees no difference."}
@@ -59,14 +59,14 @@ func TestTheBumpIsMaxClassOverThePendingEntries(t *testing.T) {
 		{"empty ledger is a patch", "v0.1.0", nil, "v0.1.1"},
 		{"patch only", "v0.1.0", []wirechanges.Entry{patch, patch}, "v0.1.1"},
 		{"additive beats patch", "v0.1.0", []wirechanges.Entry{patch, additive}, "v0.2.0"},
-		{"breaking beats everything", "v0.1.0", []wirechanges.Entry{patch, additive, breaking}, "v1.0.0"},
+		{"breaking is a minor too", "v0.1.0", []wirechanges.Entry{patch, additive, breaking}, "v0.2.0"},
 		{"a minor resets the patch", "v0.4.7", []wirechanges.Entry{additive}, "v0.5.0"},
-		{"a major resets both", "v0.4.7", []wirechanges.Entry{breaking}, "v1.0.0"},
-		{"past 1.0 the major still just moves", "v1.9.9", []wirechanges.Entry{breaking}, "v2.0.0"},
+		{"breaking resets the patch", "v0.4.7", []wirechanges.Entry{breaking}, "v0.5.0"},
+		{"past 1.0 breaking leaves the major alone", "v1.9.9", []wirechanges.Entry{breaking}, "v1.10.0"},
 		{"a marketing jump is just the last tag", "v3.0.0", []wirechanges.Entry{additive}, "v3.1.0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := nextversion.DeriveNextVersion(tc.lastTag, tc.entries)
+			got, err := nextversion.DeriveNextVersion(tc.lastTag, nextversion.DecideBump(nil, tc.entries))
 			if err != nil {
 				t.Fatalf("derive: %v", err)
 			}
@@ -84,7 +84,7 @@ func TestAnUnbumpableLastTagFailsNamingTheTag(t *testing.T) {
 		{"two components", "v1.4"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := nextversion.DeriveNextVersion(tc.lastTag, nil)
+			_, err := nextversion.DeriveNextVersion(tc.lastTag, nextversion.Bump{})
 			if err == nil {
 				t.Fatalf("%q derived a version — a tag the tool cannot read has to stop it", tc.lastTag)
 			}
@@ -271,7 +271,11 @@ func TestTheRealLedgerAlwaysDerivesARelease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("this repo's pending ledger does not parse — `make next-version` would fail on it:\n\n%v", err)
 	}
-	next, err := nextversion.DeriveNextVersion("v0.1.0", entries)
+	notes, err := releasenotes.LoadPending(repoRoot)
+	if err != nil {
+		t.Fatalf("this repo's pending notes do not parse — `make next-version` would fail on them:\n\n%v", err)
+	}
+	next, err := nextversion.DeriveNextVersion("v0.1.0", nextversion.DecideBump(notes, entries))
 	if err != nil {
 		t.Fatalf("derive from this repo's ledger: %v", err)
 	}

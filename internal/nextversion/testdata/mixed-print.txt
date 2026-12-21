@@ -7,9 +7,10 @@ Nothing here ran: this tool never tags and never pushes, the same way
   last tag       v0.1.0
   release notes  3 — 1 new, 1 improved, 1 fixed
   pending        3 entries — 1 breaking, 1 additive, 1 patch
-  next version   v1.0.0
-  why            a `breaking` entry is pending — an already-installed client
-                 stops working, so the major moves.
+  next version   v0.2.0
+  bump           minor: 1 New note, 1 breaking wire entry, 1 additive wire entry
+  why            something new for users, or a wire change an old client can see,
+                 moves the minor. The major stays at 1.
 
 ## The changelog
 
@@ -19,7 +20,7 @@ deletes the files they came from. The GitHub release shows the notes, without
 the wire sentences, plus the install line.
 
 ```markdown
-## v1.0.0
+## v0.2.0
 
 ### New
 
@@ -53,14 +54,14 @@ whose CHANGELOG.md already says what shipped and whose ledgers are empty.
 
 ```sh
 make next-version-consume
-git add -A && git commit -m "release v1.0.0"
-git tag -a v1.0.0 -m "v1.0.0"
+git add -A && git commit -m "release v0.2.0"
+git tag -a v0.2.0 -m "v0.2.0"
 git push origin main --follow-tags
 ```
 
-The number is derived, not decided: it is max(class) over the pending entries,
-and an empty ledger is a patch because a release changes more than the wire. It
+The number is derived, not decided: a `type: new` note or an additive or breaking
+wire entry moves the minor, anything else the patch, and the major stays at 1. It
 is still a suggestion — tag something else if a release needs a number for a
-reason the wire cannot see, and the next derivation reads whatever tag it finds.
-If you do, rename the `## v1.0.0` heading in CHANGELOG.md to that tag before you
+reason the ledgers cannot see, and the next derivation reads whatever tag it finds.
+If you do, rename the `## v0.2.0` heading in CHANGELOG.md to that tag before you
 commit: the GitHub release text is read from the section named after the tag.

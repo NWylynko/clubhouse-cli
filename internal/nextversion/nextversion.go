@@ -19,6 +19,7 @@ const ChangelogPath = "CHANGELOG.md"
 type Release struct {
 	LastTag string
 	Next    string
+	Bump    Bump
 	Notes   []releasenotes.Note
 	Entries []wirechanges.Entry
 }
@@ -68,7 +69,35 @@ func PreviousTag(ctx context.Context, root, tag string) string {
 	return strings.TrimSpace(out)
 }
 
-func DeriveNextVersion(lastTag string, entries []wirechanges.Entry) (string, error) {
+type Bump struct {
+	Minor  bool
+	Reason string
+}
+
+func DecideBump(notes []releasenotes.Note, entries []wirechanges.Entry) Bump {
+	var why []string
+	if n := len(releasenotes.ByType(notes, releasenotes.TypeNew)); n > 0 {
+		why = append(why, count(n, "New note", "New notes"))
+	}
+	for _, class := range []string{wirechanges.ClassBreaking, wirechanges.ClassAdditive} {
+		if n := len(byClass(entries, class)); n > 0 {
+			why = append(why, count(n, class+" wire entry", class+" wire entries"))
+		}
+	}
+	if len(why) == 0 {
+		return Bump{Reason: "patch"}
+	}
+	return Bump{Minor: true, Reason: "minor: " + strings.Join(why, ", ")}
+}
+
+func count(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+func DeriveNextVersion(lastTag string, bump Bump) (string, error) {
 	if lastTag == "" {
 		return "", fmt.Errorf("no last tag to bump — the next version is derived from the one before it, written vX.Y.Z")
 	}
@@ -82,23 +111,10 @@ func DeriveNextVersion(lastTag string, entries []wirechanges.Entry) (string, err
 	minor, _ := strconv.Atoi(m[2])
 	patch, _ := strconv.Atoi(m[3])
 
-	switch LargestClass(entries) {
-	case wirechanges.ClassBreaking:
-		return fmt.Sprintf("v%d.0.0", major+1), nil
-	case wirechanges.ClassAdditive:
+	if bump.Minor {
 		return fmt.Sprintf("v%d.%d.0", major, minor+1), nil
-	default:
-		return fmt.Sprintf("v%d.%d.%d", major, minor, patch+1), nil
 	}
-}
-
-func LargestClass(entries []wirechanges.Entry) string {
-	for _, class := range wirechanges.Classes {
-		if len(byClass(entries, class)) > 0 {
-			return class
-		}
-	}
-	return wirechanges.ClassPatch
+	return fmt.Sprintf("v%d.%d.%d", major, minor, patch+1), nil
 }
 
 func LoadRelease(ctx context.Context, root, lastTag string) (Release, error) {
@@ -110,11 +126,12 @@ func LoadRelease(ctx context.Context, root, lastTag string) (Release, error) {
 	if err != nil {
 		return Release{}, err
 	}
-	next, err := DeriveNextVersion(lastTag, entries)
+	bump := DecideBump(notes, entries)
+	next, err := DeriveNextVersion(lastTag, bump)
 	if err != nil {
 		return Release{}, err
 	}
-	return Release{LastTag: lastTag, Next: next, Notes: notes, Entries: entries}, nil
+	return Release{LastTag: lastTag, Next: next, Bump: bump, Notes: notes, Entries: entries}, nil
 }
 
 func ChangelogBlock(version string, notes []releasenotes.Note, entries []wirechanges.Entry) string {

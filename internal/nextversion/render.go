@@ -22,7 +22,8 @@ func RenderNextVersion(w io.Writer, rel Release) error {
 	p("  release notes  %s", notesSummary(rel.Notes))
 	p("  pending        %s", pendingSummary(rel.Entries))
 	p("  next version   %s", rel.Next)
-	first, second := whyLines(rel.Entries)
+	p("  bump           %s", rel.Bump.Reason)
+	first, second := whyLines(rel.Bump)
 	p("  why            %s", first)
 	p("                 %s", second)
 	p("")
@@ -55,10 +56,10 @@ func RenderNextVersion(w io.Writer, rel Release) error {
 	p("git push origin main --follow-tags")
 	p("```")
 	p("")
-	p("The number is derived, not decided: it is max(class) over the pending entries,")
-	p("and an empty ledger is a patch because a release changes more than the wire. It")
+	p("The number is derived, not decided: a `type: new` note or an additive or breaking")
+	p("wire entry moves the minor, anything else the patch, and the major stays at 1. It")
 	p("is still a suggestion — tag something else if a release needs a number for a")
-	p("reason the wire cannot see, and the next derivation reads whatever tag it finds.")
+	p("reason the ledgers cannot see, and the next derivation reads whatever tag it finds.")
 	p("If you do, rename the `## %s` heading in CHANGELOG.md to that tag before you", rel.Next)
 	p("commit: the GitHub release text is read from the section named after the tag.")
 	return nil
@@ -94,20 +95,11 @@ func pendingSummary(entries []wirechanges.Entry) string {
 	return fmt.Sprintf("%d %s — %s", len(entries), noun, strings.Join(parts, ", "))
 }
 
-func whyLines(entries []wirechanges.Entry) (string, string) {
-	if len(entries) == 0 {
-		return "the ledger is empty — the wire did not move, and a release",
-			"changes more than the wire, so the patch moves."
+func whyLines(bump Bump) (string, string) {
+	if bump.Minor {
+		return "something new for users, or a wire change an old client can see,",
+			"moves the minor. The major stays at 1."
 	}
-	switch LargestClass(entries) {
-	case wirechanges.ClassBreaking:
-		return "a `breaking` entry is pending — an already-installed client",
-			"stops working, so the major moves."
-	case wirechanges.ClassAdditive:
-		return "the largest pending class is `additive` — no already-installed",
-			"client breaks, so the minor moves."
-	default:
-		return "every pending entry is `patch` — nothing an already-installed",
-			"client can observe changed, so the patch moves."
-	}
+	return "only Improved/Fixed notes and patch-class wire entries, if any,",
+		"so the patch moves."
 }

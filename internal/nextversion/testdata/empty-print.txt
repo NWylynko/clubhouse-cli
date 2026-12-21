@@ -8,8 +8,9 @@ Nothing here ran: this tool never tags and never pushes, the same way
   release notes  none
   pending        nothing
   next version   v0.1.1
-  why            the ledger is empty — the wire did not move, and a release
-                 changes more than the wire, so the patch moves.
+  bump           patch
+  why            only Improved/Fixed notes and patch-class wire entries, if any,
+                 so the patch moves.
 
 ## The changelog
 
@@ -39,9 +40,9 @@ git tag -a v0.1.1 -m "v0.1.1"
 git push origin main --follow-tags
 ```
 
-The number is derived, not decided: it is max(class) over the pending entries,
-and an empty ledger is a patch because a release changes more than the wire. It
+The number is derived, not decided: a `type: new` note or an additive or breaking
+wire entry moves the minor, anything else the patch, and the major stays at 1. It
 is still a suggestion — tag something else if a release needs a number for a
-reason the wire cannot see, and the next derivation reads whatever tag it finds.
+reason the ledgers cannot see, and the next derivation reads whatever tag it finds.
 If you do, rename the `## v0.1.1` heading in CHANGELOG.md to that tag before you
 commit: the GitHub release text is read from the section named after the tag.

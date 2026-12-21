@@ -51,7 +51,7 @@ func TestConsumingNotesWritesNewImprovedFixedAndDeletesThem(t *testing.T) {
 	})
 	result, got := consume(t, tree)
 
-	want := "# CHANGELOG\n\nHeader.\n\n## v0.1.1\n\n" +
+	want := "# CHANGELOG\n\nHeader.\n\n## v0.2.0\n\n" +
 		"### New\n\n- `club resume <pin>` brings a session back.\n- A second new thing.\n\n" +
 		"### Improved\n\n- Clearer install steps.\n\n" +
 		"### Fixed\n\n- `club pull` works in a shared folder.\n\n" +
@@ -114,7 +114,7 @@ func TestNotesGoAboveTheWireSectionWhichKeepsItsExactLines(t *testing.T) {
 	})
 	_, got := consume(t, tree)
 
-	want := "## v1.0.0\n\n" +
+	want := "## v0.2.0\n\n" +
 		"### New\n\n- `club resume <pin>` brings a session back.\n\n" +
 		"### Breaking — an already-installed client stops working\n\n- floor v0.1.0 — An old client is refused: no overlayAddr.\n\n" +
 		"### Additive — an already-installed client is unaffected\n\n- An old client keeps working: a claim may carry revive.\n\n" +

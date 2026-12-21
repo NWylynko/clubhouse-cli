@@ -98,8 +98,13 @@ have their source here.
   The PR check (`cmd/clubnotecheck`, run by `release-note.yml`) fails a PR
   that changes shipped code with no note, unless its description has a line
   `Release note: none`. It reruns when the description is edited.
-- **`make next-version`** derives the next tag from the pending classes and
-  prints the release's changelog section: the notes as New / Improved / Fixed,
+- **`make next-version`** derives the next tag and prints why, then the
+  release's changelog section. The bump is the larger of the notes' and the
+  wire's: a `type: new` note, or an `additive` or `breaking` entry, moves the
+  minor; only `improved`/`fixed` notes and `patch` entries move the patch. The
+  major stays at 1 (a v2 would need `/v2` import paths), so `breaking` is a
+  minor too and its `floor` bullet is what tells an old client to upgrade.
+  The section lists the notes as New / Improved / Fixed,
   then the wire sentences, verbatim. The release PR's reviewer reads the notes
   there. `make next-version-consume` writes that section into `CHANGELOG.md`
   and empties both folders; with no notes the section says "Maintenance

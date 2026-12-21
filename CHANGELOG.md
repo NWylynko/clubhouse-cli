@@ -11,8 +11,11 @@ install line, are the release's GitHub release text.
 
 Below the notes come the release's **wire-compatibility** sentences, from
 `.wire-changes/`: what a `club` installed the week before would see, written by
-whoever made the change, also copied in verbatim. `make next-version` derives the
-release number from their classes.
+whoever made the change, also copied in verbatim.
+
+`make next-version` derives the release number from both: a release with a
+**New** note, or with an additive or breaking wire change, moves the minor;
+anything else moves the patch. The major stays at 1.
 
 Releases carry no dates here. The tag has one, and git is not going to lose it.
 

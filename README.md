@@ -135,7 +135,7 @@ This is the public half of Clubhouse: exactly the code that runs on your device,
 | `box`, `migrate`, `placement`, `trust` | boxes, migration and lease placement |
 | `scripts/` | `install.sh`, `update.sh`, and the guards that keep them in step with the release |
 
-[`AGENTS.md`](./AGENTS.md) has the full layout and the rules for working here, including how release numbers are derived from the wire changes they carry.
+[`AGENTS.md`](./AGENTS.md) has the full layout and the rules for working here, including how release numbers are derived from the release notes and wire changes they carry.
 
 ## Trust and privacy
 
