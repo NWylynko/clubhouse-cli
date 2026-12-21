@@ -56,5 +56,10 @@ Tests, docs, CI and repo tooling never need a note.
 
 A change to a shape an already-installed `club` can see also gets a
 `.wire-changes/` entry (see [its README](../.wire-changes/README.md)). That one
-is written for compatibility and sets the release number. This one is written
-for people. A change can need both.
+is written for compatibility. This one is written for people. A change can need
+both.
+
+Both decide the release number. `make next-version` takes the larger of the
+notes' bump and the wire's: a `type: new` note, or an `additive` or `breaking`
+wire entry, moves the minor; anything else moves the patch. The major stays
+at 1.
