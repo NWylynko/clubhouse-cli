@@ -17,6 +17,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/conductor"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/internal/gittest"
+	"github.com/nwylynko/clubhouse-cli/internal/testhome"
 	"github.com/nwylynko/clubhouse-cli/syncengine"
 )
 
@@ -29,7 +30,7 @@ func TestMain(m *testing.M) {
 	if _, env := os.LookupEnv("RAPID_CHECKS"); !explicit && !env {
 		_ = flag.Set("rapid.checks", defaultChecks)
 	}
-	os.Exit(m.Run())
+	os.Exit(testhome.Run(m))
 }
 
 const pin = "model1"
