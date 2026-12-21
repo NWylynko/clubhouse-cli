@@ -272,6 +272,9 @@ func commitLocal(ctx context.Context, c *sbGit.Cmd, intent string, o options) er
 		return err
 	}
 	if strings.TrimSpace(status) == "" {
+		if c.Run(ctx, "rev-parse", "-q", "--verify", "MERGE_HEAD") == nil {
+			return c.Run(ctx, "commit", "--no-edit")
+		}
 		return nil
 	}
 	msg := "club: local work before pull"
