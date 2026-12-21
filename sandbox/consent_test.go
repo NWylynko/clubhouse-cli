@@ -59,17 +59,23 @@ func TestTheChoiceIsRememberedPerMachine(t *testing.T) {
 	}
 }
 
-func TestOnlyLinuxWithNodeIsOfferedTheInstall(t *testing.T) {
+func TestOnlyLinuxAndMacOSWithNodeAreOfferedTheInstall(t *testing.T) {
 	ok := linuxThatCanSandbox()
 	if offer, r := sandbox.Offer(context.Background(), ok.machine()); !offer {
 		t.Fatalf("Linux with Node 22.12 should be offered the install: %+v", r)
 	}
+	mac := linuxThatCanSandbox()
+	mac.goos = "darwin"
+	if offer, r := sandbox.Offer(context.Background(), mac.machine()); !offer {
+		t.Fatalf("macOS with Node 22.12 should be offered the install: %+v", r)
+	}
 	for name, set := range map[string]func(*fakeMachine){
-		"windows":  func(f *fakeMachine) { f.goos = "windows" },
-		"macOS":    func(f *fakeMachine) { f.goos = "darwin" },
-		"off":      func(f *fakeMachine) { f.env["CLUB_SANDBOX"] = "off" },
-		"no node":  func(f *fakeMachine) { f.missing["node"] = true },
-		"old node": func(f *fakeMachine) { f.node = "v20.1.0\n" },
+		"windows":        func(f *fakeMachine) { f.goos = "windows" },
+		"freebsd":        func(f *fakeMachine) { f.goos = "freebsd" },
+		"macOS, no node": func(f *fakeMachine) { f.goos = "darwin"; f.missing["node"] = true },
+		"off":            func(f *fakeMachine) { f.env["CLUB_SANDBOX"] = "off" },
+		"no node":        func(f *fakeMachine) { f.missing["node"] = true },
+		"old node":       func(f *fakeMachine) { f.node = "v20.1.0\n" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := linuxThatCanSandbox()
@@ -113,8 +119,16 @@ func TestTheBackstopInstallsOnlyWhereTheMachineSaidYes(t *testing.T) {
 	if err := sandbox.Remember(mac, sandbox.ChoseInstall); err != nil {
 		t.Fatal(err)
 	}
-	if installed, _ := sandbox.Backstop(context.Background(), mac, "darwin"); installed {
-		t.Fatal("the backstop installed srt on macOS, where the conductor doesn't use it yet")
+	if installed, err := sandbox.Backstop(context.Background(), mac, "darwin"); !installed || err != nil {
+		t.Fatalf("the backstop on a Mac that said yes: installed=%v err=%v", installed, err)
+	}
+
+	other := t.TempDir()
+	if err := sandbox.Remember(other, sandbox.ChoseInstall); err != nil {
+		t.Fatal(err)
+	}
+	if installed, _ := sandbox.Backstop(context.Background(), other, "freebsd"); installed {
+		t.Fatal("the backstop installed srt on an OS where the conductor doesn't use it")
 	}
 
 	off := t.TempDir()

@@ -114,16 +114,37 @@ func TestOnWindowsTheMergeAgentIsNotSandboxedAndNothingIsProbed(t *testing.T) {
 	}
 }
 
-func TestOnMacOSItSaysSandboxingIsNotVerifiedYet(t *testing.T) {
+func TestOnMacOSSrtIsUsedWithoutTheLinuxToolsOrANamespaceProbe(t *testing.T) {
 	f := linuxThatCanSandbox()
 	f.goos = "darwin"
+	f.missing = map[string]bool{"bwrap": true, "socat": true, "rg": true}
+	f.srt = sandbox.Status{Srt: "/Users/ana/.club/tools/srt/0.0.84/node_modules/.bin/srt", Usable: true}
 	r := diagnose(t, f)
-	if r.Sandboxed() || r.Case != sandbox.MacOS {
-		t.Fatalf("got %+v, want macOS", r)
+	if !r.Sandboxed() {
+		t.Fatalf("got %+v, want sandboxed", r)
 	}
-	mustSay(t, "the summary", r.Summary(), "runs without a sandbox", "macOS", "for now")
-	if len(f.ran) != 0 {
-		t.Fatalf("on macOS it still ran %q", f.ran)
+	if len(f.ran) != 1 || f.ran[0] != "node --version" {
+		t.Fatalf("on macOS only node is checked before srt itself, ran %q", f.ran)
+	}
+}
+
+func TestOnMacOSWithoutSrtItSaysHowToInstallIt(t *testing.T) {
+	f := linuxThatCanSandbox()
+	f.goos = "darwin"
+	f.srt = sandbox.Status{Reason: "srt is not installed"}
+	r := diagnose(t, f)
+	if r.Sandboxed() || r.Case != sandbox.NotInstalled {
+		t.Fatalf("got %+v, want not installed", r)
+	}
+	mustSay(t, "the summary", r.Summary(), "club doctor --sandbox install")
+}
+
+func TestOnMacOSNodeIsStillRequired(t *testing.T) {
+	f := linuxThatCanSandbox()
+	f.goos = "darwin"
+	f.missing["node"] = true
+	if r := diagnose(t, f); r.Case != sandbox.NoNode {
+		t.Fatalf("got %+v, want node", r)
 	}
 }
 

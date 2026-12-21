@@ -94,7 +94,7 @@ func Offer(ctx context.Context, m Machine) (bool, Report) {
 }
 
 func Backstop(ctx context.Context, clubHome, goos string) (bool, error) {
-	if goos != "linux" || Decide(os.Getenv(EnvVar), "", Remembered(clubHome), false) != InstallNow {
+	if (goos != "linux" && goos != "darwin") || Decide(os.Getenv(EnvVar), "", Remembered(clubHome), false) != InstallNow {
 		return false, nil
 	}
 	installMu.Lock()

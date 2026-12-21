@@ -59,9 +59,9 @@ func inSandbox(name harness.Name, bin string, args []string, dir string, scaffol
 		return bin, args
 	}
 	clubHome := session.Home()
-	if sandboxGOOS != "linux" {
+	if sandboxGOOS != "linux" && sandboxGOOS != "darwin" {
 		if name == harness.Claude && sandbox.Locate(clubHome) != "" && sandboxNotes.first("unverified-os\x00"+sandboxGOOS) {
-			sandboxLog.Warnf("srt on %s isn't verified yet: the conductor runs claude without a sandbox", osName(sandboxGOOS))
+			sandboxLog.Warnf("srt on %s isn't verified yet: the conductor runs claude without a sandbox", sandboxGOOS)
 		}
 		return bin, args
 	}
@@ -106,11 +106,4 @@ func inSandbox(name harness.Name, bin string, args []string, dir string, scaffol
 		sandboxLog.Infof("the conductor runs claude under srt (%s)", st.Srt)
 	}
 	return wbin, wargs
-}
-
-func osName(goos string) string {
-	if goos == "darwin" {
-		return "macOS"
-	}
-	return goos
 }

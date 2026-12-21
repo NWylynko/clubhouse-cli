@@ -42,7 +42,7 @@ func withSandboxFakes(t *testing.T, offer bool) *fakeInstall {
 		if offer {
 			return true, sandbox.Report{}
 		}
-		return false, sandbox.Report{Case: sandbox.MacOS, Problem: "srt isn't verified on macOS yet."}
+		return false, sandbox.Report{Case: sandbox.Windows, Problem: "club doesn't sandbox it on Windows."}
 	}
 	diagnoseSandbox = func(context.Context) sandbox.Report {
 		return sandbox.Report{Case: sandbox.NotInstalled, Problem: "srt isn't installed."}

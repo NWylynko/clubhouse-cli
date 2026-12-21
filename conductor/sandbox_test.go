@@ -240,28 +240,57 @@ func TestTheFixerAndTheScaffolderRunClaudeInsideSrtToo(t *testing.T) {
 	}
 }
 
-func TestOnMacOSTheConductorRunsClaudeAsBeforeAndSaysSoOnce(t *testing.T) {
+func TestOnMacOSTheConductorRunsClaudeInsideSrt(t *testing.T) {
 	w := newSandboxWorld(t, "exit 0")
 	t.Cleanup(conductor.SetSandboxGOOS("darwin"))
+	logs := logLines(t)
+	c, saw := captureClient(harness.Claude)
+	resolveOnce(t, c, w.workDir)
+	bin, args := saw()
+	if bin != filepath.Join(w.home, "bin", "srt") || len(args) < 3 || args[0] != "--settings" || args[2] != "--" {
+		t.Fatalf("on macOS claude must run inside srt: %s %q", bin, args)
+	}
+	if at := slices.Index(args, "/opt/harness/claude"); at < 0 || args[at+1] != "-p" {
+		t.Fatalf("claude's own argv must follow srt's, unchanged: %q", args)
+	}
+	b, err := os.ReadFile(args[1])
+	if err != nil {
+		t.Fatalf("settings file: %v", err)
+	}
+	for _, want := range []string{"api.anthropic.com", "platform.claude.com", filepath.Join(w.home, ".ssh"), w.workDir, "192.168.0.0/16"} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("settings are missing %s:\n%s", want, b)
+		}
+	}
+	for _, l := range logs() {
+		if strings.Contains(l, "isn't verified") {
+			t.Fatalf("macOS is covered now, but the conductor said %q", l)
+		}
+	}
+}
+
+func TestOnAnOSSrtDoesNotCoverTheConductorRunsClaudeAsBeforeAndSaysSoOnce(t *testing.T) {
+	w := newSandboxWorld(t, "exit 0")
+	t.Cleanup(conductor.SetSandboxGOOS("freebsd"))
 	logs := logLines(t)
 	c, saw := captureClient(harness.Claude)
 	resolveOnce(t, c, w.workDir)
 	resolveOnce(t, c, w.workDir)
 	bin, args := saw()
 	if bin != "/opt/harness/claude" || args[0] != "-p" || slices.Contains(args, "--settings") {
-		t.Fatalf("on macOS claude must run exactly as before: %s %q", bin, args)
+		t.Fatalf("on freebsd claude must run exactly as before: %s %q", bin, args)
 	}
 	if _, err := os.Stat(filepath.Join(w.clubHome, "sandbox")); !os.IsNotExist(err) {
-		t.Fatalf("on macOS srt is not probed and no settings are written (err=%v)", err)
+		t.Fatalf("on freebsd srt is not probed and no settings are written (err=%v)", err)
 	}
 	n := 0
 	for _, l := range logs() {
-		if strings.Contains(l, "srt on macOS isn't verified yet: the conductor runs claude without a sandbox") {
+		if strings.Contains(l, "srt on freebsd isn't verified yet: the conductor runs claude without a sandbox") {
 			n++
 		}
 	}
 	if n != 1 {
-		t.Fatalf("want the macOS line once, got %d:\n%s", n, strings.Join(logs(), "\n"))
+		t.Fatalf("want the freebsd line once, got %d:\n%s", n, strings.Join(logs(), "\n"))
 	}
 }
 

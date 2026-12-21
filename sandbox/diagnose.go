@@ -23,7 +23,6 @@ const (
 	Sandboxed        Case = "sandboxed"
 	TurnedOff        Case = "off"
 	Windows          Case = "windows"
-	MacOS            Case = "macos"
 	OtherOS          Case = "unsupported-os"
 	NoNode           Case = "node"
 	MissingTools     Case = "tools"
@@ -99,6 +98,9 @@ func Diagnose(ctx context.Context, m Machine) Report {
 	if r, ok := precheck(ctx, m); !ok {
 		return r
 	}
+	if m.GOOS == "darwin" {
+		return srtReport(ctx, m)
+	}
 	var missing []string
 	for _, t := range linuxTools {
 		if _, err := m.LookPath(t.bin); err != nil {
@@ -113,6 +115,10 @@ func Diagnose(ctx context.Context, m Machine) Report {
 	if out, err := m.Run(ctx, "bwrap", "--unshare-user", "--dev-bind", "/", "/", "true"); err != nil {
 		return userNamespaces(m, lastLines(string(out), 2), err)
 	}
+	return srtReport(ctx, m)
+}
+
+func srtReport(ctx context.Context, m Machine) Report {
 	st := m.Detect(ctx, m.ClubHome)
 	if st.Srt == "" {
 		problem := "srt isn't installed."
@@ -138,16 +144,13 @@ func precheck(ctx context.Context, m Machine) (Report, bool) {
 		return Report{Case: TurnedOff, Problem: EnvVar + "=off is set.", Fix: "unset " + EnvVar + " to let club sandbox it."}, false
 	}
 	switch m.GOOS {
-	case "linux":
+	case "linux", "darwin":
 	case "windows":
 		return Report{Case: Windows, Problem: "club doesn't sandbox it on Windows.",
-			Fix: "let a teammate on Linux run it: `club hand-off conductor` on this machine."}, false
-	case "darwin":
-		return Report{Case: MacOS, Problem: "srt isn't verified on macOS yet, so club runs it unsandboxed there for now.",
-			Fix: "nothing to do here: a later club release sandboxes it on macOS."}, false
+			Fix: "let a teammate on Linux or macOS run it: `club hand-off conductor` on this machine."}, false
 	default:
-		return Report{Case: OtherOS, Problem: "club only sandboxes it on Linux, and this is " + m.GOOS + ".",
-			Fix: "let a teammate on Linux run it: `club hand-off conductor` on this machine."}, false
+		return Report{Case: OtherOS, Problem: "club only sandboxes it on Linux and macOS, and this is " + m.GOOS + ".",
+			Fix: "let a teammate on Linux or macOS run it: `club hand-off conductor` on this machine."}, false
 	}
 	return nodeProblem(ctx, m)
 }
