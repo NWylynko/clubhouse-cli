@@ -53,6 +53,8 @@ type Joined struct {
 
 	conductsElsewhereInThisProcess bool
 
+	mirrorMu sync.Mutex
+
 	mu          sync.Mutex
 	served      *canonical.Host
 	mechanical  *conductor.Merger
@@ -335,14 +337,17 @@ func (j *Joined) mirrorLoop() {
 			if fetchNow && serving {
 				fetchNow = false
 			}
-			if fetchNow {
-				if err := syncengine.RefreshMirror(ctx, j.Paths.Main); err != nil && !j.stopping() {
-					if url, _, gerr := j.Control.GitURL(ctx, j.Session.PIN); gerr == nil && url != "" {
-						j.log.Warnf("refresh main: %v", err)
-					} else {
-						j.log.Debugf("refresh main (nobody serves git yet): %v", err)
+			if fetchNow && j.mirrorMu.TryLock() {
+				if !j.ServesGit() {
+					if err := syncengine.RefreshMirror(ctx, j.Paths.Main); err != nil && !j.stopping() {
+						if url, _, gerr := j.Control.GitURL(ctx, j.Session.PIN); gerr == nil && url != "" {
+							j.log.Warnf("refresh main: %v", err)
+						} else {
+							j.log.Debugf("refresh main (nobody serves git yet): %v", err)
+						}
 					}
 				}
+				j.mirrorMu.Unlock()
 				fetchNow = false
 				if !mirrorFloor.Stop() {
 					select {

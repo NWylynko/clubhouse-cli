@@ -125,6 +125,8 @@ func (j *Joined) stopping() bool {
 }
 
 func (j *Joined) serveGit(ctx context.Context) error {
+	j.mirrorMu.Lock()
+	defer j.mirrorMu.Unlock()
 	if j.ServesGit() {
 		return nil
 	}
