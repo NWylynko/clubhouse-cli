@@ -51,6 +51,9 @@ func (j *Joined) newPlacementLoop() *placement.Loop {
 }
 
 func (j *Joined) startService(ctx context.Context, service string) error {
+	if j.stopping() {
+		return fmt.Errorf("start %s: stopping", service)
+	}
 	switch service {
 	case controlplane.ServiceGit:
 		return j.serveGit(ctx)
@@ -572,12 +575,22 @@ func (j *Joined) publishedGitEndpoint(ctx context.Context) string {
 
 func (j *Joined) fleetLoop() {
 	ctx, cancel := context.WithCancel(context.Background())
+	var children sync.WaitGroup
+	defer children.Wait()
 	defer cancel()
+	children.Add(2)
 	go func() {
-		<-j.stop
+		defer children.Done()
+		select {
+		case <-j.stop:
+		case <-ctx.Done():
+		}
 		cancel()
 	}()
-	go j.publishRoleState(ctx)
+	go func() {
+		defer children.Done()
+		j.publishRoleState(ctx)
+	}()
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
 	for {

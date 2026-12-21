@@ -48,6 +48,10 @@ type Joined struct {
 	stop     chan struct{}
 	log      *logx.Logger
 
+	stopOnce  sync.Once
+	loops     sync.WaitGroup
+	leaveOnce sync.Once
+
 	Placement *placement.Loop
 	Outbox    *controlplane.Outbox
 
@@ -279,13 +283,27 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 			j.Placement.Outbox = j.Outbox
 		}
 	}
-	go j.mirrorLoop()
-	go j.fleetLoop()
+	j.startLoops()
 	log.Infof("member daemon running for %s (branch %s)", opt.PIN, branch)
 	return j, nil
 }
 
-func (j *Joined) mirrorLoop() {
+func (j *Joined) startLoops() {
+	j.loops.Add(2)
+	go func() {
+		ended := j.mirrorLoop()
+		j.loops.Done()
+		if ended {
+			j.Close()
+		}
+	}()
+	go func() {
+		defer j.loops.Done()
+		j.fleetLoop()
+	}()
+}
+
+func (j *Joined) mirrorLoop() (sessionEnded bool) {
 	t := time.NewTicker(controlplane.MemberCycle)
 	defer t.Stop()
 	var lastMain string
@@ -298,7 +316,7 @@ func (j *Joined) mirrorLoop() {
 	for {
 		select {
 		case <-j.stop:
-			return
+			return false
 		case u, ok := <-updates:
 			if !ok {
 				updates = nil
@@ -383,8 +401,7 @@ func (j *Joined) mirrorLoop() {
 				if errors.Is(err, controlplane.ErrNoSession) || errors.Is(err, controlplane.ErrUnauthorized) {
 					j.log.Warnf("session %s ended — stopping join daemon (%v)", j.Session.PIN, err)
 					cancel()
-					j.Close()
-					return
+					return true
 				}
 				if errors.Is(err, controlplane.ErrUpgradeRequired) {
 					j.noteUpgradeRequired(err.Error())
@@ -405,8 +422,7 @@ func (j *Joined) mirrorLoop() {
 				if errors.Is(err, controlplane.ErrNoSession) || errors.Is(err, controlplane.ErrUnauthorized) {
 					j.log.Warnf("session %s ended — stopping join daemon (%v)", j.Session.PIN, err)
 					cancel()
-					j.Close()
-					return
+					return true
 				}
 				if errors.Is(err, controlplane.ErrUpgradeRequired) {
 					j.noteUpgradeRequired(err.Error())
@@ -414,16 +430,23 @@ func (j *Joined) mirrorLoop() {
 					j.clearUpgradeRequired()
 				}
 			}
+			if j.stopping() {
+				cancel()
+				return false
+			}
 			if j.Placement != nil {
 				if err := j.Placement.Tick(ctx); err != nil {
 					if errors.Is(err, controlplane.ErrNoSession) || errors.Is(err, controlplane.ErrUnauthorized) {
 						j.log.Warnf("session %s ended — stopping join daemon (%v)", j.Session.PIN, err)
 						cancel()
-						j.Close()
-						return
+						return true
 					}
 					j.log.Debugf("placement: %v", err)
 				}
+			}
+			if j.stopping() {
+				cancel()
+				return false
 			}
 			j.keepDevPublished(ctx)
 			j.ensureDevForwarder(ctx)
@@ -741,6 +764,18 @@ func shortSHA(s string) string {
 }
 
 func (j *Joined) Close() {
+	j.stopOnce.Do(func() {
+		select {
+		case <-j.stop:
+		default:
+			close(j.stop)
+		}
+	})
+	j.loops.Wait()
+	j.leaveOnce.Do(j.leave)
+}
+
+func (j *Joined) leave() {
 	if j.Control != nil {
 		j.Control.CloseWatch(j.Session.PIN)
 		j.Control.UnregisterOutbox(j.Session.PIN)
@@ -750,11 +785,6 @@ func (j *Joined) Close() {
 	}
 	if j.MemberID != "" && j.Control != nil {
 		_ = j.Control.LeaveMember(context.Background(), j.Session.PIN, j.MemberID)
-	}
-	select {
-	case <-j.stop:
-	default:
-		close(j.stop)
 	}
 	for _, svc := range controlplane.Services {
 		_ = j.stopService(context.Background(), svc)

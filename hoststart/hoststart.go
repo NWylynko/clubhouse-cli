@@ -158,6 +158,7 @@ type Running struct {
 	logs              *devserver.LogBuffer
 	log               *logx.Logger
 	stopHB            chan struct{}
+	heartbeats        sync.WaitGroup
 	demoted           chan struct{}
 	stopReason        atomic.Value
 	Outbox            *controlplane.Outbox
@@ -595,7 +596,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 			r.Placement.Outbox = r.Outbox
 		}
 	}
-	go r.heartbeat(ctx, logs)
+	r.startHeartbeat(ctx, logs)
 	if opt.BoxBoot {
 		r.startExecHolder(ctx, log)
 		if telemetry.BoxManaged() {
@@ -839,6 +840,14 @@ func (e *mirrorNotRecordedError) Error() string {
 
 func (e *mirrorNotRecordedError) Unwrap() error { return e.err }
 
+func (r *Running) startHeartbeat(ctx context.Context, logs *devserver.LogBuffer) {
+	r.heartbeats.Add(1)
+	go func() {
+		defer r.heartbeats.Done()
+		r.heartbeat(ctx, logs)
+	}()
+}
+
 func (r *Running) heartbeat(ctx context.Context, logs *devserver.LogBuffer) {
 	t := time.NewTicker(controlplane.MemberCycle)
 	defer t.Stop()
@@ -1027,6 +1036,7 @@ func (r *Running) Close(ctx context.Context) error {
 	default:
 		close(r.stopHB)
 	}
+	r.heartbeats.Wait()
 	if r.Control != nil {
 		r.Control.CloseWatch(r.PIN)
 		r.Control.UnregisterOutbox(r.PIN)
