@@ -202,7 +202,7 @@ func (m *model) refreshMirrorOf(rt *rapid.T, mb *member) {
 	if mb.serves {
 		return
 	}
-	if err := sbGit.Run(m.ctx, mb.mirror, "fetch", "origin", "+refs/heads/main:refs/heads/main"); err != nil {
+	if err := syncengine.RefreshMirror(m.ctx, mb.mirror); err != nil {
 		rt.Fatalf("%s refresh mirror: %v", mb.name, err)
 	}
 }
@@ -253,11 +253,6 @@ func (m *model) moveGitHost(rt *rapid.T) {
 	if x.serves {
 		return
 	}
-	for _, mb := range m.members {
-		if ahead, _ := m.host.BranchesAheadOfMain(m.ctx); slices.Contains(ahead, mb.branch) && mb != x {
-			mb.mustResync = true
-		}
-	}
 	if err := syncengine.CatchUp(m.ctx, m.host.Bare, x.mirror); err != nil {
 		rt.Fatalf("catch-up to %s: %v", x.name, err)
 	}
@@ -278,6 +273,11 @@ func (m *model) moveGitHost(rt *rapid.T) {
 			rt.Fatalf("%s repoint to %s: %v", mb.name, x.name, err)
 		}
 		mb.serves = mb == x
+		if !mb.serves {
+			if _, err := syncengine.OfferBranch(m.ctx, mb.work, mb.branch); err != nil {
+				rt.Fatalf("%s offer its branch to %s: %v", mb.name, x.name, err)
+			}
+		}
 	}
 	m.host = next
 	m.newMerger(next)

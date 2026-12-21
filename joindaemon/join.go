@@ -53,6 +53,8 @@ type Joined struct {
 
 	conductsElsewhereInThisProcess bool
 
+	mirrorMu sync.Mutex
+
 	mu          sync.Mutex
 	served      *canonical.Host
 	mechanical  *conductor.Merger
@@ -301,7 +303,7 @@ func (j *Joined) mirrorLoop() {
 				continue
 			}
 			for _, e := range u.Events {
-				if e.Kind == "main.advanced" || e.Kind == "host.cutover" {
+				if e.Kind == "main.advanced" || e.Kind == "host.cutover" || e.Kind == controlplane.EventSyncPushed {
 					fetchNow = true
 				}
 				if e.Kind == controlplane.EventSessionEnded {
@@ -317,13 +319,7 @@ func (j *Joined) mirrorLoop() {
 				if e.Kind == "host.cutover" && !j.ServesGit() {
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 					j.log.Infof("the session's git moved — following it")
-					_, _ = syncengine.FollowHost(ctx, syncengine.FollowOpts{
-						Work: j.Paths.Work, Mirror: j.Paths.Main, PIN: j.Session.PIN,
-						Cursors: j.Paths.Cursors, ID: id,
-						Resolve: func(ctx context.Context, pin string) (string, int, error) {
-							return j.Control.GitURL(ctx, pin)
-						},
-					})
+					j.followHost(ctx, j.Paths.Main, id)
 					cancel()
 				}
 			}
@@ -337,24 +333,21 @@ func (j *Joined) mirrorLoop() {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			serving := j.ServesGit()
-			_, _ = syncengine.FollowHost(ctx, syncengine.FollowOpts{
-				Work: j.Paths.Work, Mirror: j.mainToRepoint(), PIN: j.Session.PIN,
-				Cursors: j.Paths.Cursors, ID: id,
-				Resolve: func(ctx context.Context, pin string) (string, int, error) {
-					return j.Control.GitURL(ctx, pin)
-				},
-			})
+			j.followHost(ctx, j.mainToRepoint(), id)
 			if fetchNow && serving {
 				fetchNow = false
 			}
-			if fetchNow {
-				if err := sbGit.Run(ctx, j.Paths.Main, "fetch", "origin", "+refs/heads/main:refs/heads/main"); err != nil && !j.stopping() {
-					if url, _, gerr := j.Control.GitURL(ctx, j.Session.PIN); gerr == nil && url != "" {
-						j.log.Warnf("refresh main: %v", err)
-					} else {
-						j.log.Debugf("refresh main (nobody serves git yet): %v", err)
+			if fetchNow && j.mirrorMu.TryLock() {
+				if !j.ServesGit() {
+					if err := syncengine.RefreshMirror(ctx, j.Paths.Main); err != nil && !j.stopping() {
+						if url, _, gerr := j.Control.GitURL(ctx, j.Session.PIN); gerr == nil && url != "" {
+							j.log.Warnf("refresh main: %v", err)
+						} else {
+							j.log.Debugf("refresh main (nobody serves git yet): %v", err)
+						}
 					}
 				}
+				j.mirrorMu.Unlock()
 				fetchNow = false
 				if !mirrorFloor.Stop() {
 					select {
@@ -444,6 +437,26 @@ func (j *Joined) mirrorLoop() {
 				lastMain = main
 			}
 		}
+	}
+}
+
+func (j *Joined) followHost(ctx context.Context, mirror string, id sbGit.Identity) {
+	repointed, _ := syncengine.FollowHost(ctx, syncengine.FollowOpts{
+		Work: j.Paths.Work, Mirror: mirror, PIN: j.Session.PIN,
+		Cursors: j.Paths.Cursors, ID: id,
+		Resolve: func(ctx context.Context, pin string) (string, int, error) {
+			return j.Control.GitURL(ctx, pin)
+		},
+	})
+	if !repointed || j.ServesGit() || j.Session.Branch == "" || !isRepo(j.Paths.Work) {
+		return
+	}
+	pushed, err := syncengine.OfferBranch(ctx, j.Paths.Work, j.Session.Branch)
+	switch {
+	case err != nil:
+		j.log.Infof("could not give the new git host your synced work yet (the next sync sends it): %v", err)
+	case pushed:
+		j.log.Debugf("offered %s to the new git host", j.Session.Branch)
 	}
 }
 
