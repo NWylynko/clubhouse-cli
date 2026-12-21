@@ -122,6 +122,22 @@ func (l *Loop) noteStartFailure(service, fingerprint, reason string) bool {
 	return was.reason != reason
 }
 
+type transientError struct{ error }
+
+func (e transientError) Unwrap() error { return e.error }
+
+func Transient(err error) error {
+	if err == nil {
+		return nil
+	}
+	return transientError{err}
+}
+
+func isTransient(err error) bool {
+	var t transientError
+	return errors.As(err, &t)
+}
+
 func (l *Loop) Retry(service string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -204,6 +220,9 @@ func (l *Loop) take(ctx context.Context, service, fingerprint, why string) error
 	if l.Start != nil {
 		if err := l.Start(ctx, service); err != nil {
 			reason := oneLine(err)
+			if isTransient(err) {
+				fingerprint = ""
+			}
 			if l.noteStartFailure(service, fingerprint, reason) {
 				log.Warnf("could not start %s here (%s) — handing the lease back so another member can", service, reason)
 				l.changed(service, "cannot start here — "+reason)
