@@ -25,6 +25,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.13
+
+### Fixed
+
+- `club sync` no longer gets stuck after you resolve a conflict by keeping your own version. Before, every later `club sync` failed with "You have not concluded your merge".
+
 ## v1.17.12
 
 ### Fixed
