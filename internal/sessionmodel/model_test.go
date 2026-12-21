@@ -59,15 +59,16 @@ type member struct {
 }
 
 type model struct {
-	ctx     context.Context
-	root    string
-	host    *canonical.Host
-	merger  *conductor.Merger
-	mergers int
-	agentUp bool
-	members []*member
-	synced  map[string]bool
-	onMain  map[string]bool
+	ctx        context.Context
+	root       string
+	host       *canonical.Host
+	mechanical *conductor.Merger
+	conductor  *conductor.Merger
+	mergers    int
+	hostMoves  int
+	members    []*member
+	synced     map[string]bool
+	onMain     map[string]bool
 }
 
 func TestSessionLifecycleModel(t *testing.T) {
@@ -99,8 +100,9 @@ func newModel(rt *rapid.T, dir string, n int) *model {
 	if err != nil {
 		rt.Fatal(err)
 	}
-	m := &model{ctx: ctx, root: dir, host: host, agentUp: true, synced: map[string]bool{}, onMain: map[string]bool{}}
-	m.newMerger(host)
+	m := &model{ctx: ctx, root: dir, host: host, synced: map[string]bool{}, onMain: map[string]bool{}}
+	m.mechanical = &conductor.Merger{Host: host, ID: sbGit.SessionIdentity("club", pin)}
+	m.startConductor(rt)
 	for i := range n {
 		name := fmt.Sprintf("m%d", i)
 		mb := &member{name: name, branch: "client/" + name, id: sbGit.SessionIdentity(name, pin),
@@ -111,15 +113,31 @@ func newModel(rt *rapid.T, dir string, n int) *model {
 	return m
 }
 
-func (m *model) newMerger(host *canonical.Host) {
+func (m *model) merger() *conductor.Merger {
+	if m.conductor != nil {
+		return m.conductor
+	}
+	return m.mechanical
+}
+
+func (m *model) conductorHost(rt *rapid.T) *canonical.Host {
 	m.mergers++
-	m.merger = &conductor.Merger{
-		Host:    host,
+	host, err := canonical.OpenAt(m.host.Bare, filepath.Join(m.root, fmt.Sprintf("conductor-%d", m.mergers)), pin)
+	if err != nil {
+		rt.Fatal(err)
+	}
+	if err := host.EnsureWork(m.ctx); err != nil {
+		rt.Fatal(err)
+	}
+	return host
+}
+
+func (m *model) startConductor(rt *rapid.T) {
+	m.conductor = &conductor.Merger{
+		Host:    m.conductorHost(rt),
 		ID:      sbGit.SessionIdentity("conductor", pin),
 		Harness: "model",
-	}
-	if m.agentUp {
-		m.merger.Resolve = unionResolver
+		Resolve: unionResolver,
 	}
 }
 
@@ -210,14 +228,15 @@ func (m *model) refreshMirrorOf(rt *rapid.T, mb *member) {
 func (m *model) refreshMirror(rt *rapid.T) { m.refreshMirrorOf(rt, m.pick(rt)) }
 
 func (m *model) merge(rt *rapid.T) {
-	before := m.merger.HarnessCalls.Load()
+	merger := m.merger()
+	before := merger.HarnessCalls.Load()
 	ahead, _ := m.host.BranchesAheadOfMain(m.ctx)
-	if err := m.merger.Tick(m.ctx); err != nil {
+	if err := merger.Tick(m.ctx); err != nil {
 		rt.Fatalf("merger tick: %v", err)
 	}
-	seen.mergerResolves += int(m.merger.HarnessCalls.Load() - before)
+	seen.mergerResolves += int(merger.HarnessCalls.Load() - before)
 	after, _ := m.host.BranchesAheadOfMain(m.ctx)
-	if m.merger.Resolve == nil && len(ahead) > 0 && len(after) == len(ahead) {
+	if merger.Resolve == nil && len(ahead) > 0 && len(after) == len(ahead) {
 		seen.refusals++
 		for _, mb := range m.members {
 			if slices.Contains(after, mb.branch) {
@@ -228,7 +247,7 @@ func (m *model) merge(rt *rapid.T) {
 }
 
 func (m *model) drain(rt *rapid.T) {
-	if !m.agentUp {
+	if m.conductor == nil {
 		return
 	}
 	seen.drains++
@@ -257,7 +276,7 @@ func (m *model) moveGitHost(rt *rapid.T) {
 		rt.Fatalf("catch-up to %s: %v", x.name, err)
 	}
 	_ = sbGit.Run(m.ctx, x.work, "push", "--quiet", x.mirror, "HEAD:refs/heads/"+x.branch)
-	next, err := canonical.OpenAt(x.mirror, filepath.Join(m.root, fmt.Sprintf("merge-%d", m.mergers)), pin)
+	next, err := canonical.OpenAt(x.mirror, filepath.Join(m.root, fmt.Sprintf("merge-%d", m.hostMoves)), pin)
 	if err != nil {
 		rt.Fatal(err)
 	}
@@ -280,7 +299,11 @@ func (m *model) moveGitHost(rt *rapid.T) {
 		}
 	}
 	m.host = next
-	m.newMerger(next)
+	m.mechanical = &conductor.Merger{Host: next, ID: sbGit.SessionIdentity("conductor", pin)}
+	if m.conductor != nil {
+		m.conductor.Host = m.conductorHost(rt)
+	}
+	m.hostMoves++
 	seen.hostMoves++
 }
 
@@ -301,23 +324,19 @@ func (m *model) vanishRejoin(rt *rapid.T) {
 }
 
 func (m *model) handover(rt *rapid.T) {
-	next, err := canonical.OpenAt(m.host.Bare, filepath.Join(m.root, fmt.Sprintf("conductor-%d", m.mergers)), pin)
-	if err != nil {
-		rt.Fatal(err)
+	if m.conductor == nil {
+		return
 	}
-	if err := next.EnsureWork(m.ctx); err != nil {
-		rt.Fatal(err)
-	}
-	m.newMerger(next)
+	m.startConductor(rt)
 	seen.handovers++
 }
 
 func (m *model) agentToggle(rt *rapid.T) {
-	m.agentUp = !m.agentUp
-	m.merger.Resolve = nil
-	if m.agentUp {
-		m.merger.Resolve = unionResolver
+	if m.conductor != nil {
+		m.conductor = nil
+		return
 	}
+	m.startConductor(rt)
 }
 
 func (m *model) settle(rt *rapid.T) {
