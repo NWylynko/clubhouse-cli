@@ -169,3 +169,32 @@ func TestRejoinAfterHostMoveChecksOutTheBranchAsItWas(t *testing.T) {
 		t.Fatalf("m0 rejoined after the host moved and got a stale tree:\n%s", body)
 	}
 }
+
+func TestOfferBranchSendsOnlyWhatWasSynced(t *testing.T) {
+	ctx, dir, old, m0, m1 := hmSetup(t)
+	hmEditSync(t, ctx, m0, "m0-synced")
+	path := filepath.Join(m0.work, "app.txt")
+	body, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, append(body, "m0-local-only\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := &sbGit.Cmd{Dir: m0.work, Env: m0.id.EnvVars()}
+	if err := c.Run(ctx, "commit", "-qam", "local work before pull"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Dir(old.Bare)); err != nil {
+		t.Fatal(err)
+	}
+
+	next := hmServe(t, ctx, dir, m1)
+	if err := syncengine.Repoint(ctx, m0.work, m0.mirror, m1.mirror, m0.id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := syncengine.OfferBranch(ctx, m0.work, m0.branch); err != nil {
+		t.Fatal(err)
+	}
+	main := hmDrain(t, ctx, next)
+	if !strings.Contains(main, "m0-synced") || strings.Contains(main, "m0-local-only") {
+		t.Fatalf("main should carry m0's synced work and not its unsynced commit:\n%s", main)
+	}
+}

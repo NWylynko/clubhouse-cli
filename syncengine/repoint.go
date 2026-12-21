@@ -142,13 +142,17 @@ func RefreshMirror(ctx context.Context, mirror string) error {
 }
 
 func OfferBranch(ctx context.Context, work, branch string) (pushed bool, err error) {
+	synced := "refs/remotes/origin/" + branch
+	if sbGit.Run(ctx, work, "rev-parse", "-q", "--verify", synced) != nil {
+		return false, nil
+	}
 	if err := sbGit.Run(ctx, work, "fetch", "--quiet", "origin", "refs/heads/main"); err != nil {
 		return false, fmt.Errorf("read the new host's main: %w", err)
 	}
-	if sbGit.Run(ctx, work, "merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD") == nil {
+	if sbGit.Run(ctx, work, "merge-base", "--is-ancestor", synced, "FETCH_HEAD") == nil {
 		return false, nil
 	}
-	if err := sbGit.Run(ctx, work, "push", "--quiet", "origin", "HEAD:refs/heads/"+branch); err != nil {
+	if err := sbGit.Run(ctx, work, "push", "--quiet", "origin", synced+":refs/heads/"+branch); err != nil {
 		return false, fmt.Errorf("offer %s to the new host: %w", branch, err)
 	}
 	return true, nil
