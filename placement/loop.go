@@ -10,6 +10,7 @@ import (
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/sessionnet"
 )
 
 var log = logx.New("placement")
@@ -204,6 +205,9 @@ func (l *Loop) take(ctx context.Context, service, fingerprint, why string) error
 	if l.Start != nil {
 		if err := l.Start(ctx, service); err != nil {
 			reason := oneLine(err)
+			if errors.Is(err, sessionnet.ErrHolderBusy) {
+				fingerprint = ""
+			}
 			if l.noteStartFailure(service, fingerprint, reason) {
 				log.Warnf("could not start %s here (%s) — handing the lease back so another member can", service, reason)
 				l.changed(service, "cannot start here — "+reason)
