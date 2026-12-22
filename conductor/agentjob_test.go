@@ -13,6 +13,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/devserver"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/harness"
+	"github.com/nwylynko/clubhouse-cli/session"
 )
 
 func conflictIn(t *testing.T, f *conflictFixture, files ...string) {
@@ -253,4 +254,132 @@ func TestTheTextMergerIsGivenALinkedDocOnce(t *testing.T) {
 	if n := strings.Count(prompt, "UNIQUE-AGENTS-TEXT"); n != 1 {
 		t.Fatalf("AGENTS.md's text is in the prompt %d times", n)
 	}
+}
+
+func sandboxThatWontStart(t *testing.T) (fakeWorld, *harness.Client, conductor.JobAgent) {
+	t.Helper()
+	w := newFakeWorld(t, "claude")
+	client := &harness.Client{Name: harness.Claude, Bin: w.bin}
+	if why := client.SandboxProblem(context.Background(), t.TempDir()); why != "" {
+		t.Fatalf("the up-front check should pass here: %s", why)
+	}
+	agent := conductor.HarnessJobAgent(context.Background(), client)
+	if agent == nil {
+		t.Fatal("no agent mode although the up-front check passed")
+	}
+	t.Setenv("FAKE_NO_SANDBOX", "1")
+	return w, client, agent
+}
+
+func countRuns(t *testing.T, w fakeWorld) (sandboxed, text int) {
+	t.Helper()
+	for _, r := range w.runs(t) {
+		switch {
+		case r.has("--settings", ""):
+			sandboxed++
+		case r.has("--tools", ""):
+			text++
+		default:
+			t.Fatalf("a run that is neither sandboxed nor text-only: %q", r.args)
+		}
+	}
+	return sandboxed, text
+}
+
+func noJobsLeft(t *testing.T) {
+	t.Helper()
+	if left, _ := os.ReadDir(filepath.Join(session.Home(), "jobs")); len(left) != 0 {
+		t.Fatalf("the job left %d folder(s) behind", len(left))
+	}
+}
+
+func TestASandboxThatPassesTheCheckButWontStartEndsTheMergeJobAndTextRetriesAsAFreshJob(t *testing.T) {
+	w, client, agent := sandboxThatWontStart(t)
+	t.Setenv("FAKE_REPLY", "resolved line")
+	pin := "agt009"
+	f := newConflictFixture(t, pin)
+	ctl, events := eventRecordingControl(t)
+	before := f.mainSHA(t)
+	m := jobMerger(f, pin, conductor.HarnessResolver(client))
+	m.Control, m.PIN, m.Agent = ctl, pin, agent
+
+	if err := m.Tick(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if sandboxed, text := countRuns(t, w); sandboxed != 1 || text != 0 {
+		t.Fatalf("first job: %d sandboxed and %d text runs, want 1 and 0 (no switch partway)", sandboxed, text)
+	}
+	if f.mainSHA(t) != before {
+		t.Fatal("main moved after the agent's sandbox failed to start")
+	}
+	if len(events.of(controlplane.EventMergeRefused)) != 0 || len(events.of(controlplane.EventMergeApplied)) != 0 {
+		t.Fatal("the failed job published a merge event")
+	}
+	if st, _ := sbGit.Output(f.ctx, f.box.Work, "status", "--porcelain"); strings.TrimSpace(st) != "" {
+		t.Fatalf("the conductor's checkout is not clean after the job:\n%s", st)
+	}
+	noJobsLeft(t)
+
+	if err := m.Tick(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if sandboxed, text := countRuns(t, w); sandboxed != 1 || text != 1 {
+		t.Fatalf("after the retry: %d sandboxed and %d text runs, want 1 and 1", sandboxed, text)
+	}
+	if got, _ := readMainFile(t, f, "app.txt"); got != "resolved line\n" {
+		t.Fatalf("app.txt = %q after the text-mode retry", got)
+	}
+	if n := len(events.of(controlplane.EventMergeApplied)); n != 1 {
+		t.Fatalf("want one merge.applied, got %d", n)
+	}
+	noJobsLeft(t)
+}
+
+func TestASandboxThatPassesTheCheckButWontStartEndsTheFixJobAndTextRetriesAsAFreshJob(t *testing.T) {
+	w, client, agent := sandboxThatWontStart(t)
+	t.Setenv("FAKE_REPLY", `{"path":"page.txt","content":"fixed\n"}`)
+	host, logs, _, _ := watcherFixture(t, "agt010")
+	c := &triggerClock{t: time.Unix(1700000000, 0)}
+	seed := filepath.Join(t.TempDir(), "seed")
+	if err := sbGit.Run(context.Background(), "", "clone", host.Bare, seed); err != nil {
+		t.Fatal(err)
+	}
+	sc := &sbGit.Cmd{Dir: seed, Env: sbGit.SessionIdentity("host", "agt010").EnvVars()}
+	writeCommitPush(t, context.Background(), sc, seed, "page.txt", "broken\n", "seed", "main")
+	before, _ := sbGit.Output(context.Background(), host.Bare, "rev-parse", "main")
+
+	ew := &conductor.ErrorWatcher{
+		Host: host, Logs: logs, ID: sbGit.SessionIdentity("conductor", "agt010"),
+		Settle: time.Second, Now: c.now, Agent: agent, Fix: conductor.HarnessFixer(client),
+	}
+	logs.WriteLine(devserver.StreamStderr, devserver.PhaseDev, "Error: page.txt is broken")
+	tick := func() {
+		t.Helper()
+		if err := ew.Tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		c.add(2 * time.Second)
+	}
+	for i := 0; i < 2; i++ {
+		tick()
+	}
+	if sandboxed, text := countRuns(t, w); sandboxed != 1 || text != 0 {
+		t.Fatalf("first job: %d sandboxed and %d text runs, want 1 and 0 (no switch partway)", sandboxed, text)
+	}
+	if now, _ := sbGit.Output(context.Background(), host.Bare, "rev-parse", "main"); now != before {
+		t.Fatal("main moved after the agent's sandbox failed to start")
+	}
+	noJobsLeft(t)
+
+	logs.WriteLine(devserver.StreamStderr, devserver.PhaseDev, "Error: page.txt is broken")
+	for i := 0; i < 2; i++ {
+		tick()
+	}
+	if sandboxed, text := countRuns(t, w); sandboxed != 1 || text != 1 {
+		t.Fatalf("after the retry: %d sandboxed and %d text runs, want 1 and 1", sandboxed, text)
+	}
+	if got, _ := sbGit.Output(context.Background(), host.Bare, "show", "main:page.txt"); got != "fixed\n" {
+		t.Fatalf("page.txt = %q after the text-mode retry", got)
+	}
+	noJobsLeft(t)
 }
