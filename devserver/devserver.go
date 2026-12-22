@@ -701,8 +701,19 @@ func Run(ctx context.Context, workDir string, args []string, out io.Writer) erro
 	c.Env = env
 	c.Stdout = out
 	c.Stderr = out
+	ownGroup(c)
+	var cancelled time.Time
+	c.Cancel = func() error {
+		cancelled = time.Now()
+		stopGroup(c.Process)
+		return nil
+	}
 	c.WaitDelay = killGrace
-	return c.Run()
+	err := c.Run()
+	if !cancelled.IsZero() {
+		endGroup(c.Process, cancelled.Add(killGrace))
+	}
+	return err
 }
 
 const killGrace = 5 * time.Second

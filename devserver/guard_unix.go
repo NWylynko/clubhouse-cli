@@ -171,3 +171,18 @@ func signalGroup(p *os.Process, sig syscall.Signal) {
 func stopGroup(p *os.Process) { signalGroup(p, syscall.SIGTERM) }
 
 func killGroup(p *os.Process) { signalGroup(p, syscall.SIGKILL) }
+
+func ownGroup(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
+
+func endGroup(p *os.Process, deadline time.Time) {
+	if p == nil {
+		return
+	}
+	for syscall.Kill(-p.Pid, 0) == nil {
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(-p.Pid, syscall.SIGKILL)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
