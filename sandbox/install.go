@@ -131,18 +131,32 @@ func install(ctx context.Context, clubHome string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if verifyDir(final) == nil {
+		return nil
+	}
 	old := stage + ".old"
 	if err := os.Rename(final, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	defer os.RemoveAll(old) //nolint:errcheck // the replaced copy; nothing runs it any more
 	if err := os.Rename(stage, final); err != nil {
+		return landedElsewhere(ctx, final, err)
+	}
+	return nil
+}
+
+func landedElsewhere(ctx context.Context, final string, err error) error {
+	for range 40 {
 		if verifyDir(final) == nil {
 			return nil
 		}
-		return err
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
-	return nil
+	return err
 }
 
 var (

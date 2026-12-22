@@ -201,7 +201,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		if _, err := rememberSandboxFlag(cmd); err != nil {
 			return err
 		}
-		sb = startSandboxSetup(ctx, cmd, cmd.OutOrStdout(), interactive(cmd))
+		sb = startSandboxSetup(ctx, cmd, cmd.OutOrStdout())
 	}
 
 	if plan.Box || plan.BoxTarget != "" {
@@ -475,7 +475,7 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 	if _, err := rememberSandboxFlag(cmd); err != nil {
 		return err
 	}
-	sb := startSandboxSetup(ctx, cmd, cmd.OutOrStdout(), isCharDevice(os.Stdin) && isCharDevice(os.Stdout))
+	sb := startSandboxSetup(ctx, cmd, cmd.OutOrStdout())
 	knockCtx, stopKnock := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	j, err := joindaemon.Join(knockCtx, joindaemon.Options{
 		PIN: pin, Name: name, Control: client,

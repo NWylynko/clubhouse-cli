@@ -71,7 +71,24 @@ Two things run on your machine that you did not type:
 
 - **The dev lease** runs the repo's own committed install and dev commands
   (`.club/run.json` in the project — you can read it; each is a shell
-  command, run with `sh -c`) whenever your machine holds the dev role.
+  command, run with `sh -c`) whenever your machine holds the dev role, and
+  its migrations and seeds when `main` changes them. That is your teammates'
+  code, and the packages it pulls in. On Linux and macOS club runs all of it
+  inside Anthropic's sandbox (srt), which it installs by itself
+  ([`sandbox/dev.go`](./sandbox/dev.go)): it can't read your SSH keys, your
+  cloud, GitHub, Docker registry, Cloudflare and Expo logins, your Keychain,
+  your Claude login or club's own files. It can write only the project, temp
+  folders, package caches, and the folders where the project's Python or Ruby
+  installs packages, including pip's user folders such as `~/.local/bin` (so a
+  package installed there also runs when you use that Python or Ruby
+  yourself). It keeps full internet access, local sockets, and
+  the app API keys in your environment (`OPENAI_API_KEY`, say). On macOS it
+  can also reach the system's file-watching service (so dev servers reload)
+  and its certificate-checking service (so pip and Go programs can use HTTPS). A project that
+  uses Docker can reach your Docker daemon, which can reach your whole
+  machine, so the sandbox doesn't hold back a project that runs Docker.
+  `--sandbox off` or `CLUB_SANDBOX=off` turns the sandbox off; where srt can't
+  run, club says so once and runs them as before.
 - **The conductor** runs the harness CLI you picked (Claude Code, Codex,
   Cursor) with its permission prompts turned off — Claude Code is invoked with
   `--dangerously-skip-permissions`

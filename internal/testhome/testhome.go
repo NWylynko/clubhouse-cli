@@ -32,7 +32,7 @@ func Run(m *testing.M) int {
 		return 1
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	for k, v := range map[string]string{"CLUB_HOME": dir, markerEnv: dir} {
+	for k, v := range map[string]string{"CLUB_HOME": dir, markerEnv: dir, "CLUB_SANDBOX": "off"} {
 		if err := os.Setenv(k, v); err != nil {
 			fmt.Fprintln(os.Stderr, "testhome:", err)
 			return 1

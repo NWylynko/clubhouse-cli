@@ -20,6 +20,7 @@ type fakeMachine struct {
 	bwrapTo string
 	srt     sandbox.Status
 	ran     []string
+	home    string
 }
 
 func linuxThatCanSandbox() *fakeMachine {
@@ -36,7 +37,7 @@ func linuxThatCanSandbox() *fakeMachine {
 func (f *fakeMachine) machine() sandbox.Machine {
 	return sandbox.Machine{
 		GOOS:     f.goos,
-		ClubHome: "/home/ana/.club",
+		ClubHome: f.clubHome(),
 		Getenv:   func(k string) string { return f.env[k] },
 		LookPath: func(bin string) (string, error) {
 			if f.missing[bin] {
@@ -64,6 +65,13 @@ func (f *fakeMachine) machine() sandbox.Machine {
 	}
 }
 
+func (f *fakeMachine) clubHome() string {
+	if f.home != "" {
+		return f.home
+	}
+	return "/home/ana/.club"
+}
+
 func diagnose(t *testing.T, f *fakeMachine) sandbox.Report {
 	t.Helper()
 	r := sandbox.Diagnose(context.Background(), f.machine())
@@ -85,7 +93,7 @@ func TestALinuxMachineWithEverythingSrtNeedsIsSandboxed(t *testing.T) {
 	if !r.Sandboxed() || r.Case != sandbox.Sandboxed {
 		t.Fatalf("got %+v, want sandboxed", r)
 	}
-	mustSay(t, "the summary", r.Summary(), "runs inside srt")
+	mustSay(t, "the summary", r.Summary(), "run inside srt")
 }
 
 func TestClubSandboxOffIsSaidAndNothingIsProbed(t *testing.T) {
@@ -95,35 +103,83 @@ func TestClubSandboxOffIsSaidAndNothingIsProbed(t *testing.T) {
 	if r.Sandboxed() || r.Case != sandbox.TurnedOff {
 		t.Fatalf("got %+v, want turned off", r)
 	}
-	mustSay(t, "the summary", r.Summary(), "runs without a sandbox", "CLUB_SANDBOX=off")
+	mustSay(t, "the summary", r.Summary(), "run without a sandbox", "CLUB_SANDBOX=off")
 	if len(f.ran) != 0 {
 		t.Fatalf("CLUB_SANDBOX=off still ran %q", f.ran)
 	}
 }
 
-func TestOnWindowsTheMergeAgentIsNotSandboxedAndNothingIsProbed(t *testing.T) {
+func TestOnWindowsNothingIsSandboxedAndNothingIsProbed(t *testing.T) {
 	f := linuxThatCanSandbox()
 	f.goos = "windows"
 	r := diagnose(t, f)
 	if r.Sandboxed() || r.Case != sandbox.Windows {
 		t.Fatalf("got %+v, want windows", r)
 	}
-	mustSay(t, "the summary", r.Summary(), "runs without a sandbox", "Windows", "hand-off conductor")
+	mustSay(t, "the summary", r.Summary(), "run without a sandbox", "Windows")
 	if len(f.ran) != 0 {
 		t.Fatalf("on Windows it still ran %q", f.ran)
 	}
 }
 
-func TestOnMacOSItSaysSandboxingIsNotVerifiedYet(t *testing.T) {
+func TestOnMacOSItSandboxesWithNoExtraTools(t *testing.T) {
 	f := linuxThatCanSandbox()
 	f.goos = "darwin"
+	f.missing["bwrap"], f.missing["rg"], f.missing["socat"] = true, true, true
 	r := diagnose(t, f)
-	if r.Sandboxed() || r.Case != sandbox.MacOS {
-		t.Fatalf("got %+v, want macOS", r)
+	if !r.Sandboxed() {
+		t.Fatalf("got %+v, want sandboxed", r)
 	}
-	mustSay(t, "the summary", r.Summary(), "runs without a sandbox", "macOS", "for now")
-	if len(f.ran) != 0 {
-		t.Fatalf("on macOS it still ran %q", f.ran)
+	for _, ran := range f.ran {
+		if strings.HasPrefix(ran, "bwrap") {
+			t.Fatalf("probed bwrap on macOS: %q", f.ran)
+		}
+	}
+}
+
+func TestSocatIsNotNeeded(t *testing.T) {
+	f := linuxThatCanSandbox()
+	f.missing["socat"] = true
+	if r := diagnose(t, f); !r.Sandboxed() {
+		t.Fatalf("a machine without socat: got %+v, want sandboxed", r)
+	}
+}
+
+func TestInAContainerItIsQuietAndNothingIsProbed(t *testing.T) {
+	for name, set := range map[string]func(*fakeMachine){
+		"docker":     func(f *fakeMachine) { f.files["/.dockerenv"] = "" },
+		"podman":     func(f *fakeMachine) { f.files["/run/.containerenv"] = "" },
+		"env":        func(f *fakeMachine) { f.env["container"] = "oci" },
+		"kubernetes": func(f *fakeMachine) { f.env["KUBERNETES_SERVICE_HOST"] = "10.0.0.1" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := linuxThatCanSandbox()
+			set(f)
+			r := diagnose(t, f)
+			if r.Case != sandbox.Container || !r.Quiet() {
+				t.Fatalf("got %+v, want a quiet container case", r)
+			}
+			if len(f.ran) != 0 {
+				t.Fatalf("in a container it still ran %q", f.ran)
+			}
+		})
+	}
+}
+
+func TestARememberedOffIsRespected(t *testing.T) {
+	f := linuxThatCanSandbox()
+	f.home = t.TempDir()
+	if err := sandbox.Remember(f.home, sandbox.ChoseOff); err != nil {
+		t.Fatal(err)
+	}
+	r := diagnose(t, f)
+	if r.Case != sandbox.TurnedOff {
+		t.Fatalf("got %+v, want turned off", r)
+	}
+	mustSay(t, "the summary", r.Summary(), "--sandbox off", "club doctor --sandbox install")
+	f.env["CLUB_SANDBOX"] = "install"
+	if r := diagnose(t, f); !r.Sandboxed() {
+		t.Fatalf("CLUB_SANDBOX=install should override a remembered off: %+v", r)
 	}
 }
 
@@ -140,7 +196,7 @@ func TestNodeMissingOrTooOldIsNamedWithTheVersionSrtNeeds(t *testing.T) {
 			if r.Sandboxed() || r.Case != sandbox.NoNode {
 				t.Fatalf("got %+v, want no usable node", r)
 			}
-			mustSay(t, "the summary", r.Summary(), "runs without a sandbox", "Node 22.12")
+			mustSay(t, "the summary", r.Summary(), "run without a sandbox", "Node 22.12")
 		})
 	}
 	f := linuxThatCanSandbox()
@@ -150,18 +206,18 @@ func TestNodeMissingOrTooOldIsNamedWithTheVersionSrtNeeds(t *testing.T) {
 	}
 }
 
-func TestMissingBwrapOrSocatGivesTheOneInstallCommandForTheDistro(t *testing.T) {
+func TestMissingBwrapOrRipgrepGivesTheOneInstallCommandForTheDistro(t *testing.T) {
 	cases := []struct {
 		osRelease string
 		missing   []string
 		want      string
 	}{
-		{"ID=ubuntu\nID_LIKE=debian\n", []string{"bwrap", "socat"}, "sudo apt-get install bubblewrap socat"},
-		{"ID=debian\n", []string{"socat"}, "sudo apt-get install socat"},
+		{"ID=ubuntu\nID_LIKE=debian\n", []string{"bwrap", "rg"}, "sudo apt-get install bubblewrap ripgrep"},
+		{"ID=debian\n", []string{"rg"}, "sudo apt-get install ripgrep"},
 		{"ID=fedora\n", []string{"bwrap"}, "sudo dnf install bubblewrap"},
 		{"ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n", []string{"bwrap", "rg"}, "sudo dnf install bubblewrap ripgrep"},
-		{"ID=arch\n", []string{"bwrap", "socat", "rg"}, "sudo pacman -S bubblewrap socat ripgrep"},
-		{"ID=alpine\n", []string{"socat"}, "sudo apk add socat"},
+		{"ID=arch\n", []string{"bwrap", "rg"}, "sudo pacman -S bubblewrap ripgrep"},
+		{"ID=alpine\n", []string{"rg"}, "sudo apk add ripgrep"},
 		{"ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"\n", []string{"bwrap"}, "sudo zypper install bubblewrap"},
 		{"ID=nixos\n", []string{"bwrap"}, "install bubblewrap with your package manager"},
 	}
@@ -177,7 +233,7 @@ func TestMissingBwrapOrSocatGivesTheOneInstallCommandForTheDistro(t *testing.T) 
 				t.Fatalf("got %+v, want missing tools", r)
 			}
 			mustSay(t, "the fix", r.Fix, c.want)
-			mustSay(t, "the summary", r.Summary(), "runs without a sandbox")
+			mustSay(t, "the summary", r.Summary(), "run without a sandbox")
 			for _, ran := range f.ran {
 				if strings.HasPrefix(ran, "bwrap") {
 					t.Fatalf("probed bwrap although it is missing: %q", f.ran)
@@ -196,7 +252,7 @@ func TestUbuntusAppArmorUserNamespaceRestrictionIsNamedNotChanged(t *testing.T) 
 	if r.Sandboxed() || r.Case != sandbox.NoUserNamespaces {
 		t.Fatalf("got %+v, want no user namespaces", r)
 	}
-	mustSay(t, "the summary", r.Summary(), "runs without a sandbox", "kernel.apparmor_restrict_unprivileged_userns=1", "AppArmor")
+	mustSay(t, "the summary", r.Summary(), "run without a sandbox", "kernel.apparmor_restrict_unprivileged_userns=1", "AppArmor")
 	mustSay(t, "the fix", r.Fix, "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0", "club won't change it")
 	want := "bwrap --unshare-user --dev-bind / / true"
 	if len(f.ran) == 0 || f.ran[len(f.ran)-1] != want {
@@ -226,7 +282,7 @@ func TestOtherUserNamespaceBlocksAreNamedToo(t *testing.T) {
 			if r.Sandboxed() || r.Case != sandbox.NoUserNamespaces {
 				t.Fatalf("got %+v, want no user namespaces", r)
 			}
-			mustSay(t, "the summary", r.Summary(), append([]string{"runs without a sandbox"}, c.say...)...)
+			mustSay(t, "the summary", r.Summary(), append([]string{"run without a sandbox"}, c.say...)...)
 			mustSay(t, "the fix", r.Fix, c.fix)
 		})
 	}
@@ -239,7 +295,7 @@ func TestSrtNotInstalledSaysSo(t *testing.T) {
 	if r.Sandboxed() || r.Case != sandbox.NotInstalled {
 		t.Fatalf("got %+v, want not installed", r)
 	}
-	mustSay(t, "the summary", r.Summary(), "runs without a sandbox", "srt isn't installed")
+	mustSay(t, "the summary", r.Summary(), "run without a sandbox", "srt isn't installed")
 }
 
 func TestSrtsOwnProbeErrorIsPassedOn(t *testing.T) {
@@ -249,15 +305,15 @@ func TestSrtsOwnProbeErrorIsPassedOn(t *testing.T) {
 	if r.Sandboxed() || r.Case != sandbox.SrtFailed {
 		t.Fatalf("got %+v, want srt's own failure", r)
 	}
-	mustSay(t, "the summary", r.Summary(), "runs without a sandbox", "seccomp filter could not be applied", "/usr/local/bin/srt")
+	mustSay(t, "the summary", r.Summary(), "run without a sandbox", "seccomp filter could not be applied")
 }
 
-func TestOnlyLinuxAndTheNamedCasesAreUnsupported(t *testing.T) {
+func TestOnlyLinuxAndMacOSAreSupported(t *testing.T) {
 	f := linuxThatCanSandbox()
 	f.goos = "freebsd"
 	r := diagnose(t, f)
 	if r.Sandboxed() || r.Case != sandbox.OtherOS {
 		t.Fatalf("got %+v, want unsupported OS", r)
 	}
-	mustSay(t, "the summary", r.Summary(), "runs without a sandbox", "freebsd")
+	mustSay(t, "the summary", r.Summary(), "run without a sandbox", "freebsd")
 }

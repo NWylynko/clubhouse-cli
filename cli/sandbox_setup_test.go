@@ -16,7 +16,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/session"
 )
 
-const installNoticeWant = "Installing Anthropic's sandbox (srt) so the session's merge agent can't touch the rest of your machine."
+const installNoticeWant = "Installing Anthropic's sandbox (srt) so your project's dev server, installs and migrations can't read your private files. To turn it off: --sandbox off."
 
 type fakeInstall struct {
 	calls atomic.Int32
@@ -42,7 +42,7 @@ func withSandboxFakes(t *testing.T, offer bool) *fakeInstall {
 		if offer {
 			return true, sandbox.Report{}
 		}
-		return false, sandbox.Report{Case: sandbox.MacOS, Problem: "srt isn't verified on macOS yet."}
+		return false, sandbox.Report{Case: sandbox.Windows, Problem: "club doesn't sandbox them on Windows."}
 	}
 	diagnoseSandbox = func(context.Context) sandbox.Report {
 		return sandbox.Report{Case: sandbox.NotInstalled, Problem: "srt isn't installed."}
@@ -74,19 +74,21 @@ func TestClubSandboxOffInstallsNothingAndRemembersNothing(t *testing.T) {
 	toolsUntouched(t)
 }
 
-func TestAScriptedRunInstallsNothingWithoutOptInAndSaysHow(t *testing.T) {
+func TestAScriptedRunInstallsByItselfAndSaysSoInOneLine(t *testing.T) {
 	f := withSandboxFakes(t, true)
 	code, out, errb := run("doctor")
 	if code != 0 {
 		t.Fatalf("club doctor exited %d: %s", code, errb)
 	}
-	if f.calls.Load() != 0 {
-		t.Fatalf("a scripted run installed srt without being asked to (%d calls)", f.calls.Load())
+	if f.calls.Load() != 1 {
+		t.Fatalf("a run with no choice made should install srt by itself, installed %d times", f.calls.Load())
 	}
-	if !strings.Contains(out, "--sandbox install") {
-		t.Fatalf("a scripted run should say how to opt in:\n%s", out)
+	if n := strings.Count(out, installNoticeWant); n != 1 {
+		t.Fatalf("the install should be announced in one line, said it %d times:\n%s", n, out)
 	}
-	toolsUntouched(t)
+	if got := sandbox.Remembered(session.Home()); got != sandbox.NoChoice {
+		t.Fatalf("installing by itself should not record a choice: %q", got)
+	}
 }
 
 func TestTheOptInFlagInstallsAndIsRememberedForLaterScriptedRuns(t *testing.T) {
@@ -128,41 +130,22 @@ func TestTheSandboxOffFlagIsRememberedAndInstallsNothing(t *testing.T) {
 	if f.calls.Load() != 0 {
 		t.Fatal("--sandbox off installed srt")
 	}
+	code, out, errb := run("doctor")
+	if code != 0 || f.calls.Load() != 0 {
+		t.Fatalf("a later run after --sandbox off: exit %d, %d installs: %s", code, f.calls.Load(), errb)
+	}
+	if strings.Contains(out, installNoticeWant) {
+		t.Fatalf("a later run after --sandbox off announced an install:\n%s", out)
+	}
 }
 
-func TestNotOfferedWhereTheConductorWontUseIt(t *testing.T) {
+func TestNothingIsInstalledWhereClubWontSandbox(t *testing.T) {
 	f := withSandboxFakes(t, false)
 	if code, _, errb := run("doctor", "--sandbox", "install"); code != 0 {
 		t.Fatalf("exit %d: %s", code, errb)
 	}
 	if f.calls.Load() != 0 {
-		t.Fatal("installed srt on a machine where the conductor doesn't use it")
-	}
-}
-
-func TestTheInteractiveQuestionDefaultsToYesAndIsAskedOnce(t *testing.T) {
-	withSandboxFakes(t, true)
-	var out bytes.Buffer
-	if !askSandbox(strings.NewReader("\n"), &out) {
-		t.Fatal("pressing enter should mean yes")
-	}
-	if !strings.Contains(out.String(), installNoticeWant) {
-		t.Fatalf("the question should carry the one-line notice:\n%s", out.String())
-	}
-	if got := sandbox.Remembered(session.Home()); got != sandbox.ChoseInstall {
-		t.Fatalf("yes was not remembered: %q", got)
-	}
-	if d := sandbox.Decide("", "", sandbox.Remembered(session.Home()), true); d != sandbox.InstallNow {
-		t.Fatalf("after yes, the next interactive run should install without asking: %v", d)
-	}
-
-	t.Setenv("CLUB_HOME", t.TempDir())
-	out.Reset()
-	if askSandbox(strings.NewReader("n\n"), &out) {
-		t.Fatal("n should mean no")
-	}
-	if got := sandbox.Remembered(session.Home()); got != sandbox.ChoseOff {
-		t.Fatalf("no was not remembered: %q", got)
+		t.Fatal("installed srt on a machine where club doesn't sandbox")
 	}
 }
 
@@ -173,8 +156,10 @@ func TestAFailedInstallDoesNotBreakAnything(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("a failed install made club doctor fail (%d): %s", code, errb)
 	}
-	if !strings.Contains(out, "no such host") || !strings.Contains(out, "runs without a sandbox") {
-		t.Fatalf("a failed install should say why and that the merge agent runs unsandboxed:\n%s", out)
+	for _, want := range []string{"no such host", "tries again the next time it starts", "run without a sandbox"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("a failed install should say %q:\n%s", want, out)
+		}
 	}
 }
 
@@ -192,7 +177,7 @@ func TestASlowInstallIsTimeBoxed(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("a hung install held club for %s", d)
 	}
-	if !strings.Contains(out, "runs without a sandbox") {
+	if !strings.Contains(out, "run without a sandbox") {
 		t.Fatalf("a timed-out install should fall back and say so:\n%s", out)
 	}
 }
@@ -215,7 +200,7 @@ func TestASlowInstallHoldsTheSetupLineOnlyBrieflyAndCarriesOn(t *testing.T) {
 	t.Setenv("CLUB_SANDBOX", "install")
 	root := NewRootCmd()
 	var out bytes.Buffer
-	sb := startSandboxSetup(context.Background(), root, &out, false)
+	sb := startSandboxSetup(context.Background(), root, &out)
 	start := time.Now()
 	sb.report(context.Background(), &out)
 	if d := time.Since(start); d > bound+2*time.Second {
@@ -245,7 +230,7 @@ func TestABackgroundShareLeavesTheInstallToTheSessionAndIsNotDelayed(t *testing.
 	bg := fakeBackgroundShare(t, liveSessionScript)
 	start := time.Now()
 	out, _ := runShareCmd(t, "", "--agent", "--sandbox", "install")
-	if d := time.Since(start); d > 15*time.Second { // the install budget is 2 minutes; the share harness alone takes ~3s
+	if d := time.Since(start); d > 15*time.Second {
 		t.Fatalf("club share --agent took %s with a hung install", d)
 	}
 	if len(*bg) != 1 || !strings.Contains(out, "https://clubhouse.sh/482913") {

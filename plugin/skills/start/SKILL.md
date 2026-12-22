@@ -35,7 +35,7 @@ Read what it prints:
 - **Still starting** (it names a log): tell the human, and read the log for the join link in a minute.
 - Anything else: show the human exactly what club printed.
 
-If what it printed has a `sandbox` line that names `club doctor --sandbox install`, ask the human, in one question step: "Install Anthropic's sandbox (srt) so the session's merge agent can't touch the rest of your machine?" (recommend yes). Run `npx clubhouse.sh doctor --sandbox install` for yes, or `npx clubhouse.sh doctor --sandbox off` for no. club remembers the answer on this machine, so ask only once.
+If what it printed has a `sandbox` line, it says whether your project's dev server, installs and migrations run inside Anthropic's sandbox (srt), which keeps them away from the human's private files. club installs it by itself; there's nothing to ask. If the line names a command for the human to run (installing bubblewrap with `sudo`, say), pass it on word for word and don't run it yourself.
 
 ## 2. Check auto-sync reaches this folder
 

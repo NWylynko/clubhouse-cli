@@ -60,6 +60,12 @@ Also here:
   `uname` mapping, the Makefile's `PLATFORMS`, and the release workflow's asset
   names. Break one and an install 404s; nothing else would notice.
 - `scripts/updatescript_test.go` — the same for `update.sh`.
+- `scripts/check-dev-sandbox.sh` — runs `sandbox/devcheck_test.go` on a real
+  machine (a Mac, say): the project's dev server, installs and migrations under
+  the srt club downloads, in a throwaway HOME, printing PASS/FAIL per check.
+  It downloads packages, so no CI runs it. Every other test runs with
+  `CLUB_SANDBOX=off` (testhome); the sandbox tests turn it back on with a fake
+  registry or a local srt (`CLUB_TEST_SRT_PACKAGE`).
 - `scripts/workflows_test.go` — the CI rules in [`SECURITY.md`](./SECURITY.md)
   § CI and release rules: actions pinned to a SHA, `permissions: {}` plus
   per-job grants, releases only on `v*` tags, the `workflows-reviewed` label
