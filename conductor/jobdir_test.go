@@ -13,6 +13,8 @@ import (
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/devserver"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/harness"
+	"github.com/nwylynko/clubhouse-cli/session"
 )
 
 func jobMerger(f *conflictFixture, pin string, resolve conductor.ConflictResolver) *conductor.Merger {
@@ -220,21 +222,53 @@ func TestMainMovingIntoTheSameLinesDuringAResolveIsRetriedNextTick(t *testing.T)
 	}
 }
 
-func TestATextResolverThatHangsIsStopped(t *testing.T) {
-	if testing.Short() {
-		t.Skip()
-	}
+func addConflict(t *testing.T, f *conflictFixture, path string) {
+	t.Helper()
+	writeCommitPush(t, f.ctx, f.ac, f.alice, path, "alice "+path+"\n", "alice "+path, "client/alice")
+	writeCommitPush(t, f.ctx, f.sc, f.seed, path, "main "+path+"\n", "main "+path, "main")
+}
+
+func TestTheTextLimitIsPerModelCallSoManySlowFilesStillMerge(t *testing.T) {
+	w := newFakeWorld(t, "claude")
+	t.Cleanup(conductor.SetTextTimeout(1500 * time.Millisecond))
+	t.Setenv("FAKE_DELAY", "0.7")
+	t.Setenv("FAKE_REPLY", "resolved line")
 	pin := "job008"
 	f := newConflictFixture(t, pin)
-	m := jobMerger(f, pin, func(ctx context.Context, _, _, _ string, _ []string) (map[string]string, error) {
-		dl, ok := ctx.Deadline()
-		if !ok || time.Until(dl) > 2*time.Minute {
-			t.Errorf("the resolver has no time limit of 2 minutes or less")
-		}
-		return nil, ctx.Err()
-	})
+	addConflict(t, f, "b.txt")
+	addConflict(t, f, "c.txt")
+	before := f.mainSHA(t)
+	m := jobMerger(f, pin, conductor.HarnessResolver(&harness.Client{Name: harness.Claude, Bin: w.bin}))
+	start := time.Now()
 	if err := m.Tick(f.ctx); err != nil {
 		t.Fatal(err)
+	}
+	if took := time.Since(start); took < 2*time.Second {
+		t.Fatalf("three calls took %v; the test needs them to add up to more than the limit", took)
+	}
+	if f.mainSHA(t) == before {
+		t.Fatal("three files that each resolve within the limit were not merged")
+	}
+	for _, p := range []string{"app.txt", "b.txt", "c.txt"} {
+		if got, _ := readMainFile(t, f, p); got != "resolved line\n" {
+			t.Fatalf("%s = %q", p, got)
+		}
+	}
+}
+
+func TestAModelCallOverTheTextLimitIsStopped(t *testing.T) {
+	w := newFakeWorld(t, "claude")
+	t.Cleanup(conductor.SetTextTimeout(300 * time.Millisecond))
+	t.Setenv("FAKE_DELAY", "2")
+	pin := "job018"
+	f := newConflictFixture(t, pin)
+	before := f.mainSHA(t)
+	m := jobMerger(f, pin, conductor.HarnessResolver(&harness.Client{Name: harness.Claude, Bin: w.bin}))
+	if err := m.Tick(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.mainSHA(t) != before {
+		t.Fatal("main moved after a call that ran out of time")
 	}
 }
 
@@ -379,5 +413,42 @@ func TestTheJobDoesNotDependOnTheConductorsCheckoutOnceMade(t *testing.T) {
 	}
 	if got, _ := readMainFile(t, f, "app.txt"); got != "resolved line\n" {
 		t.Fatalf("app.txt = %q", got)
+	}
+}
+
+func TestJobsLeftBehindByAKilledClubAreClearedAndLiveOnesKept(t *testing.T) {
+	pin := "job019"
+	f := newConflictFixture(t, pin)
+	t.Setenv("TMPDIR", t.TempDir())
+	jobs := filepath.Join(session.Home(), "jobs")
+	old, fresh := "club-job-old1", "club-job-new1"
+	for _, d := range []string{filepath.Join(jobs, old+".git"), filepath.Join(os.TempDir(), old, "work"),
+		filepath.Join(jobs, fresh+".git"), filepath.Join(os.TempDir(), fresh, "work")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(filepath.Join(jobs, old+".git"), stale, stale); err != nil {
+		t.Fatal(err)
+	}
+	conductor.ResetJobSweep()
+	if err := jobMerger(f, pin, func(_ context.Context, dir, _, _ string, conflicted []string) (map[string]string, error) {
+		return resolveAll(dir, conflicted), nil
+	}).Tick(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{filepath.Join(jobs, old+".git"), filepath.Join(os.TempDir(), old)} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Errorf("%s from a day-old job is still there", gone)
+		}
+	}
+	for _, kept := range []string{filepath.Join(jobs, fresh+".git"), filepath.Join(os.TempDir(), fresh)} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("a recent job's %s was removed: %v", kept, err)
+		}
+	}
+	if got, _ := readMainFile(t, f, "app.txt"); got != "resolved line\n" {
+		t.Fatalf("the merge itself did not land: %q", got)
 	}
 }

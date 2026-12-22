@@ -246,9 +246,7 @@ func (m *Merger) resolveInJob(ctx context.Context, branch, intent, mainSHA, tip 
 	}
 	conflicted := listConflicted(ctx, j.Dir)
 	m.HarnessCalls.Add(1)
-	rctx, cancel := textContext(ctx)
-	files, rerr := m.Resolve(rctx, j.Dir, branch, intent, conflicted)
-	cancel()
+	files, rerr := m.Resolve(ctx, j.Dir, branch, intent, conflicted)
 	if rerr != nil {
 		return "", refused("%v", rerr)
 	}
@@ -356,9 +354,7 @@ func (m *Merger) healInJob(ctx context.Context, mainSHA string, marked []string)
 		return err
 	}
 	m.HarnessCalls.Add(1)
-	rctx, cancel := textContext(ctx)
-	files, rerr := m.Resolve(rctx, j.Dir, "main (committed conflict markers)", "", marked)
-	cancel()
+	files, rerr := m.Resolve(ctx, j.Dir, "main (committed conflict markers)", "", marked)
 	if rerr != nil {
 		return refused("%v", rerr)
 	}

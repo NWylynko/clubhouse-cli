@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/canonical"
@@ -19,7 +20,12 @@ import (
 
 const (
 	maxExtraFiles = 10
-	textTimeout   = 2 * time.Minute
+	staleJobAge   = 24 * time.Hour
+)
+
+var (
+	textTimeout = 2 * time.Minute
+	sweepJobs   sync.Once
 )
 
 var errMainMoved = errors.New("main moved and the result no longer merges cleanly")
@@ -48,6 +54,7 @@ func newJob(ctx context.Context, host *canonical.Host, id sbGit.Identity, log *l
 	if err := os.MkdirAll(jobs, 0o700); err != nil {
 		return nil, err
 	}
+	sweepJobs.Do(func() { removeStaleJobs(jobs, time.Now().Add(-staleJobAge)) })
 	root, err := os.MkdirTemp("", "club-job-*")
 	if err != nil {
 		return nil, err
@@ -59,6 +66,19 @@ func newJob(ctx context.Context, host *canonical.Host, id sbGit.Identity, log *l
 		return nil, err
 	}
 	return j, nil
+}
+
+func removeStaleJobs(jobs string, before time.Time) {
+	entries, _ := os.ReadDir(jobs)
+	for _, e := range entries {
+		name := e.Name()
+		info, err := e.Info()
+		if err != nil || !strings.HasPrefix(name, "club-job-") || !strings.HasSuffix(name, ".git") || !info.ModTime().Before(before) {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(os.TempDir(), strings.TrimSuffix(name, ".git")))
+		_ = os.RemoveAll(filepath.Join(jobs, name))
+	}
 }
 
 func (j *job) Close() {
@@ -182,9 +202,6 @@ func (j *job) commitAndPush(ctx context.Context, msg string) error {
 	}
 	if err := j.git.Run(ctx, "merge", "--quiet", "--no-edit", "-m", "merge main", main); err != nil {
 		return errors.Join(errMainMoved, j.git.Run(ctx, "merge", "--abort"))
-	}
-	if marked := conflictMarkerFiles(ctx, j.Dir); len(marked) > 0 {
-		return errMainMoved
 	}
 	return j.git.Run(ctx, "push", "--quiet", j.push, "HEAD:main")
 }

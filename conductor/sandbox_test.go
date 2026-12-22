@@ -68,6 +68,7 @@ if [ -n "$FAKE_REFUSE" ]; then
 fi ;;
 esac
 if [ -n "$FAKE_FAIL" ]; then exit 3; fi
+if [ -n "$FAKE_DELAY" ]; then sleep "$FAKE_DELAY"; fi
 printf '%s\n' "${FAKE_REPLY:-ok}"
 `
 

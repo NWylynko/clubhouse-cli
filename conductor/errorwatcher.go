@@ -171,9 +171,7 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 		watcherLog.Infof("dev-server error detected — %s generating a fix: %s", e.harnessName(), errLine)
 		e.States.Working(RoleErrorWatcher, e.harnessName()+" fixing: "+errLine)
 		defer e.States.Idle(RoleErrorWatcher)
-		fctx, cancel := textContext(ctx)
-		p, body, ferr := e.Fix(fctx, chunk, readTree(j.Dir))
-		cancel()
+		p, body, ferr := e.Fix(ctx, chunk, readTree(j.Dir))
 		if ferr != nil {
 			e.bank(now, fp, fromHealth)
 			watcherLog.Warnf("%s could not produce a fix: %v", e.harnessName(), ferr)
