@@ -194,3 +194,25 @@ func TestAnInstallThatAsksTheTerminalFailsInsteadOfWaiting(t *testing.T) {
 		t.Fatalf("the install should fail with the tool's own error about the terminal:\n%s", got)
 	}
 }
+
+func TestClosingTheTerminalOrKillingClubStopsTheInstall(t *testing.T) {
+	for name, sig := range map[string]syscall.Signal{"hangup": syscall.SIGHUP, "kill -9": syscall.SIGKILL} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			club := exec.Command(os.Args[0], "-test.run=^$")
+			club.Env = append(os.Environ(), modeEnv+"=install", pidfileEnv+"="+dir)
+			club.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			if err := club.Start(); err != nil {
+				t.Fatal(err)
+			}
+			pid := childPID(t, dir)
+			if err := syscall.Kill(-club.Process.Pid, sig); err != nil {
+				t.Fatal(err)
+			}
+			_ = club.Wait()
+			if !waitUntil(10*time.Second, func() bool { return gone(pid) }) {
+				t.Fatalf("club died by %s but the install's child %d is still running", name, pid)
+			}
+		})
+	}
+}

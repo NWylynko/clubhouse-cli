@@ -701,7 +701,13 @@ func Run(ctx context.Context, workDir string, args []string, out io.Writer) erro
 	c.Env = env
 	c.Stdout = out
 	c.Stderr = out
-	ownGroup(c)
+	if c.Err != nil {
+		return c.Err
+	}
+	g, err := guardCommand(c)
+	if err != nil {
+		return err
+	}
 	var cancelled time.Time
 	c.Cancel = func() error {
 		cancelled = time.Now()
@@ -709,7 +715,13 @@ func Run(ctx context.Context, workDir string, args []string, out io.Writer) erro
 		return nil
 	}
 	c.WaitDelay = killGrace
-	err := c.Run()
+	if err := c.Start(); err != nil {
+		g.release()
+		return err
+	}
+	g.started()
+	err = c.Wait()
+	g.release()
 	if !cancelled.IsZero() {
 		endGroup(c.Process, cancelled.Add(killGrace))
 	}

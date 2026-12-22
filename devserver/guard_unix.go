@@ -122,7 +122,7 @@ type guarded struct {
 func guardCommand(cmd *exec.Cmd) (*guarded, error) {
 	self, err := os.Executable()
 	if err != nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		return &guarded{}, nil
 	}
 	token, err := newGuardToken()
@@ -137,7 +137,7 @@ func guardCommand(cmd *exec.Cmd) (*guarded, error) {
 	cmd.Path = self
 	cmd.Env = append(cmd.Env, guardEnv+"="+token)
 	cmd.ExtraFiles = []*os.File{pr}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return &guarded{keepAlive: pw, readEnd: pr}, nil
 }
 
@@ -171,8 +171,6 @@ func signalGroup(p *os.Process, sig syscall.Signal) {
 func stopGroup(p *os.Process) { signalGroup(p, syscall.SIGTERM) }
 
 func killGroup(p *os.Process) { signalGroup(p, syscall.SIGKILL) }
-
-func ownGroup(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
 
 func endGroup(p *os.Process, deadline time.Time) {
 	if p == nil {

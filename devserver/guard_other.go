@@ -24,6 +24,4 @@ func stopGroup(p *os.Process) {
 
 func killGroup(p *os.Process) { stopGroup(p) }
 
-func ownGroup(*exec.Cmd) {}
-
 func endGroup(*os.Process, time.Time) {}
