@@ -229,3 +229,41 @@ func TestAnInstallThatFinishesLeavesWhatItStartedOnPurpose(t *testing.T) {
 		t.Fatalf("a finished install's background process %d was stopped; only a cancelled install stops everything", pid)
 	}
 }
+
+func ttyDev() {
+	start := time.Now()
+	sup := &devserver.Supervisor{WorkDir: os.TempDir(), Command: devserver.ShellCommand(asksTheTerminal), FixedPort: 1, Out: os.Stdout}
+	if err := sup.Start(context.Background()); err != nil {
+		fmt.Printf("\ndev server returned after 0s: %v\n", err)
+		os.Exit(0)
+	}
+	select {
+	case <-sup.Done():
+	case <-time.After(20 * time.Second):
+		_ = sup.Stop()
+		<-sup.Done()
+	}
+	fmt.Printf("\ndev server returned after %s: %v\n", time.Since(start).Round(100*time.Millisecond), sup.Err())
+	os.Exit(0)
+}
+
+func TestADevServerThatAsksTheTerminalFailsInsteadOfWaiting(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3 to give the test a terminal")
+	}
+	cmd := exec.Command(python, "-I", "-c", inPty, os.Args[0])
+	cmd.Env = append(os.Environ(), modeEnv+"=ttydev")
+	start := time.Now()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got := string(out)
+	if !strings.Contains(got, "dev server returned after") || time.Since(start) > 10*time.Second {
+		t.Fatalf("a dev server that asks the terminal for input waited %s instead of failing:\n%s", time.Since(start).Round(time.Second), got)
+	}
+	if !strings.Contains(got, "/dev/tty") {
+		t.Fatalf("the dev server should fail with the tool's own error about the terminal:\n%s", got)
+	}
+}

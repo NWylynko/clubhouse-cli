@@ -2,10 +2,16 @@ package cli
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/nwylynko/clubhouse-cli/sandbox"
+	"github.com/nwylynko/clubhouse-cli/session"
 )
 
 func TestClubDevOnAProjectWithNoDevServerSaysHowToCheckItInstead(t *testing.T) {
@@ -41,5 +47,76 @@ func TestDevSetupIsHiddenAndPointsAtClubDev(t *testing.T) {
 	savedSessionWithWorkTree(t, "dsp123", map[string]string{"package.json": `{"scripts":{"dev":"vite"}}`})
 	if _, out, _ := run("dev-setup", "--pin", "dsp123"); !strings.HasPrefix(out, "`club dev` runs this for you") {
 		t.Fatalf("club dev-setup should start by pointing at club dev:\n%s", out)
+	}
+}
+
+const ctrlCInPty = `import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], sys.argv[1:-1])
+out, start, sent = b"", time.time(), False
+while time.time() - start < 40:
+    r, _, _ = select.select([fd], [], [], 0.2)
+    if r:
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:
+            chunk = b""
+        out += chunk
+    if not sent and os.path.exists(sys.argv[-1]):
+        time.sleep(0.5)
+        os.write(fd, b"\x03")
+        sent = True
+    done, status = os.waitpid(pid, os.WNOHANG)
+    if done:
+        sys.stdout.write(out.decode(errors="replace"))
+        sys.stdout.write("\nexit=%d\n" % os.waitstatus_to_exitcode(status))
+        sys.exit(0)
+sys.stdout.write(out.decode(errors="replace") + "\nstill running\n")
+`
+
+func TestCtrlCInATerminalStopsClubDevAndItsDevServer(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3 to give the test a terminal")
+	}
+	savedSessionWithWorkTree(t, "ctc123", map[string]string{
+		"package.json": `{"scripts":{}}`,
+		"node_modules": "",
+	})
+	work := session.ForPin("ctc123").Work
+	pidFile := filepath.Join(filepath.Dir(work), "dev.pid")
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.Remove(filepath.Join(work, "node_modules")))
+	must(os.MkdirAll(filepath.Join(work, "node_modules"), 0o755))
+	must(os.MkdirAll(filepath.Join(work, ".club"), 0o755))
+	must(os.WriteFile(filepath.Join(work, ".club", "run.json"),
+		[]byte(`{"install": "true", "dev": "echo $$ > ../dev.pid.tmp && mv ../dev.pid.tmp ../dev.pid && exec sleep 300"}`), 0o644))
+
+	cmd := exec.Command(python, "-I", "-c", ctrlCInPty, os.Args[0], "dev", "--pin", "ctc123", pidFile)
+	cmd.Env = append(os.Environ(), asClubEnv+"=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "exit=0") {
+		t.Fatalf("Ctrl+C should stop club dev with exit 0:\n%s", out)
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("the dev server never started:\n%s", out)
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	deadline := time.Now().Add(10 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("Ctrl+C stopped club dev but its dev server %d still runs:\n%s", pid, out)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
