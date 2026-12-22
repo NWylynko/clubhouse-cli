@@ -57,6 +57,7 @@ func newSandboxWorld(t *testing.T, srt string) sandboxWorld {
 	t.Setenv("CLUB_HOME", w.clubHome)
 	t.Setenv("PATH", pathDir)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CLUB_SANDBOX", "")
 	conductor.ResetSandboxNotes()
 	t.Cleanup(conductor.SetSandboxGOOS("linux"))
 	if srt != "" {
