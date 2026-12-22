@@ -111,6 +111,7 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	lines := logLines(t)
 	board := &conductor.StateBoard{}
 	setup := &conductor.Setup{
 		Host: host, ID: sbGit.SessionIdentity("conductor", pin),
@@ -164,6 +165,14 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 		t.Fatalf("harness %q scaffolded nothing: %v", name, files)
 	}
 	t.Logf("harness %q scaffolded %d file(s): %v", name, project, files)
+	if os.Getenv("CLUB_REAL_SANDBOX") != "" {
+		for _, l := range lines() {
+			if strings.HasPrefix(l, "warn setup:") && strings.Contains(l, "without") {
+				t.Fatalf("setup ran without its sandbox: %s", l)
+			}
+		}
+		t.Logf("setup ran in %s's own sandbox", name)
+	}
 }
 
 func writeCommitPush(t *testing.T, ctx context.Context, c *sbGit.Cmd, dir, rel, body, msg, branch string) {
