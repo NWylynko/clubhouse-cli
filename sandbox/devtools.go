@@ -78,11 +78,11 @@ const pythonProbe = `import sys
 sys.path[:] = [p for p in sys.path if p not in ("", ".", __import__("os").getcwd())]
 import json, os, sysconfig
 out = {"write": [], "make": []}
-shared = {"/", "/usr", "/usr/local", "/opt/homebrew", "/opt/local", os.path.expanduser("~/.local")}
+shared = {os.path.realpath(p) for p in ("/", "/usr", "/usr/local", "/opt/homebrew", "/opt/local")}
 def folders(scheme, base):
     get = (lambda k: sysconfig.get_path(k, scheme)) if scheme else sysconfig.get_path
     paths = [get("purelib"), get("platlib")]
-    if os.path.realpath(base) not in {os.path.realpath(s) for s in shared}:
+    if base is None or os.path.realpath(base) not in shared:
         paths.append(get("scripts"))
     return paths
 venv = sys.prefix != sys.base_prefix
@@ -95,7 +95,7 @@ if venv or not os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERN
             user = "osx_framework_user"
         else:
             user = "posix_user"
-        out["make"] = folders(user, sysconfig.get_config_var("userbase") or __import__("site").getuserbase())
+        out["make"] = folders(user, None)
 print(json.dumps(out))
 `
 
@@ -108,8 +108,10 @@ var toolchainProbeTimeout = 5 * time.Second
 // do outside the sandbox: the interpreter's own folders when the member can
 // write them, and pip's user folder (created here, as pip would) for an
 // interpreter that isn't a venv. A system-managed Python (PEP 668) gets
-// nothing, since pip refuses to install there, and a scripts folder shared
-// with other programs (/usr/local/bin, ~/.local/bin) is left out. The probes
+// nothing, since pip refuses to install there, and the scripts folder of a
+// Python installed system-wide (/usr/local/bin, /opt/homebrew/bin) is left
+// out; pip's user folder keeps its scripts folder (~/.local/bin), as
+// `pip install --user` needs it. The probes
 // run outside the sandbox, so the Python one drops the project folder from
 // its import path before importing anything; Ruby doesn't load from it.
 func DevToolchain(ctx context.Context, home, workDir string) []string {

@@ -127,7 +127,7 @@ func (c *checker) moreChecks(realHome string) {
 		return nil
 	})
 
-	c.check("10b pip install --user without a venv, into a throwaway user folder", func() error {
+	c.check("10b pip install --user without a venv, a package with a command, into a throwaway user folder", func() error {
 		if _, err := exec.LookPath("python3"); err != nil {
 			return skip("python3 isn't installed")
 		}
@@ -137,12 +137,15 @@ func (c *checker) moreChecks(realHome string) {
 		user := filepath.Join(c.home, "pyuser")
 		defer c.setenv("PYTHONUSERBASE", user)()
 		dir := c.project("pipuser")
-		if err := c.write(dir, map[string]string{"requirements.txt": "six\n"}); err != nil {
+		if err := c.write(dir, map[string]string{"requirements.txt": "bottle\n"}); err != nil {
 			return err
 		}
-		o, err := c.inSandbox(dir, `python3 -m pip install -q --user --disable-pip-version-check -r requirements.txt && python3 -c "import six; print(six.__file__)"`)
+		o, err := c.inSandbox(dir, `python3 -m pip install -q --user --disable-pip-version-check -r requirements.txt && cd / && python3 -c "import bottle; print(bottle.__file__)"`)
 		if err != nil || !strings.Contains(o, user) {
 			return fmt.Errorf("%v\n%s", err, o)
+		}
+		if m, _ := filepath.Glob(filepath.Join(user, "*", "bottle.py")); len(m) == 0 {
+			return errors.New("the package's command wasn't installed in the user folder's bin")
 		}
 		return nil
 	})

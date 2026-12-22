@@ -254,7 +254,7 @@ func TestASystemManagedPythonGetsNothingWritable(t *testing.T) {
 	}
 }
 
-func TestAScriptsFolderSharedWithOtherProgramsIsLeftOut(t *testing.T) {
+func TestASystemWideScriptsFolderIsLeftOutButPipsUserBinIsNot(t *testing.T) {
 	home, work := t.TempDir(), t.TempDir()
 	path := os.Getenv("PATH")
 	t.Setenv("HOME", home)
@@ -270,8 +270,8 @@ func TestAScriptsFolderSharedWithOtherProgramsIsLeftOut(t *testing.T) {
 	}
 	fakePython(t, pythonLayout("/usr/local", t.TempDir(), site, scripts, filepath.Join(home, ".local"), userSite, userScripts))
 	got := sandbox.DevToolchain(context.Background(), home, work)
-	if want := []string{userSite, site}; !slices.Equal(got, want) {
-		t.Fatalf("a Python installed in /usr/local, with its user folder in ~/.local: got %q, want %q (no shared bin folder)", got, want)
+	if want := []string{userSite, userScripts, site}; !slices.Equal(got, want) {
+		t.Fatalf("a Python installed in /usr/local: got %q, want %q (pip's user folder with ~/.local/bin, and not /usr/local/bin)", got, want)
 	}
 
 	own := filepath.Join(home, ".pyenv", "versions", "3.12.1")
