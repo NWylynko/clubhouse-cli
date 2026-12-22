@@ -23,7 +23,7 @@ var credentialPaths = []string{
 	".ssh", ".aws", ".azure", ".config/gcloud", ".config/gh", ".config/hub", ".kube", ".docker",
 	".gnupg", ".password-store", ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".yarnrc.yml",
 	".vault-token", ".terraform.d", ".cargo/credentials.toml", ".gem/credentials", ".config/op",
-	"Library/Keychains",
+	"Library/Keychains", ".codex",
 }
 
 func (c *Client) denyRead(project string) []string {
@@ -111,7 +111,7 @@ func (c *Client) claudeUnsandboxedArgs(prompt string) []string {
 }
 
 func (c *Client) claudeAgent(ctx context.Context, dir, prompt string, out io.Writer) error {
-	if v := claudeVersion(ctx, c.Bin); v != "" && versionBefore(v, MinSandboxedClaude) {
+	if v := toolVersion(ctx, c.Bin); v != "" && versionBefore(v, MinSandboxedClaude) {
 		c.notice(fmt.Sprintf("Claude Code %s is too old for club to run its setup agent in Claude's sandbox, so setup runs without one. Run `claude update` to fix this.", v))
 		return c.runAgent(ctx, dir, c.claudeUnsandboxedArgs(prompt), out, nil)
 	}
@@ -190,7 +190,7 @@ var probeVersion = func(ctx context.Context, bin string) string {
 
 var versionRe = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
-func claudeVersion(ctx context.Context, bin string) string {
+func toolVersion(ctx context.Context, bin string) string {
 	versionMu.Lock()
 	v, ok := versionCache[bin]
 	versionMu.Unlock()
@@ -219,6 +219,88 @@ func versionBefore(v, min string) bool {
 		}
 	}
 	return false
+}
+
+const (
+	MinProfiledCodex = "0.139.0"
+	codexProfileName = "club_setup"
+)
+
+func codexProfile(deny []string) []string {
+	entries := make([]string, len(deny))
+	for i, d := range deny {
+		entries[i] = strconv.Quote(d) + `="deny"`
+	}
+	p := "permissions." + codexProfileName
+	return []string{
+		"-c", `default_permissions="` + codexProfileName + `"`,
+		"-c", p + `.extends=":workspace"`,
+		"-c", p + ".network.enabled=true",
+		"-c", p + ".filesystem={" + strings.Join(entries, ",") + "}",
+	}
+}
+
+var checkCodexSandbox = func(ctx context.Context, n Name, bin, dir string, profile []string) string {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	args := append([]string{"sandbox", "-P", codexProfileName}, profile...)
+	cmd := exec.CommandContext(ctx, bin, append(args, "-C", dir, "--", "true")...)
+	cmd.Dir = dir
+	cmd.Env = AgentEnv(n, os.Environ())
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return ""
+	}
+	return codexSandboxReason(string(out), err)
+}
+
+func codexSandboxReason(output string, err error) string {
+	why := ""
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "WARNING:") {
+			continue
+		}
+		if strings.Contains(line, "bwrap:") {
+			why = line
+			break
+		}
+		why = line
+	}
+	if why == "" && err != nil {
+		why = err.Error()
+	}
+	if len(why) > 300 {
+		why = why[:300]
+	}
+	return why
+}
+
+func (c *Client) codexArgs(head []string, prompt string) []string {
+	args := append([]string{"exec"}, head...)
+	args = append(args, "--skip-git-repo-check")
+	if c.Model != "" {
+		args = append(args, "--model", c.Model)
+	}
+	return append(args, prompt)
+}
+
+func (c *Client) codexAgent(ctx context.Context, dir, prompt string, out io.Writer) error {
+	if v := toolVersion(ctx, c.Bin); v != "" && versionBefore(v, MinProfiledCodex) {
+		c.notice(fmt.Sprintf("Codex %s is too old for the sandbox settings club uses, so the setup agent runs in Codex's older sandbox, which doesn't hide your credential folders. Update Codex to %s or later to fix this.", v, MinProfiledCodex))
+		return c.runAgent(ctx, dir, c.codexArgs([]string{"--sandbox", "workspace-write",
+			"-c", "sandbox_workspace_write.network_access=true", "-c", `approval_policy="never"`}, prompt), out, nil)
+	}
+	profile := codexProfile(c.denyRead(dir))
+	if why := checkCodexSandbox(ctx, c.Name, c.Bin, dir, profile); why != "" {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		c.notice("Codex's sandbox can't start on this machine, so club's setup agent runs without a sandbox. Codex says: " +
+			strings.TrimRight(why, ". ") + ". Once Codex can start its sandbox here, setup uses it again.")
+		return c.runAgent(ctx, dir, c.codexArgs([]string{"--dangerously-bypass-approvals-and-sandbox"}, prompt), out, nil)
+	}
+	return c.runAgent(ctx, dir, c.codexArgs(append(profile, "-c", `approval_policy="never"`), prompt), out, nil)
 }
 
 func (c *Client) grokArgs(prompt string, sandboxed bool) []string {
@@ -313,7 +395,7 @@ func SetupSandbox(ctx context.Context, n Name, goos string, lookPath func(string
 	}
 	switch n {
 	case Claude:
-		if v := claudeVersion(ctx, c.Bin); v != "" && versionBefore(v, MinSandboxedClaude) {
+		if v := toolVersion(ctx, c.Bin); v != "" && versionBefore(v, MinSandboxedClaude) {
 			return fmt.Sprintf("the setup agent runs without a sandbox: Claude Code %s is too old for one.\nfix: run `claude update`", v)
 		}
 		if goos == "linux" {
@@ -329,6 +411,12 @@ func SetupSandbox(ctx context.Context, n Name, goos string, lookPath func(string
 		}
 		return "the setup agent runs in Claude Code's own sandbox; the merge and fix agents run with no tools"
 	case Codex:
+		if v := toolVersion(ctx, c.Bin); v != "" && versionBefore(v, MinProfiledCodex) {
+			return fmt.Sprintf("the setup agent runs in Codex's older sandbox, which doesn't hide credential folders: Codex %s is too old.\nfix: update Codex to %s or later", v, MinProfiledCodex)
+		}
+		if why := checkCodexSandbox(ctx, n, c.Bin, os.TempDir(), codexProfile(c.denyRead(os.TempDir()))); why != "" {
+			return "the setup agent runs without a sandbox: Codex's sandbox can't start here.\nCodex says: " + why
+		}
 		return "the setup agent runs in Codex's own sandbox; the merge and fix agents run read-only"
 	case Grok:
 		return "the setup agent runs in Grok's own sandbox; the merge and fix agents run read-only"

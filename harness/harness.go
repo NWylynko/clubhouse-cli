@@ -251,12 +251,7 @@ func (c *Client) Agent(ctx context.Context, dir, prompt string, out io.Writer) e
 	case Grok:
 		return c.explainFailure(ctx, c.grokAgent(ctx, dir, prompt, out))
 	case Codex:
-		args := []string{"exec", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true",
-			"-c", `approval_policy="never"`, "--skip-git-repo-check"}
-		if c.Model != "" {
-			args = append(args, "--model", c.Model)
-		}
-		return c.explainFailure(ctx, c.runAgent(ctx, dir, append(args, prompt), out, nil))
+		return c.explainFailure(ctx, c.codexAgent(ctx, dir, prompt, out))
 	case "fake":
 		return fmt.Errorf("harness fake client requires AgentFn")
 	default:

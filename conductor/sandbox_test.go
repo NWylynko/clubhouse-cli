@@ -38,6 +38,12 @@ const fakeAgent = `#!/bin/sh
 case "$1" in
 --version) echo "${FAKE_VERSION:-2.1.352} (Claude Code)"; exit 0 ;;
 auth|whoami|login) echo '{"loggedIn": true}'; exit 0 ;;
+sandbox) echo "$*" >> "$FAKE_LOG/precheck"
+	if [ -n "$FAKE_NO_SANDBOX" ]; then
+		echo "bwrap: No permissions to create a new namespace, likely because the kernel does not allow it" >&2
+		exit 1
+	fi
+	exit 0 ;;
 esac
 run="$FAKE_LOG/run.$$"
 mkdir -p "$run"
@@ -61,6 +67,7 @@ if [ -n "$FAKE_REFUSE" ]; then
 	exit 0
 fi ;;
 esac
+if [ -n "$FAKE_FAIL" ]; then exit 3; fi
 printf '%s\n' "${FAKE_REPLY:-ok}"
 `
 
@@ -439,5 +446,93 @@ func TestAGrokSandboxThatCannotStartRunsSetupAsBeforeAndSaysWhyOnce(t *testing.T
 	}
 	if _, err := os.Lstat(filepath.Join(dir, ".grok")); !os.IsNotExist(err) {
 		t.Fatalf("club's grok profile was left behind: %v", err)
+	}
+}
+
+func TestCodexSetupUsesAProfileWithTheDenyList(t *testing.T) {
+	w := newFakeWorld(t, "codex")
+	t.Setenv("FAKE_VERSION", "0.179.0")
+	lines := logLines(t)
+	scaffoldOnce(t, &harness.Client{Name: harness.Codex, Bin: w.bin}, t.TempDir())
+	runs := w.runs(t)
+	if len(runs) != 1 {
+		t.Fatalf("want one codex run, got %d", len(runs))
+	}
+	r := runs[0]
+	joined := strings.Join(r.args, " ")
+	for _, want := range []string{`default_permissions="club_setup"`, `extends=":workspace"`, "network.enabled=true",
+		filepath.Join(w.home, ".ssh"), w.clubHome, `approval_policy="never"`} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("codex setup args missing %q: %q", want, r.args)
+		}
+	}
+	if slices.Contains(r.args, "--sandbox") || strings.Contains(joined, "dangerously") {
+		t.Fatalf("codex setup must use only the profile: %q", r.args)
+	}
+	if b, _ := os.ReadFile(filepath.Join(w.log, "precheck")); !strings.Contains(string(b), "sandbox -P club_setup") {
+		t.Fatalf("no sandbox pre-check before the run: %q", b)
+	}
+	if !strings.Contains(r.env, "OPENAI_API_KEY=other-agents-key") || strings.Contains(r.env, "CLUB_MEMBER_SECRET=") ||
+		strings.Contains(r.env, "ANTHROPIC_API_KEY=") {
+		t.Fatalf("codex env not scrubbed right:\n%s", r.env)
+	}
+	if n := setupWarnings(lines(), ""); n != 0 {
+		t.Fatalf("no warning expected: %v", lines())
+	}
+}
+
+func TestACodexSandboxThatCannotStartRunsSetupWithoutOneAndSaysWhyOnce(t *testing.T) {
+	w := newFakeWorld(t, "codex")
+	t.Setenv("FAKE_VERSION", "0.179.0")
+	t.Setenv("FAKE_NO_SANDBOX", "1")
+	lines := logLines(t)
+	c := &harness.Client{Name: harness.Codex, Bin: w.bin}
+	scaffoldOnce(t, c, t.TempDir())
+	scaffoldOnce(t, c, t.TempDir())
+	runs := w.runs(t)
+	if len(runs) != 2 {
+		t.Fatalf("want one run per setup and no retries, got %d", len(runs))
+	}
+	for _, r := range runs {
+		if !slices.Contains(r.args, "--dangerously-bypass-approvals-and-sandbox") {
+			t.Fatalf("want the unsandboxed form after the pre-check failed: %q", r.args)
+		}
+	}
+	if n := setupWarnings(lines(), "runs without a sandbox"); n != 1 {
+		t.Fatalf("want the reason once, got %d: %v", n, lines())
+	}
+	if n := setupWarnings(lines(), "No permissions to create a new namespace"); n != 1 {
+		t.Fatalf("the line must quote Codex's reason: %v", lines())
+	}
+}
+
+func TestAFailedCodexSetupIsNotRetriedWithoutTheSandbox(t *testing.T) {
+	w := newFakeWorld(t, "codex")
+	t.Setenv("FAKE_VERSION", "0.179.0")
+	t.Setenv("FAKE_FAIL", "1")
+	dir := t.TempDir()
+	if err := conductor.HarnessScaffolder(&harness.Client{Name: harness.Codex, Bin: w.bin})(context.Background(), dir, "x", nil); err == nil {
+		t.Fatal("want the failed run's error")
+	}
+	runs := w.runs(t)
+	if len(runs) != 1 || strings.Contains(strings.Join(runs[0].args, " "), "dangerously") {
+		t.Fatalf("a failed sandboxed run must not be rerun: %d runs", len(runs))
+	}
+}
+
+func TestAnOldCodexRunsSetupAsBeforeAndSaysOnceToUpdate(t *testing.T) {
+	w := newFakeWorld(t, "codex")
+	t.Setenv("FAKE_VERSION", "0.130.0")
+	lines := logLines(t)
+	c := &harness.Client{Name: harness.Codex, Bin: w.bin}
+	scaffoldOnce(t, c, t.TempDir())
+	scaffoldOnce(t, c, t.TempDir())
+	for _, r := range w.runs(t) {
+		if !r.has("--sandbox", "workspace-write") || strings.Contains(strings.Join(r.args, " "), "default_permissions") {
+			t.Fatalf("an old codex should run setup as before: %q", r.args)
+		}
+	}
+	if n := setupWarnings(lines(), "Update Codex to 0.139.0"); n != 1 {
+		t.Fatalf("want the update hint once, got %d: %v", n, lines())
 	}
 }

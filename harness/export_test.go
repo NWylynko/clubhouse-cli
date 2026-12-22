@@ -12,3 +12,11 @@ func StubVersion(v string) (restore func()) {
 }
 
 var SandboxUnavailable = sandboxUnavailable
+
+func StubCodexSandbox(why string) (restore func()) {
+	prev := checkCodexSandbox
+	checkCodexSandbox = func(context.Context, Name, string, string, []string) string { return why }
+	return func() { checkCodexSandbox = prev }
+}
+
+var CodexSandboxReason = codexSandboxReason

@@ -35,8 +35,10 @@ func TestDoctorSaysHowTheSetupAgentIsSandboxed(t *testing.T) {
 		{harness.Claude, "2.1.352", "linux", missing, "install them"},
 		{harness.Claude, "2.1.300", "darwin", found, "`claude update`"},
 		{harness.Codex, "", "linux", found, "Codex's own sandbox"},
+		{harness.Codex, "0.130.0", "darwin", found, "update Codex to 0.139.0"},
 		{harness.Grok, "", "linux", found, "Grok's own sandbox"},
 	}
+	defer harness.StubCodexSandbox("")()
 	for _, c := range cases {
 		restore := harness.StubVersion(c.version)
 		got := harness.SetupSandbox(ctx, c.name, c.goos, c.look)
@@ -44,5 +46,19 @@ func TestDoctorSaysHowTheSetupAgentIsSandboxed(t *testing.T) {
 		if !strings.Contains(got, c.want) {
 			t.Errorf("%s %s on %s: %q, want %q", c.name, c.version, c.goos, got, c.want)
 		}
+	}
+}
+
+func TestDoctorSaysWhenCodexsSandboxCannotStart(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	defer harness.StubVersion("0.179.0")()
+	defer harness.StubCodexSandbox("bwrap: No permissions to create a new namespace")()
+	got := harness.SetupSandbox(context.Background(), harness.Codex, "linux", nil)
+	if !strings.Contains(got, "without a sandbox") || !strings.Contains(got, "bwrap: No permissions") {
+		t.Fatalf("doctor = %q", got)
 	}
 }

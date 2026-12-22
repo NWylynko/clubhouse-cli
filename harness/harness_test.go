@@ -57,12 +57,13 @@ func TestClaudeArgs(t *testing.T) {
 func TestAgentArgvPerHarnessRunsInTheGivenDirectory(t *testing.T) {
 	cases := map[harness.Name][]string{
 		harness.Claude: {"-p", "--tools Bash", "--permission-mode bypassPermissions", "--settings", "scaffold it"},
-		harness.Codex:  {"exec", "--sandbox workspace-write", "sandbox_workspace_write.network_access=true", `approval_policy="never"`, "scaffold it"},
+		harness.Codex:  {"exec", `-c default_permissions="club_setup"`, `-c permissions.club_setup.extends=":workspace"`, "-c permissions.club_setup.network.enabled=true", `/.ssh"="deny"`, `approval_policy="never"`, "scaffold it"},
 		harness.Grok:   {"--output-format stream-json", "--always-approve", "--no-auto-update", "--sandbox club-setup", "-p scaffold it"},
 	}
 	for name, want := range cases {
 		t.Run(string(name), func(t *testing.T) {
 			defer harness.StubVersion("2.1.352")()
+			defer harness.StubCodexSandbox("")()
 			c := &harness.Client{Name: name, Bin: string(name)}
 			var sawArgs []string
 			var sawDir string
@@ -82,6 +83,9 @@ func TestAgentArgvPerHarnessRunsInTheGivenDirectory(t *testing.T) {
 				if !strings.Contains(joined, w) {
 					t.Fatalf("%s agent args missing %q: %v", name, w, sawArgs)
 				}
+			}
+			if strings.Contains(joined, "dangerously") || (name == harness.Codex && strings.Contains(joined, "--sandbox")) {
+				t.Fatalf("%s agent: no bypass, and no --sandbox for Codex since it overrides the profile: %v", name, sawArgs)
 			}
 			if strings.Contains(joined, "--mode ask") {
 				t.Fatalf("%s agent must not run in read-only ask mode: %v", name, sawArgs)
