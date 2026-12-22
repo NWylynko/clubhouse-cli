@@ -5,6 +5,7 @@ package devserver_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -139,5 +140,57 @@ func TestCtrlCOnAForegroundClubStopsTheInstall(t *testing.T) {
 	}
 	if !waitUntil(5*time.Second, func() bool { return gone(pid) }) {
 		t.Fatalf("Ctrl+C stopped club but the install's child %d is still running", pid)
+	}
+}
+
+const asksTheTerminal = `printf 'Username: ' >/dev/tty && read name </dev/tty && echo "got $name"`
+
+func ttyInstall() {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	start := time.Now()
+	err := devserver.Install(ctx, os.TempDir(), devserver.ShellCommand(asksTheTerminal), os.Stdout)
+	fmt.Printf("\ninstall returned after %s: %v\n", time.Since(start).Round(100*time.Millisecond), err)
+	os.Exit(0)
+}
+
+const inPty = `import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], [sys.argv[1], "-test.run=^$"])
+out, start = b"", time.time()
+while time.time() - start < 40:
+    r, _, _ = select.select([fd], [], [], 0.5)
+    if r:
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        out += chunk
+    if os.waitpid(pid, os.WNOHANG)[0]:
+        break
+sys.stdout.write(out.decode(errors="replace"))
+`
+
+func TestAnInstallThatAsksTheTerminalFailsInsteadOfWaiting(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3 to give the test a terminal")
+	}
+	cmd := exec.Command(python, "-I", "-c", inPty, os.Args[0])
+	cmd.Env = append(os.Environ(), modeEnv+"=ttyinstall")
+	start := time.Now()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got := string(out)
+	if !strings.Contains(got, "install returned after") || time.Since(start) > 10*time.Second {
+		t.Fatalf("an install that asks the terminal for input waited %s instead of failing:\n%s", time.Since(start).Round(time.Second), got)
+	}
+	if !strings.Contains(got, "/dev/tty") || strings.Contains(got, "<nil>") {
+		t.Fatalf("the install should fail with the tool's own error about the terminal:\n%s", got)
 	}
 }
