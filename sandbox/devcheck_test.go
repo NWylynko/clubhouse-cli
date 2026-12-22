@@ -147,6 +147,7 @@ func TestDevSandboxCheck(t *testing.T) {
 	}
 	t.Cleanup(sandbox.IgnoreContainerForTest())
 	sandbox.ResetDevForTest()
+	realHome, _ := os.UserHomeDir()
 	c := &checker{t: t, home: filepath.Join(root, "home")}
 	c.club = filepath.Join(c.home, ".club")
 	t.Setenv("HOME", c.home)
@@ -154,12 +155,14 @@ func TestDevSandboxCheck(t *testing.T) {
 	t.Setenv("CLUB_SANDBOX", "")
 	t.Setenv("npm_config_cache", "")
 	for f, body := range map[string]string{
-		".ssh/id_test":              "dummy key\n",
-		"Library/Keychains/dummy":   "dummy keychain\n",
-		".npmrc":                    "fund=false\n",
-		".club/sessions/other/note": "another session\n",
-		"Library/Caches/.keep":      "",
-		".cache/.keep":              "",
+		".ssh/id_test":                          "dummy key\n",
+		"Library/Keychains/dummy":               "dummy keychain\n",
+		".npmrc":                                "fund=false\n",
+		".club/sessions/other/note":             "another session\n",
+		"Library/Caches/.keep":                  "",
+		".cache/.keep":                          "",
+		".config/.wrangler/config/default.toml": "oauth_token = \"dummy\"\n",
+		".expo/state.json":                      "{\"auth\":{\"sessionSecret\":\"dummy\"}}\n",
 	} {
 		p := filepath.Join(c.home, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -230,8 +233,15 @@ func TestDevSandboxCheck(t *testing.T) {
 		return nil
 	})
 
+	c.check("3b writes outside the project, temp folders and caches fail", func() error {
+		if o, err := c.inSandbox(app, "echo x > ~/club-check-outside"); err == nil {
+			return fmt.Errorf("wrote to the home folder: %s", o)
+		}
+		return nil
+	})
+
 	c.check("7 a protected dummy file in ~/.ssh and ~/Library/Keychains can't be read", func() error {
-		for _, f := range []string{".ssh/id_test", "Library/Keychains/dummy", ".club/sessions/other/note"} {
+		for _, f := range []string{".ssh/id_test", "Library/Keychains/dummy", ".club/sessions/other/note", ".config/.wrangler/config/default.toml", ".expo/state.json"} {
 			if o, err := c.inSandbox(app, "cat ~/"+f); err == nil {
 				return fmt.Errorf("~/%s was readable: %s", f, o)
 			}
@@ -282,14 +292,12 @@ func TestDevSandboxCheck(t *testing.T) {
 		return nil
 	})
 
-	var offTime, onTime time.Duration
 	c.check("1b the dev server binds, and club and a browser-style request reach it", func() error {
-		s, port, took, err := startDev(app, vite)
+		s, port, _, err := startDev(app, vite)
 		if err != nil {
 			return err
 		}
 		defer s.Stop() //nolint:errcheck
-		onTime = took
 		r, err := http.Get("http://localhost:" + strconv.Itoa(port) + "/")
 		if err != nil {
 			return err
@@ -377,6 +385,8 @@ func TestDevSandboxCheck(t *testing.T) {
 		})
 	}
 
+	c.moreChecks(realHome)
+
 	c.check("6a stopping the dev server leaves nothing running", func() error {
 		s, _, _, err := startDev(app, vite)
 		if err != nil {
@@ -436,15 +446,25 @@ func TestDevSandboxCheck(t *testing.T) {
 	})
 
 	c.check("8 added start time", func() error {
-		t.Setenv("CLUB_SANDBOX", "off")
-		s, _, took, err := startDev(app, vite)
-		t.Setenv("CLUB_SANDBOX", "")
+		timed := func(mode string) (time.Duration, error) {
+			t.Setenv("CLUB_SANDBOX", mode)
+			defer t.Setenv("CLUB_SANDBOX", "")
+			s, _, took, err := startDev(app, vite)
+			if err != nil {
+				return 0, err
+			}
+			_ = s.Stop()
+			return took, nil
+		}
+		on, err := timed("")
 		if err != nil {
 			return err
 		}
-		_ = s.Stop()
-		offTime = took
-		c.say("INFO dev server answered after %dms without the sandbox and %dms with it (%s)", offTime.Milliseconds(), onTime.Milliseconds(), runtime.GOOS)
+		off, err := timed("off")
+		if err != nil {
+			return err
+		}
+		c.say("INFO a warm dev server answered after %dms without the sandbox and %dms with it (%s)", off.Milliseconds(), on.Milliseconds(), runtime.GOOS)
 		return nil
 	})
 }

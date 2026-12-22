@@ -141,15 +141,27 @@ func TestTheFirstDevCommandInstallsSrtAndRunsInsideIt(t *testing.T) {
 	if !slices.Contains(paths(policy.Filesystem.AllowWrite), work) {
 		t.Fatalf("the policy doesn't let the project write its own folder: %s", b)
 	}
+	expo := filepath.Join(clubHome, "sandbox", "expo")
+	if !slices.Contains(env, "__UNSAFE_EXPO_HOME_DIRECTORY="+expo) || !slices.Contains(paths(policy.Filesystem.AllowWrite), expo) {
+		t.Fatalf("Expo should get its own writable home instead of ~/.expo: env %q policy %s", env, b)
+	}
 }
+
+var (
+	memberEnv            = []string{"PATH=/usr/bin", "GH_TOKEN=g", "AWS_ACCESS_KEY_ID=a", "SSH_AUTH_SOCK=/tmp/agent", "CLUB_MEMBER_SECRET=s", "CLUB_MIRROR_TOKEN=m"}
+	memberEnvWithoutClub = []string{"PATH=/usr/bin", "GH_TOKEN=g", "AWS_ACCESS_KEY_ID=a", "SSH_AUTH_SOCK=/tmp/agent"}
+)
 
 func TestOffAndARememberedNoLeaveTheCommandAsItWasAndInstallNothing(t *testing.T) {
 	_, clubHome := devMachine(t)
 	r := newFakeSrt(t, "exit 0")
 	t.Setenv("CLUB_SANDBOX", "off")
-	argv, _, note := sandbox.DevCommand(context.Background(), clubHome, t.TempDir(), []string{"npm", "run", "dev"}, nil)
+	argv, env, note := sandbox.DevCommand(context.Background(), clubHome, t.TempDir(), []string{"npm", "run", "dev"}, memberEnv)
 	if !slices.Equal(argv, []string{"npm", "run", "dev"}) || note != "" {
 		t.Fatalf("CLUB_SANDBOX=off: argv %q note %q", argv, note)
+	}
+	if !slices.Equal(env, memberEnvWithoutClub) {
+		t.Fatalf("CLUB_SANDBOX=off: env %q, want the member's own without club's secrets %q", env, memberEnvWithoutClub)
 	}
 	t.Setenv("CLUB_SANDBOX", "")
 	if err := sandbox.Remember(clubHome, sandbox.ChoseOff); err != nil {
@@ -169,9 +181,12 @@ func TestInAContainerTheCommandRunsAsBeforeSilently(t *testing.T) {
 	r := newFakeSrt(t, "exit 0")
 	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
 	t.Cleanup(sandbox.SetContainerCheckForTest(true))
-	argv, _, note := sandbox.DevCommand(context.Background(), clubHome, t.TempDir(), []string{"npm", "run", "dev"}, nil)
+	argv, env, note := sandbox.DevCommand(context.Background(), clubHome, t.TempDir(), []string{"npm", "run", "dev"}, memberEnv)
 	if !slices.Equal(argv, []string{"npm", "run", "dev"}) || note != "" {
 		t.Fatalf("in a container: argv %q note %q", argv, note)
+	}
+	if !slices.Equal(env, memberEnvWithoutClub) {
+		t.Fatalf("in a container: env %q, want the member's own without club's secrets %q", env, memberEnvWithoutClub)
 	}
 	if r.hits.Load() != 0 {
 		t.Fatalf("srt was downloaded in a container (%d requests)", r.hits.Load())
@@ -341,6 +356,24 @@ func TestTheRealSandboxHidesAProtectedFileKeepsTheProjectAndTheNetwork(t *testin
 	}
 	if out, err := run("node -e \"require('net').connect(" + port + ",'127.0.0.1').on('connect',()=>process.exit(0)).on('error',e=>{console.error(e.message);process.exit(1)})\""); err != nil {
 		t.Errorf("a plain TCP connection out failed: %v %s", err, out)
+	}
+	sock := filepath.Join(os.TempDir(), "club-test-"+strconv.Itoa(os.Getpid())+".sock")
+	uln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer uln.Close() //nolint:errcheck
+	go func() {
+		for {
+			c, err := uln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	if out, err := run("node -e \"require('net').connect('" + sock + "').on('connect',()=>process.exit(0)).on('error',e=>{console.error(e.message);process.exit(1)})\""); err != nil {
+		t.Errorf("a Unix socket connection (docker, tsx, a local database) failed: %v %s", err, out)
 	}
 	if out, err := run("echo '[core]fsmonitor=evil' >> .git/config"); err == nil {
 		t.Errorf("the project's .git/config was writable: %s", out)

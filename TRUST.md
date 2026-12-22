@@ -76,11 +76,16 @@ Two things run on your machine that you did not type:
   code, and the packages it pulls in. On Linux and macOS club runs all of it
   inside Anthropic's sandbox (srt), which it installs by itself
   ([`sandbox/dev.go`](./sandbox/dev.go)): it can't read your SSH keys, your
-  cloud and GitHub credentials, your Keychain, your Claude login or club's own
-  files, and it can write only the project, temp folders and package caches.
-  It keeps full internet access, and the app API keys in your environment
-  (`OPENAI_API_KEY`, say). `--sandbox off` or `CLUB_SANDBOX=off` turns the
-  sandbox off; where srt can't run, club says so once and runs them as before.
+  cloud, GitHub, Docker registry, Cloudflare and Expo logins, your Keychain,
+  your Claude login or club's own files. It can write only the project, temp
+  folders, package caches, and the folders where the project's Python or Ruby
+  installs packages (so a package installed there also runs when you use that
+  Python or Ruby yourself). It keeps full internet access, local sockets, and
+  the app API keys in your environment (`OPENAI_API_KEY`, say). A project that
+  uses Docker can reach your Docker daemon, which can reach your whole
+  machine, so the sandbox doesn't hold back a project that runs Docker.
+  `--sandbox off` or `CLUB_SANDBOX=off` turns the sandbox off; where srt can't
+  run, club says so once and runs them as before.
 - **The conductor** runs the harness CLI you picked (Claude Code, Codex,
   Cursor) with its permission prompts turned off — Claude Code is invoked with
   `--dangerously-skip-permissions`

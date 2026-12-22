@@ -41,6 +41,7 @@ try {
 const command = 'cd ' + quote(project) + ' && exec ' + argv.map(quote).join(' ')
 let wrapped
 try {
+  SandboxManager.updateConfig({ network: { allowAllUnixSockets: true }, filesystem: policy.filesystem })
   wrapped = await SandboxManager.wrapWithSandbox(command, undefined, { filesystem: policy.filesystem })
 } catch (e) {
   fail(e.message)

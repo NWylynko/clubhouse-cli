@@ -72,7 +72,7 @@ func startSandboxSetup(ctx context.Context, cmd *cobra.Command, out io.Writer) *
 // leaveSandboxToBackground is setup for a club that hands the session to a
 // background process (share --agent, join --wait): it decides and remembers,
 // and the background session, which inherits CLUB_SANDBOX and the remembered
-// choice, installs. The conductor-lease backstop is the second net. With
+// choice, installs when it first runs the dev server, an install or a migration. With
 // notice false the background session's own notice is what the user sees
 // (share relays its output).
 func leaveSandboxToBackground(ctx context.Context, cmd *cobra.Command, out io.Writer, notice bool) *sandboxSetup {

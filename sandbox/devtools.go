@@ -1,0 +1,167 @@
+package sandbox
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+var dockerLogins = []string{"auths", "credsStore", "credHelpers"}
+
+func dockerConfigDir(home string) string {
+	if d := os.Getenv("DOCKER_CONFIG"); d != "" {
+		return d
+	}
+	return filepath.Join(home, ".docker")
+}
+
+// DevDocker gives the sandbox a Docker config folder without the member's
+// registry logins: config.json minus its logins, and the real folder's other
+// entries (contexts, plugins, Docker Desktop's socket) linked in. It returns
+// "" when there is no config.json to hide.
+func DevDocker(home, clubHome string) (string, error) {
+	real := dockerConfigDir(home)
+	b, err := os.ReadFile(filepath.Join(real, "config.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	cfg := map[string]json.RawMessage{}
+	_ = json.Unmarshal(b, &cfg)
+	for _, k := range dockerLogins {
+		delete(cfg, k)
+	}
+	dir := filepath.Join(clubHome, "sandbox", "docker")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	if err := writeJSON(filepath.Join(dir, "config.json"), cfg); err != nil {
+		return "", err
+	}
+	entries, err := os.ReadDir(real)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if name == "config.json" || name == "buildx" || strings.HasPrefix(name, ".") {
+			continue
+		}
+		link, target := filepath.Join(dir, name), filepath.Join(real, name)
+		if cur, err := os.Readlink(link); err == nil && cur == target {
+			continue
+		}
+		_ = os.Remove(link)
+		if err := os.Symlink(target, link); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+	return dir, nil
+}
+
+var (
+	pythonMarkers = []string{"requirements.txt", "pyproject.toml", "setup.py", "setup.cfg", "Pipfile"}
+	rubyMarkers   = []string{"Gemfile", "gems.rb"}
+)
+
+const pythonProbe = `import json, os, sys, sysconfig
+own = [p for p in (sysconfig.get_path(k) for k in ("purelib", "platlib", "scripts")) if os.access(p, os.W_OK)]
+managed = os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED"))
+user = []
+if sys.prefix == sys.base_prefix and not managed:
+    if hasattr(sysconfig, "get_preferred_scheme"):
+        scheme = sysconfig.get_preferred_scheme("user")
+    elif sys.platform == "darwin" and getattr(sys, "_framework", ""):
+        scheme = "osx_framework_user"
+    else:
+        scheme = "posix_user"
+    user = [sysconfig.get_path(k, scheme) for k in ("purelib", "scripts")]
+print(json.dumps({"write": own, "make": user}))
+`
+
+const rubyProbe = `require "rubygems"; puts Gem.dir, Gem.bindir, Gem.user_dir`
+
+var toolchainProbeTimeout = 5 * time.Second
+
+// DevToolchain lists the folders outside the project where its Python or
+// Ruby installs packages, so `pip install` and `bundle install` work as they
+// do outside the sandbox: the interpreter's own folders when the member can
+// write them, and pip's user folder (created here, as pip would) for an
+// interpreter that isn't a venv or managed by the system.
+func DevToolchain(ctx context.Context, home, workDir string) []string {
+	var out []string
+	if hasAny(workDir, pythonMarkers) {
+		var got struct{ Write, Make []string }
+		if b := probeTool(ctx, workDir, "python3", "-c", pythonProbe); b != nil && json.Unmarshal(b, &got) == nil {
+			for _, d := range got.Make {
+				if d != "" && os.MkdirAll(d, 0o755) == nil {
+					out = append(out, d)
+				}
+			}
+			out = append(out, writableDirs(got.Write)...)
+		}
+	}
+	if hasAny(workDir, rubyMarkers) || hasGemspec(workDir) {
+		if b := probeTool(ctx, workDir, "ruby", "-e", rubyProbe); b != nil {
+			out = append(out, writableDirs(strings.Fields(string(b)))...)
+		}
+	}
+	return out
+}
+
+func usesPackage(dir, name string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		return false
+	}
+	var pkg struct {
+		Dependencies    map[string]any `json:"dependencies"`
+		DevDependencies map[string]any `json:"devDependencies"`
+	}
+	if json.Unmarshal(b, &pkg) != nil {
+		return false
+	}
+	_, dep := pkg.Dependencies[name]
+	_, devDep := pkg.DevDependencies[name]
+	return dep || devDep
+}
+
+func probeTool(ctx context.Context, dir, name string, args ...string) []byte {
+	if _, err := exec.LookPath(name); err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, toolchainProbeTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if cmd.Run() != nil {
+		return nil
+	}
+	return out.Bytes()
+}
+
+func hasGemspec(dir string) bool {
+	m, _ := filepath.Glob(filepath.Join(dir, "*.gemspec"))
+	return len(m) > 0
+}
+
+func writableDirs(dirs []string) []string {
+	var out []string
+	for _, d := range dirs {
+		if info, err := os.Stat(d); err == nil && info.IsDir() && writable(d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}

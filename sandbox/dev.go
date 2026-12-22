@@ -22,7 +22,14 @@ var devRunner []byte
 
 var devSecretPaths = []string{
 	"Library/Keychains", ".claude", ".claude.json", ".codex", ".grok",
+	".config/.wrangler/config", ".expo/state.json",
 }
+
+var devToolHomes = []string{".config/.wrangler"}
+
+var wranglerFiles = []string{"wrangler.toml", "wrangler.json", "wrangler.jsonc"}
+
+var devShims = []string{".pyenv/shims", ".rbenv/shims", ".asdf/shims", ".local/share/mise/shims"}
 
 // srt's DANGEROUS_FILES and DANGEROUS_DIRECTORIES (sandbox-runtime
 // dist/sandbox/sandbox-utils.js at SrtVersion), which it guards only below the
@@ -43,12 +50,15 @@ var devMadeCachePaths = map[string][]string{
 	"darwin": {".npm"},
 }
 
-var devScrubbedEnv = []string{
+const expoHomeEnv = "__UNSAFE_EXPO_HOME_DIRECTORY"
+
+var clubSecretEnv = []string{"CLUB_MEMBER_SECRET", "CLUB_MIRROR_TOKEN", "CLUB_TELEMETRY_KEY"}
+
+var devScrubbedEnv = append([]string{
 	"SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN",
 	"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
 	"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
-	"CLUB_MEMBER_SECRET", "CLUB_MIRROR_TOKEN", "CLUB_TELEMETRY_KEY",
-}
+}, clubSecretEnv...)
 
 type DevSpec struct {
 	GOOS     string
@@ -56,31 +66,67 @@ type DevSpec struct {
 	ClubHome string
 	WorkDir  string
 	Srt      string
+	// Docker is club's copy of the member's Docker config without its
+	// registry logins (DevDocker); Toolchain is where the project's Python or
+	// Ruby installs packages (DevToolchain).
+	Docker    string
+	Toolchain []string
+	// Expo is the Expo CLI's home inside the sandbox, so it never needs the
+	// member's ~/.expo/state.json, which holds their Expo login.
+	Expo string
 }
 
 func DevPolicy(spec DevSpec) Filesystem {
 	fs := Filesystem{DenyRead: []Path{}, AllowRead: []Path{}, AllowWrite: []Path{}, DenyWrite: []Path{}}
 	var deny []string
-	for _, rel := range append(slices.Clone(credentialPaths), devSecretPaths...) {
+	for _, rel := range append(devCredentialPaths(), devSecretPaths...) {
 		deny = append(deny, filepath.Join(spec.Home, filepath.FromSlash(rel)))
 	}
+	deny = append(deny, filepath.Join(dockerConfigDir(spec.Home), "config.json"))
 	deny = append(deny, ClaudeConfigDir(spec.Home), spec.ClubHome)
 	fs.DenyRead = bothSpellings(deny)
-	fs.AllowRead = bothSpellings([]string{spec.WorkDir, spec.Srt})
+	fs.AllowRead = bothSpellings([]string{spec.WorkDir, spec.Srt, spec.Docker, spec.Expo})
 
 	for _, rel := range devMadeCachePaths[spec.GOOS] {
 		_ = os.MkdirAll(filepath.Join(spec.Home, rel), 0o755)
 	}
-	write := append([]string{spec.WorkDir}, TempDirs()...)
-	for _, rel := range devCachePaths {
+	if usesPackage(spec.WorkDir, "wrangler") || hasAny(spec.WorkDir, wranglerFiles) {
+		_ = os.MkdirAll(filepath.Join(spec.Home, ".config", ".wrangler"), 0o755)
+	}
+	write := append([]string{spec.WorkDir, spec.Docker, spec.Expo}, TempDirs()...)
+	for _, rel := range slices.Concat(devCachePaths, devToolHomes, devShims) {
 		p := filepath.Join(spec.Home, filepath.FromSlash(rel))
 		if info, err := os.Stat(p); err == nil && info.IsDir() {
 			write = append(write, p)
 		}
 	}
+	write = append(write, spec.Toolchain...)
 	fs.AllowWrite = bothSpellings(write)
-	fs.DenyWrite = bothSpellings(existing(projectDenies(spec.WorkDir)))
+	var denyWrite []string
+	for _, rel := range devSecretPaths {
+		denyWrite = append(denyWrite, filepath.Join(spec.Home, filepath.FromSlash(rel)))
+	}
+	fs.DenyWrite = bothSpellings(existing(append(projectDenies(spec.WorkDir), denyWrite...)))
 	return fs
+}
+
+func devCredentialPaths() []string {
+	var out []string
+	for _, rel := range credentialPaths {
+		if rel != ".docker" {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+func hasAny(dir string, names []string) bool {
+	for _, n := range names {
+		if _, err := os.Stat(filepath.Join(dir, n)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func projectDenies(work string) []string {
@@ -152,11 +198,13 @@ func bothSpellings(paths []string) []Path {
 	return out
 }
 
-func DevEnv(env []string) []string {
+func DevEnv(env []string) []string { return withoutEnv(env, devScrubbedEnv) }
+
+func withoutEnv(env, drop []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains(devScrubbedEnv, k) {
+		if !slices.Contains(drop, k) {
 			out = append(out, kv)
 		}
 	}
@@ -364,27 +412,38 @@ func (d *devMachine) first(key string) bool {
 }
 
 func DevCommand(ctx context.Context, clubHome, workDir string, argv, env []string) (outArgv, outEnv []string, note string) {
-	env = DevEnv(env)
+	plain := withoutEnv(env, clubSecretEnv)
 	if Off() || len(argv) == 0 {
-		return argv, env, ""
+		return argv, plain, ""
 	}
 	r := dev.report(ctx, Here(clubHome))
 	if !r.Sandboxed() {
 		if r.Quiet() || !dev.first(string(r.Case)) {
-			return argv, env, ""
+			return argv, plain, ""
 		}
-		return argv, env, r.Summary()
+		return argv, plain, r.Summary()
 	}
 	home, _ := os.UserHomeDir()
 	if abs, err := filepath.Abs(workDir); err == nil {
 		workDir = abs
 	}
-	wrapped, err := devArgv(DevSpec{GOOS: goos(), Home: home, ClubHome: clubHome, WorkDir: workDir, Srt: r.Srt}, argv)
+	spec := DevSpec{GOOS: goos(), Home: home, ClubHome: clubHome, WorkDir: workDir, Srt: r.Srt}
+	spec.Toolchain = DevToolchain(ctx, home, workDir)
+	env = DevEnv(env)
+	if expo := filepath.Join(clubHome, "sandbox", "expo"); os.MkdirAll(expo, 0o700) == nil {
+		spec.Expo = expo
+		env = append(withoutEnv(env, []string{expoHomeEnv}), expoHomeEnv+"="+expo)
+	}
+	if docker, err := DevDocker(home, clubHome); err == nil && docker != "" {
+		spec.Docker = docker
+		env = append(withoutEnv(env, []string{"DOCKER_CONFIG"}), "DOCKER_CONFIG="+docker)
+	}
+	wrapped, err := devArgv(spec, argv)
 	if err != nil {
 		if dev.first("argv\x00" + err.Error()) {
 			note = fmt.Sprintf("%s: %v", unsandboxedLine, err)
 		}
-		return argv, env, note
+		return argv, plain, note
 	}
 	return wrapped, env, ""
 }
