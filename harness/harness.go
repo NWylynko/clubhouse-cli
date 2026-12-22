@@ -221,7 +221,7 @@ func (c *Client) buildArgs(system, user string) (args []string, stdin string, er
 		}
 		return append(args, "--prompt-file", grokPromptFile), prompt, nil
 	case Codex:
-		args = []string{"exec", "--sandbox", "read-only", "-c", `approval_policy="never"`, "--skip-git-repo-check"}
+		args = []string{"exec", "--sandbox", "read-only", "-c", "features.hooks=false", "-c", `approval_policy="never"`, "--skip-git-repo-check"}
 		if c.Model != "" {
 			args = append(args, "--model", c.Model)
 		}

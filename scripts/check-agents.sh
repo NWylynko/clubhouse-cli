@@ -22,6 +22,7 @@ if [ ! -f "$archive" ]; then
 fi
 
 brief='a React app made with `npm create vite@latest . -- --template react`, with its dependencies installed by `npm install`'
+failed=0
 clean() { sed -e "s#$HOME#~#g" -e "s#$(whoami)#<user>#g" -e "s#$(hostname -s)#<host>#g" | cut -c1-300; }
 
 for a in ${@:-claude codex grok}; do
@@ -37,7 +38,9 @@ for a in ${@:-claude codex grok}; do
       go test ./conductor -run "^TestRealHarness${t%%:*}\$" -count=1 -v -timeout 25m 2>&1)
     r=$(grep -oE -- '--- (PASS|FAIL|SKIP)' <<<"$out" | head -1 | cut -c5-)
     echo "${r:-FAIL} $a ${t#*:}"
+    [ "${r:-FAIL}" = FAIL ] && failed=1
     [ "$r" = PASS ] || grep -E 'real_harness_test.go:[0-9]+:|^panic' <<<"$out" | tail -1 | clean
     grep -E 'WARN +setup .*(sandbox|too old)' <<<"$out" | head -1 | clean
   done
 done
+exit $failed

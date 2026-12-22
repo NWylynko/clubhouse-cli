@@ -65,3 +65,23 @@ func TestCodexSandboxReasonPicksTheBwrapLine(t *testing.T) {
 		t.Fatalf("reason = %q", got)
 	}
 }
+
+func TestEveryCodexRunTurnsOffTheMembersHooks(t *testing.T) {
+	runs := map[string][]string{}
+	runs["setup"], _ = codexSetup(t, "0.179.0", "")
+	runs["setup, old codex"], _ = codexSetup(t, "0.100.0", "")
+	runs["setup, no sandbox"], _ = codexSetup(t, "0.179.0", "bwrap: No permissions to create a new namespace")
+	c := &harness.Client{Name: harness.Codex, Bin: "codex"}
+	c.Run = func(_ context.Context, _ string, a []string, _, _ string) (string, error) {
+		runs["merge and fix"] = a
+		return "ok", nil
+	}
+	if _, err := c.Complete(context.Background(), "sys", "body"); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range runs {
+		if !strings.Contains(strings.Join(args, " "), "-c features.hooks=false") {
+			t.Fatalf("%s: codex would run the member's hooks: %v", name, args)
+		}
+	}
+}

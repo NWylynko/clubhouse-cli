@@ -445,7 +445,7 @@ func codexSandboxReason(output string, err error) string {
 }
 
 func (c *Client) codexArgs(head []string, prompt string) []string {
-	args := append([]string{"exec"}, head...)
+	args := append([]string{"exec", "-c", "features.hooks=false"}, head...)
 	args = append(args, "--skip-git-repo-check")
 	if c.Model != "" {
 		args = append(args, "--model", c.Model)
