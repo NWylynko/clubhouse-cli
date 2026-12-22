@@ -38,10 +38,10 @@ func clean(rel string) (string, error) {
 	return c, nil
 }
 
-func resolve(dir, rel, c string) error {
+func resolve(dir, rel, c string) (string, error) {
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	p, rest := filepath.Join(root, c), ""
 	for {
@@ -49,21 +49,21 @@ func resolve(dir, rel, c string) error {
 		if err == nil {
 			inside, err := filepath.Rel(root, filepath.Join(real, rest))
 			if err != nil {
-				return err
+				return "", err
 			}
 			if inside == "." {
-				return &RefusedError{rel, "not a file in the project"}
+				return "", &RefusedError{rel, "not a file in the project"}
 			}
 			if _, err := clean(inside); err != nil {
-				return &RefusedError{rel, "it links outside the project or into .git"}
+				return "", &RefusedError{rel, "it links outside the project or into .git"}
 			}
-			return nil
+			return inside, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
-			return err
+			return "", err
 		}
 		if _, lerr := os.Lstat(p); lerr == nil {
-			return &RefusedError{rel, "it goes through a broken link"}
+			return "", &RefusedError{rel, "it goes through a broken link"}
 		}
 		rest = filepath.Join(filepath.Base(p), rest)
 		p = filepath.Dir(p)
@@ -71,18 +71,33 @@ func resolve(dir, rel, c string) error {
 }
 
 func open(dir, rel string) (*os.Root, string, error) {
+	return openAt(dir, rel, true)
+}
+
+func openAt(dir, rel string, followLast bool) (*os.Root, string, error) {
 	c, err := clean(rel)
 	if err != nil {
 		return nil, "", err
 	}
-	if err := resolve(dir, rel, c); err != nil {
+	inside, err := resolve(dir, rel, c)
+	if err != nil {
 		return nil, "", err
+	}
+	if !followLast {
+		inside = filepath.Base(c)
+		if parent := filepath.Dir(c); parent != "." {
+			p, err := resolve(dir, rel, parent)
+			if err != nil {
+				return nil, "", err
+			}
+			inside = filepath.Join(p, inside)
+		}
 	}
 	r, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, "", err
 	}
-	return r, c, nil
+	return r, inside, nil
 }
 
 func Check(dir, rel string) error {
@@ -124,7 +139,7 @@ func WriteFile(dir, rel string, data []byte) error {
 }
 
 func Remove(dir, rel string) error {
-	r, c, err := open(dir, rel)
+	r, c, err := openAt(dir, rel, false)
 	if err != nil {
 		return err
 	}
