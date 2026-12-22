@@ -110,6 +110,11 @@ func TestGrokLoginIsReadFromWhoami(t *testing.T) {
 		t.Fatalf("fix %q does not name `grok login`", l.Fix())
 	}
 
+	fakeBin(t, dir, "grok", `[ "$1" = "whoami" ] && { echo "Not signed in"; exit 1; }; exit 2`)
+	if l := harness.CheckLogin(context.Background(), harness.Grok); l.State != harness.LoggedOut {
+		t.Fatalf("grok 1.x signed out: state = %v, want LoggedOut", l.State)
+	}
+
 	fakeBin(t, dir, "grok", `[ "$1" = "whoami" ] && { echo "✓ Logged in as a@b.c"; exit 0; }; exit 2`)
 	if l := harness.CheckLogin(context.Background(), harness.Grok); l.State != harness.LoggedIn {
 		t.Fatalf("state = %v, want LoggedIn", l.State)

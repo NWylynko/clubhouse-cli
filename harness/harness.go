@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -157,7 +158,12 @@ func (c *Client) Complete(ctx context.Context, system, user string) (string, err
 	if c.CompleteFn != nil {
 		return c.CompleteFn(ctx, system, user)
 	}
-	args, stdin, err := c.buildArgs(system, user)
+	sandboxed := true
+	if c.Name == Grok {
+		why, _ := hostSandbox(ctx, Grok, hostGOOS, exec.LookPath)
+		sandboxed = why == ""
+	}
+	args, stdin, err := c.buildArgs(system, user, sandboxed)
 	if err != nil {
 		return "", err
 	}
@@ -191,9 +197,11 @@ func (c *Client) Complete(ctx context.Context, system, user string) (string, err
 	return strings.TrimSpace(out), nil
 }
 
+var hostGOOS = runtime.GOOS
+
 const grokPromptFile = "\x00prompt-file"
 
-func (c *Client) buildArgs(system, user string) (args []string, stdin string, err error) {
+func (c *Client) buildArgs(system, user string, sandboxed bool) (args []string, stdin string, err error) {
 	switch c.Name {
 	case Claude:
 		args = []string{
@@ -210,8 +218,11 @@ func (c *Client) buildArgs(system, user string) (args []string, stdin string, er
 		}
 		return args, user, nil
 	case Grok:
-		args = []string{"--no-auto-update", "--output-format", "plain", "--always-approve", "--sandbox", "read-only",
-			"--tools", "", "--disable-web-search", "--no-subagents", "--no-memory"}
+		args = []string{"--no-auto-update", "--output-format", "plain", "--always-approve"}
+		if sandboxed {
+			args = append(args, "--sandbox", "read-only")
+		}
+		args = append(args, "--tools", "", "--disable-web-search", "--no-subagents", "--no-memory")
 		if c.Model != "" {
 			args = append(args, "--model", c.Model)
 		}

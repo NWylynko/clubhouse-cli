@@ -176,7 +176,7 @@ func claudeLoginState(out string) LoginState {
 func textLoginState(out string, exitedZero bool) LoginState {
 	t := strings.ToLower(out)
 	switch {
-	case strings.Contains(t, "not logged in"), strings.Contains(t, "not authenticated"):
+	case strings.Contains(t, "not logged in"), strings.Contains(t, "not signed in"), strings.Contains(t, "not authenticated"):
 		return LoggedOut
 	case strings.Contains(t, "logged in") && exitedZero:
 		return LoggedIn

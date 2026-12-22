@@ -30,3 +30,9 @@ func StubCodexSandbox(why string) (restore func()) {
 }
 
 var CodexSandboxReason = codexSandboxReason
+
+func StubGOOS(goos string) (restore func()) {
+	prev := hostGOOS
+	hostGOOS = goos
+	return func() { hostGOOS = prev }
+}

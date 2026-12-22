@@ -76,9 +76,11 @@ Two things run on your machine that you did not type:
   Grok) without a human clicking through
   ([`harness/harness.go`](./harness/harness.go),
   [`harness/sandbox.go`](./harness/sandbox.go)). Merging and error fixing
-  are text in, text out: Claude Code runs with no tools, and Codex and Grok
-  run in their read-only sandboxes, in an empty folder; club writes the
-  result itself. Project setup runs commands (generators, installs) inside
+  are text in, text out, in an empty folder: Claude Code runs with no
+  tools, Codex runs in its read-only sandbox, and Grok runs with no tools
+  and in its read-only sandbox when that can start (on Linux without
+  bubblewrap or user namespaces it runs with no tools only); club writes
+  the result itself. Project setup runs commands (generators, installs) inside
   the agent's own sandbox, with internet access, write access to the
   project, and credential folders such as `~/.ssh`, `~/.aws` and
   `~/.config/gh` hidden from it. If that sandbox can't start on your

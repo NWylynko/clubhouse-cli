@@ -116,6 +116,7 @@ func TestCompleteRunsInAnEmptyFolder(t *testing.T) {
 }
 
 func TestReadOnlyTextTurnsForCodexAndGrok(t *testing.T) {
+	defer harness.StubHostSandbox("", "")()
 	for name, want := range map[harness.Name][]string{
 		harness.Codex: {"exec --sandbox read-only", "-"},
 		harness.Grok:  {"--sandbox read-only", "--tools ", "--disable-web-search"},
