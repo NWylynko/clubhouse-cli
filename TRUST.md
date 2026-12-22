@@ -82,7 +82,9 @@ Two things run on your machine that you did not type:
   installs packages, including pip's user folders such as `~/.local/bin` (so a
   package installed there also runs when you use that Python or Ruby
   yourself). It keeps full internet access, local sockets, and
-  the app API keys in your environment (`OPENAI_API_KEY`, say). A project that
+  the app API keys in your environment (`OPENAI_API_KEY`, say). On macOS it
+  can also reach the system's file-watching service (so dev servers reload)
+  and its certificate-checking service (so pip and Go programs can use HTTPS). A project that
   uses Docker can reach your Docker daemon, which can reach your whole
   machine, so the sandbox doesn't hold back a project that runs Docker.
   `--sandbox off` or `CLUB_SANDBOX=off` turns the sandbox off; where srt can't

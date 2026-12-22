@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"os"
 	"time"
 )
 
@@ -60,4 +61,12 @@ func SetDevInstallBudgetForTest(d time.Duration) (restore func()) {
 
 func InstallWithoutTheProcessLockForTest(ctx context.Context, clubHome string) error {
 	return install(ctx, clubHome)
+}
+
+func DevPolicyFileForTest(spec DevSpec) ([]byte, error) {
+	file, err := writeDevPolicy(spec)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(file)
 }

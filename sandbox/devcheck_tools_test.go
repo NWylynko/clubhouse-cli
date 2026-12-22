@@ -81,6 +81,25 @@ func main() {
 }
 `
 
+const goHTTPS = `package main
+
+import (
+	"net/http"
+	"os"
+)
+
+func main() {
+	r, err := http.Get("https://registry.npmjs.org/")
+	if err != nil {
+		os.Stderr.WriteString(err.Error() + "\n")
+		os.Exit(1)
+	}
+	if r.StatusCode != 200 {
+		os.Exit(1)
+	}
+}
+`
+
 func (c *checker) moreChecks(realHome string) {
 	c.check("9 tsx watch (it talks over a Unix socket) restarts after an edit", func() error {
 		dir := c.project("tsx")

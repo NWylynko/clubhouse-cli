@@ -21,11 +21,12 @@ import (
 var devRunner []byte
 
 var devSecretPaths = []string{
-	"Library/Keychains", ".claude", ".claude.json", ".codex", ".grok",
-	".config/.wrangler/config", ".expo/state.json",
+	"Library/Keychains", ".claude", ".claude.json", ".codex", ".grok", ".expo/state.json",
 }
 
-var devToolHomes = []string{".config/.wrangler"}
+var wranglerLogins = []string{"config", "wrangler-temporary-account.toml"}
+
+var darwinMachLookup = []string{"com.apple.FSEvents", "com.apple.trustd.agent"}
 
 var wranglerFiles = []string{"wrangler.toml", "wrangler.json", "wrangler.jsonc"}
 
@@ -79,9 +80,11 @@ type DevSpec struct {
 func DevPolicy(spec DevSpec) Filesystem {
 	fs := Filesystem{DenyRead: []Path{}, AllowRead: []Path{}, AllowWrite: []Path{}, DenyWrite: []Path{}}
 	var deny []string
-	for _, rel := range append(devCredentialPaths(), devSecretPaths...) {
+	secrets := devSecrets(spec)
+	for _, rel := range devCredentialPaths() {
 		deny = append(deny, filepath.Join(spec.Home, filepath.FromSlash(rel)))
 	}
+	deny = append(deny, secrets...)
 	deny = append(deny, filepath.Join(dockerConfigDir(spec.Home), "config.json"))
 	deny = append(deny, ClaudeConfigDir(spec.Home), spec.ClubHome)
 	fs.DenyRead = bothSpellings(deny)
@@ -90,24 +93,76 @@ func DevPolicy(spec DevSpec) Filesystem {
 	for _, rel := range devMadeCachePaths[spec.GOOS] {
 		_ = os.MkdirAll(filepath.Join(spec.Home, rel), 0o755)
 	}
+	wranglerHome, wranglerAll := wranglerHomes(spec.GOOS, spec.Home)
 	if usesPackage(spec.WorkDir, "wrangler") || hasAny(spec.WorkDir, wranglerFiles) {
-		_ = os.MkdirAll(filepath.Join(spec.Home, ".config", ".wrangler"), 0o755)
+		_ = os.MkdirAll(wranglerHome, 0o755)
 	}
 	write := append([]string{spec.WorkDir, spec.Docker, spec.Expo}, TempDirs()...)
-	for _, rel := range slices.Concat(devCachePaths, devToolHomes, devShims) {
-		p := filepath.Join(spec.Home, filepath.FromSlash(rel))
-		if info, err := os.Stat(p); err == nil && info.IsDir() {
+	var homes []string
+	for _, rel := range slices.Concat(devCachePaths, devShims) {
+		homes = append(homes, filepath.Join(spec.Home, filepath.FromSlash(rel)))
+	}
+	for _, p := range append(homes, wranglerAll...) {
+		if isDir(p) {
 			write = append(write, p)
 		}
 	}
 	write = append(write, spec.Toolchain...)
 	fs.AllowWrite = bothSpellings(write)
-	var denyWrite []string
-	for _, rel := range devSecretPaths {
-		denyWrite = append(denyWrite, filepath.Join(spec.Home, filepath.FromSlash(rel)))
-	}
-	fs.DenyWrite = bothSpellings(existing(append(projectDenies(spec.WorkDir), denyWrite...)))
+	fs.DenyWrite = bothSpellings(existing(append(projectDenies(spec.WorkDir), secrets...)))
 	return fs
+}
+
+func DevMachLookup(goos string) []string {
+	if goos != "darwin" {
+		return nil
+	}
+	return slices.Clone(darwinMachLookup)
+}
+
+func devSecrets(spec DevSpec) []string {
+	var out []string
+	for _, rel := range devSecretPaths {
+		out = append(out, filepath.Join(spec.Home, filepath.FromSlash(rel)))
+	}
+	_, homes := wranglerHomes(spec.GOOS, spec.Home)
+	for _, h := range homes {
+		for _, name := range wranglerLogins {
+			out = append(out, filepath.Join(h, name))
+		}
+	}
+	return out
+}
+
+// wranglerHomes mirrors getGlobalConfigPath in wrangler's workers-utils: it
+// uses ~/.wrangler when that folder exists (older versions made it), else
+// $XDG_CONFIG_HOME/.wrangler, else ~/Library/Preferences/.wrangler on macOS
+// and ~/.config/.wrangler elsewhere. all is every folder it could use.
+func wranglerHomes(goos, home string) (use string, all []string) {
+	legacy := filepath.Join(home, ".wrangler")
+	var xdg string
+	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
+		xdg = filepath.Join(d, ".wrangler")
+	}
+	platform := filepath.Join(home, ".config", ".wrangler")
+	if goos == "darwin" {
+		platform = filepath.Join(home, "Library", "Preferences", ".wrangler")
+	}
+	all = uniqueClean([]string{legacy, xdg, platform, filepath.Join(home, ".config", ".wrangler")})
+	switch {
+	case isDir(legacy):
+		use = legacy
+	case xdg != "":
+		use = xdg
+	default:
+		use = platform
+	}
+	return use, all
+}
+
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
 }
 
 func devCredentialPaths() []string {
@@ -244,9 +299,17 @@ func writeDevPolicy(spec DevSpec) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return "", err
 	}
-	return file, writeJSON(file, struct {
+	type network struct {
+		AllowMachLookup []string `json:"allowMachLookup"`
+	}
+	policy := struct {
+		Network    *network   `json:"network,omitempty"`
 		Filesystem Filesystem `json:"filesystem"`
-	}{DevPolicy(spec)})
+	}{Filesystem: DevPolicy(spec)}
+	if m := DevMachLookup(spec.GOOS); len(m) > 0 {
+		policy.Network = &network{m}
+	}
+	return file, writeJSON(file, policy)
 }
 
 var srtPackageOverride string

@@ -162,13 +162,23 @@ func TestDevSandboxCheck(t *testing.T) {
 		"Library/Caches/.keep":                  "",
 		".cache/.keep":                          "",
 		".config/.wrangler/config/default.toml": "oauth_token = \"dummy\"\n",
-		".expo/state.json":                      "{\"auth\":{\"sessionSecret\":\"dummy\"}}\n",
+		".config/.wrangler/wrangler-temporary-account.toml": "api_token = \"dummy\"\n",
+		".expo/state.json": "{\"auth\":{\"sessionSecret\":\"dummy\"}}\n",
 	} {
 		p := filepath.Join(c.home, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if runtime.GOOS == "darwin" {
+		if err := c.write(filepath.Join(c.home, "Library", "Preferences", ".wrangler"), map[string]string{
+			"config/default.toml":             "oauth_token = \"dummy\"\n",
+			"wrangler-temporary-account.toml": "api_token = \"dummy\"\n",
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -240,10 +250,32 @@ func TestDevSandboxCheck(t *testing.T) {
 		return nil
 	})
 
-	c.check("7 a protected dummy file in ~/.ssh and ~/Library/Keychains can't be read", func() error {
-		for _, f := range []string{".ssh/id_test", "Library/Keychains/dummy", ".club/sessions/other/note", ".config/.wrangler/config/default.toml", ".expo/state.json"} {
+	c.check("7 dummy logins can't be read: ~/.ssh, ~/Library/Keychains, another session, Expo, and wrangler wherever it keeps them", func() error {
+		files := []string{".ssh/id_test", "Library/Keychains/dummy", ".club/sessions/other/note", ".expo/state.json",
+			".config/.wrangler/config/default.toml", ".config/.wrangler/wrangler-temporary-account.toml"}
+		if runtime.GOOS == "darwin" {
+			files = append(files, "Library/Preferences/.wrangler/config/default.toml", "Library/Preferences/.wrangler/wrangler-temporary-account.toml")
+		}
+		for _, f := range files {
 			if o, err := c.inSandbox(app, "cat ~/"+f); err == nil {
 				return fmt.Errorf("~/%s was readable: %s", f, o)
+			}
+		}
+		xdg := filepath.Join(c.home, "xdg")
+		older := filepath.Join(c.home, ".wrangler")
+		defer os.RemoveAll(older) //nolint:errcheck
+		defer os.RemoveAll(xdg)   //nolint:errcheck
+		for _, dir := range []string{older, filepath.Join(xdg, ".wrangler")} {
+			if err := c.write(dir, map[string]string{"config/default.toml": "oauth_token = \"dummy\"\n", "wrangler-temporary-account.toml": "api_token = \"dummy\"\n"}); err != nil {
+				return err
+			}
+		}
+		defer c.setenv("XDG_CONFIG_HOME", xdg)()
+		for _, f := range []string{"config/default.toml", "wrangler-temporary-account.toml"} {
+			for _, dir := range []string{older, filepath.Join(xdg, ".wrangler")} {
+				if o, err := c.inSandbox(app, "cat '"+filepath.Join(dir, f)+"'"); err == nil {
+					return fmt.Errorf("wrangler's %s in %s was readable: %s", f, filepath.Base(filepath.Dir(dir)), o)
+				}
 			}
 		}
 		return nil
@@ -251,6 +283,22 @@ func TestDevSandboxCheck(t *testing.T) {
 
 	c.check("7b TLS still works inside (node fetch over https)", func() error {
 		if o, err := c.inSandbox(app, `node -e "fetch('https://registry.npmjs.org/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"`); err != nil {
+			return fmt.Errorf("%v %s", err, o)
+		}
+		return nil
+	})
+
+	c.check("7c a Go program's HTTPS request (on macOS Go verifies TLS through the system)", func() error {
+		src := filepath.Join(c.home, "gotls")
+		if err := c.write(src, map[string]string{"main.go": goHTTPS}); err != nil {
+			return err
+		}
+		bin := filepath.Join(app, "gotls")
+		defer os.Remove(bin) //nolint:errcheck
+		if o, err := c.shell(src, []string{"CGO_ENABLED=0", "GOFLAGS=", "GO111MODULE=off"}, "go build -o "+bin+" main.go"); err != nil {
+			return fmt.Errorf("building the test program: %v %s", err, o)
+		}
+		if o, err := c.inSandbox(app, "./gotls"); err != nil {
 			return fmt.Errorf("%v %s", err, o)
 		}
 		return nil
@@ -279,7 +327,7 @@ func TestDevSandboxCheck(t *testing.T) {
 		return nil
 	})
 
-	c.check("1 the wrap leaves the network open", func() error {
+	c.check("1 the wrap leaves the network open (and on macOS allows file watching and the system's TLS check)", func() error {
 		t.Setenv("CLUB_SRT_PRINT", "1")
 		defer os.Unsetenv("CLUB_SRT_PRINT") //nolint:errcheck
 		o, err := c.inSandbox(app, "true")
@@ -288,6 +336,13 @@ func TestDevSandboxCheck(t *testing.T) {
 		}
 		if runtime.GOOS == "linux" && strings.Contains(o, "--unshare-net") || runtime.GOOS == "darwin" && !strings.Contains(o, "(allow network") {
 			return errors.New("the wrap restricts the network")
+		}
+		if runtime.GOOS == "darwin" {
+			for _, svc := range []string{"com.apple.FSEvents", "com.apple.trustd.agent"} {
+				if !strings.Contains(o, `(global-name "`+svc+`")`) {
+					return fmt.Errorf("the wrap doesn't allow %s", svc)
+				}
+			}
 		}
 		return nil
 	})
