@@ -40,7 +40,7 @@ const (
 	grokStartup   = "error: this sandbox could not enforce its deny list on Linux: bwrap exec failed\n"
 )
 
-var exit1 = errors.New("exit status 1")
+var errExit1 = errors.New("exit status 1")
 
 func toolResult(text string, isError bool) string {
 	e := "false"
@@ -65,11 +65,11 @@ func TestASuccessfulSetupThatPrintsTheFailurePhrasesIsNotRerun(t *testing.T) {
 }
 
 func TestASetupThatFailsMidwayIsNotRerunWithoutTheSandbox(t *testing.T) {
-	runs, notices, err := setupRuns(t, harness.Claude, []string{claudeTurn + claudeStartup}, []error{exit1})
+	runs, notices, err := setupRuns(t, harness.Claude, []string{claudeTurn + claudeStartup}, []error{errExit1})
 	if err == nil || len(runs) != 1 || len(notices) != 0 {
 		t.Fatalf("claude: err=%v runs=%d notices=%v", err, len(runs), notices)
 	}
-	runs, notices, err = setupRuns(t, harness.Grok, []string{grokTurn + grokStartup}, []error{exit1})
+	runs, notices, err = setupRuns(t, harness.Grok, []string{grokTurn + grokStartup}, []error{errExit1})
 	if err == nil || len(runs) != 1 || len(notices) != 0 {
 		t.Fatalf("grok: err=%v runs=%d notices=%v", err, len(runs), notices)
 	}
@@ -88,14 +88,14 @@ func TestASandboxThatBreaksMidwayFailsSetupWithAPlainMessage(t *testing.T) {
 }
 
 func TestAnAgentThatStopsAtStartupRunsSetupWithoutTheSandboxAndSaysWhy(t *testing.T) {
-	runs, notices, err := setupRuns(t, harness.Claude, []string{claudeStartup}, []error{exit1})
+	runs, notices, err := setupRuns(t, harness.Claude, []string{claudeStartup}, []error{errExit1})
 	if err != nil || len(runs) != 2 || !slices.Contains(runs[1], "--dangerously-skip-permissions") {
 		t.Fatalf("claude: err=%v runs=%v", err, runs)
 	}
 	if len(notices) != 1 || !strings.Contains(notices[0], "bubblewrap (bwrap) not installed") {
 		t.Fatalf("claude notices = %v", notices)
 	}
-	runs, notices, err = setupRuns(t, harness.Grok, []string{grokStartup}, []error{exit1})
+	runs, notices, err = setupRuns(t, harness.Grok, []string{grokStartup}, []error{errExit1})
 	if err != nil || len(runs) != 2 || slices.Contains(runs[1], "--sandbox") {
 		t.Fatalf("grok: err=%v runs=%v", err, runs)
 	}
