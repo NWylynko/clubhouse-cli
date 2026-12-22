@@ -484,3 +484,5 @@ func runCmd(ctx context.Context, dir string, cmd []string) error {
 	}
 	return nil
 }
+
+func PortClaimedInLogs(logs string, expect int) int { return listenPortClaimedInLogs(logs, expect) }

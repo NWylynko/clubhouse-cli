@@ -40,8 +40,8 @@ func TestClubSiteOnAProjectWithNoDevCommandSaysSoCalmlyAndExitsZero(t *testing.T
 	if strings.TrimSpace(out) != "" {
 		t.Errorf("club site printed %q on stdout, where scripts expect only a URL", out)
 	}
-	if !strings.Contains(errb, "this project has no dev server") || !strings.Contains(errb, "club dev-setup") {
-		t.Errorf("club site should say the project has no dev server and point at club dev-setup:\n%s", errb)
+	if !strings.Contains(errb, "this project has no dev server") || strings.Contains(errb, "dev-setup") {
+		t.Errorf("club site should say the project has no dev server, without pointing at the hidden club dev-setup:\n%s", errb)
 	}
 	if strings.Contains(out+errb, "yet") || strings.Contains(errb, "error:") {
 		t.Errorf("club site reads as starting or broken for a project that never has a dev server:\n%s", errb)

@@ -34,7 +34,8 @@ Sync every 10 minutes or so, and after every slice that works. Split work that n
 ## Seeing it run
 
 - `npx clubhouse.sh site` prints the URL of the session's site, which serves everyone's merged work.
-- `npx clubhouse.sh dev-setup` prints how to run this branch, the only way to see work you haven't synced.
+- `npx clubhouse.sh dev` runs this branch, with your unsynced work, in the sandbox: the only way to see work you haven't synced. Use it instead of `npm run dev` and the like. Run it in the background and read the URL from the line that starts with `http://`; SIGTERM stops it.
+- If it fails because the sandbox blocks something the project needs, never turn the sandbox off yourself: tell the human what it blocked (they can run `npx clubhouse.sh dev --sandbox off`) and carry on with the checks that don't need the dev server.
 
 ## Not in a session yet?
 

@@ -23,6 +23,9 @@ import (
 const runAsClub = "FLOWS_TEST_RUN_AS_CLUB"
 
 func TestMain(m *testing.M) {
+	if os.Getenv(devServeEnv) == "1" {
+		serveDev()
+	}
 	if os.Getenv(runAsClub) == "1" {
 		os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 	}

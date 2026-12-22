@@ -314,6 +314,7 @@ type Supervisor struct {
 	Command   []string
 	Logs      *LogBuffer
 	FixedPort int
+	Out       io.Writer
 
 	mu        sync.Mutex
 	cmd       *exec.Cmd
@@ -405,12 +406,15 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	args, env, note := InSandbox(cctx, s.WorkDir, expandPort(s.Command, port), WithPortEnv(os.Environ(), port))
 	if note != "" {
 		s.Logs.WriteLine(StreamClub, PhaseDev, note)
+		if s.Out != nil {
+			fmt.Fprintln(s.Out, note)
+		}
 	}
 	cmd := exec.CommandContext(cctx, args[0], args[1:]...)
 	cmd.Dir = s.WorkDir
 	cmd.Env = env
-	cmd.Stdout = s.Logs.Writer(StreamStdout, PhaseDev)
-	cmd.Stderr = s.Logs.Writer(StreamStderr, PhaseDev)
+	cmd.Stdout = s.tee(s.Logs.Writer(StreamStdout, PhaseDev))
+	cmd.Stderr = s.tee(s.Logs.Writer(StreamStderr, PhaseDev))
 	s.startedAt = time.Now()
 	fail := func(err error) error {
 		cancel()
@@ -447,6 +451,13 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	s.done = done
 	go s.reap(cmd, g, done)
 	return nil
+}
+
+func (s *Supervisor) tee(w io.Writer) io.Writer {
+	if s.Out == nil {
+		return w
+	}
+	return io.MultiWriter(s.Out, w)
 }
 
 func (s *Supervisor) reap(cmd *exec.Cmd, g *guarded, done chan struct{}) {

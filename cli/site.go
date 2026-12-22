@@ -22,7 +22,7 @@ func newSiteCmd() *cobra.Command {
 			"That site serves main — everyone's merged work, from whichever member\n" +
 			"holds the dev lease. The URL stays the same for the whole session on\n" +
 			"this machine, even when the dev lease moves. It is NOT your branch:\n" +
-			"run `club dev-setup` for that.\n\n" +
+			"run `club dev` for that.\n\n" +
 			"A project with no dev command (a game, a mobile app, a CLI) has no site:\n" +
 			"club site then says so on stderr, prints nothing on stdout and exits 0.",
 		Args: cobra.NoArgs,
@@ -49,7 +49,7 @@ func runSiteURL(cmd *cobra.Command, _ []string) error {
 		}
 		if runfile.NoDevServer(work) {
 			fmt.Fprintln(cmd.ErrOrStderr(), "this project has no dev server (fine for a game, a mobile app or a CLI), so there is no site URL.\n"+
-				"Run it the way the project runs; `club dev-setup` shows the commands.")
+				"Run it the way the project runs.")
 			return nil
 		}
 		return fmt.Errorf("session %s has no dev server yet — nothing is serving the project. `club monitor` shows what the session is doing", pin)
@@ -64,8 +64,9 @@ func runSiteURL(cmd *cobra.Command, _ []string) error {
 
 func newDevSetupCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "dev-setup",
-		Short: "Print how to run this branch's dev server on this machine",
+		Use:    "dev-setup",
+		Hidden: true,
+		Short:  "Print how to run this branch's dev server on this machine (`club dev` runs it for you)",
 		Long: "Running the project here shows YOUR work, including changes you have not\n" +
 			"synced yet. A dev server runs on the standard port 3000. The session's own\n" +
 			"site (`club site`) serves main, so it cannot show you anything you have not\n" +
@@ -90,6 +91,8 @@ func runDevSetup(cmd *cobra.Command, _ []string) error {
 	dev, devFrom := devSetupCommand(declared.Dev, devserver.DetectDev(work))
 
 	out := cmd.OutOrStdout()
+	fmt.Fprintf(out, "`club dev` runs this for you now: it installs, starts the dev server in the\n"+
+		"sandbox and prints its URL.\n\n")
 	fmt.Fprintf(out, "Running this project here shows YOUR branch, including work you have not\n"+
 		"synced. The session's site (`club site`) serves main — everyone's merged\n"+
 		"work — so it never shows an unsynced change.\n\n")

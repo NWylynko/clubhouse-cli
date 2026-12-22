@@ -258,10 +258,10 @@ lists your branch as refused, it did not land: `+"`"+`club sync`+"`"+`, resolve,
   serves `+"`"+`main`+"`"+`: everyone's merged work, not yours. After a sync, this is where you
   check your change landed and still works alongside everyone else's. The URL never changes.
   Scripts (Node fetch, Python, Go) use `+"`"+`club site --plain`+"`"+`, which needs no `+"`"+`*.localhost`+"`"+` DNS.
-- **`+"`"+`club dev-setup`+"`"+`** prints how to install and run *this branch*. Nothing serves
-  your branch until you do, so it is the only way to see unsynced work. If it shows
-  no dev command (a game, a mobile app, a CLI), there is no site: check your work
-  the way it normally runs (a local build, the simulator or the editor) and say what changed.
+- **`+"`"+`club dev`+"`"+`** runs *this branch*, unsynced work included, in the sandbox: use it instead of `+"`"+`npm run dev`+"`"+` and the like.
+  Run it in the background; the URL is its line starting `+"`"+`http://`+"`"+`. If the sandbox blocks something the project needs,
+  never turn it off: tell the human (`+"`"+`club dev --sandbox off`+"`"+`) and carry on without it. If there is no dev command (a game,
+  a mobile app, a CLI), there is no site: check your work the way it normally runs (a local build, the simulator or the editor) and say what changed.
 
 ## Other commands
 
@@ -278,8 +278,8 @@ Never ask the human to run a git command or surface git to them: club drives git
 
 - The dev server reads its port from `+"`"+`PORT`+"`"+` and defaults to 3000 when it is unset; never
   hard-code it (Vite: `+"`"+`server: { port: Number(process.env.PORT) || 3000, strictPort: true }`+"`"+`).
-  If the project has a dev server, your branch runs on 3000; the session's copy of main may
-  run beside it on this machine, on a port club picks and passes in `+"`"+`PORT`+"`"+`.
+  If the project has a dev server, your branch runs on 3000 under `+"`"+`club dev`+"`"+` (or a free port it prints if 3000 is busy);
+  the session's copy of main may run beside it on this machine, on a port club picks and passes in `+"`"+`PORT`+"`"+`.
 - Shared env goes in `+"`"+`.club/runtime.env`+"`"+` (tracked): whoever runs the dev server materializes `+"`"+`.env`+"`"+` from
   it and restarts the dev server when it changes. A `+"`"+`PORT=`+"`"+` line there does not choose the splice target.
 - Migration files (`+"`"+`migrations/`+"`"+` and the like) are applied on the host automatically
