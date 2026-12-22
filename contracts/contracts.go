@@ -81,7 +81,12 @@ The session protocol lives there, and it is the same for every agent in this
 session. Read it before you touch anything.
 `, pin)
 
-	for rel, body := range map[string]string{Files[0]: agents, Files[1]: claude} {
+	writes := [][2]string{{Files[0], agents}, {Files[1], claude}}
+	if OneFile(workDir) {
+		writes = writes[:1]
+	}
+	for _, w := range writes {
+		rel, body := linkTarget(workDir, w[0]), w[1]
 		existing, err := projectfs.ReadFile(workDir, rel)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -91,6 +96,31 @@ session. Read it before you touch anything.
 		}
 	}
 	return removeLegacy(workDir)
+}
+
+func OneFile(workDir string) bool {
+	a, err := os.Stat(filepath.Join(workDir, Files[0]))
+	if err != nil {
+		return false
+	}
+	c, err := os.Stat(filepath.Join(workDir, Files[1]))
+	return err == nil && os.SameFile(a, c)
+}
+
+func linkTarget(workDir, rel string) string {
+	root, err := filepath.EvalSymlinks(workDir)
+	if err != nil {
+		return rel
+	}
+	real, err := filepath.EvalSymlinks(filepath.Join(root, rel))
+	if err != nil {
+		return rel
+	}
+	inside, err := filepath.Rel(root, real)
+	if err != nil || !filepath.IsLocal(inside) {
+		return rel
+	}
+	return filepath.ToSlash(inside)
 }
 
 const (

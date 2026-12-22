@@ -107,7 +107,7 @@ func (h *heldFiles) verify(work string) error {
 		return fmt.Errorf("%s still holds files the merge turn did not fold in", incomingDir)
 	}
 	for _, rel := range contracts.Files {
-		if _, held := h.contracts[rel]; !held {
+		if _, held := h.contracts[rel]; !held || (rel == contracts.Files[1] && contracts.OneFile(work)) {
 			continue
 		}
 		body, err := projectfs.ReadFile(work, rel)
