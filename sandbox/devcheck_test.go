@@ -154,6 +154,7 @@ func TestDevSandboxCheck(t *testing.T) {
 	t.Setenv("CLUB_HOME", c.club)
 	t.Setenv("CLUB_SANDBOX", "")
 	t.Setenv("npm_config_cache", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
 	for f, body := range map[string]string{
 		".ssh/id_test":                          "dummy key\n",
 		"Library/Keychains/dummy":               "dummy keychain\n",
