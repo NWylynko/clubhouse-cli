@@ -182,6 +182,11 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 		return err
 	}
 
+	if c.Run(ctx, "merge-base", "--is-ancestor", "origin/"+branch, "HEAD") == nil {
+		mergerLog.Debugf("%s is already in main; the local copy of the session's git has not caught up yet", branch)
+		return nil
+	}
+
 	intent := m.readIntent(ctx, branch)
 	err := c.Run(ctx, "merge", "--no-edit", "origin/"+branch)
 	if err == nil {
