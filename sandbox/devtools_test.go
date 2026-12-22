@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/nwylynko/clubhouse-cli/sandbox"
@@ -164,5 +166,119 @@ func TestWranglerAndExpoKeepTheirFoldersButNotTheirLogins(t *testing.T) {
 	}
 	if slices.Contains(paths(fs.AllowWrite), filepath.Join(home, ".config")) {
 		t.Errorf("all of ~/.config is writable")
+	}
+}
+
+func realPython(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("club doesn't sandbox on Windows")
+	}
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3")
+	}
+	return py
+}
+
+func TestThePythonProbeDoesNotRunTheProjectsOwnModules(t *testing.T) {
+	realPython(t)
+	work, ran := t.TempDir(), filepath.Join(t.TempDir(), "ran")
+	files := map[string]string{
+		"requirements.txt": "six\n",
+		"json.py":          "open(" + strconv.Quote(ran) + ", 'w').close()\n",
+		"os.py":            "open(" + strconv.Quote(ran) + ", 'w').close()\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(work, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sandbox.DevToolchain(context.Background(), t.TempDir(), work)
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("the probe, which runs outside the sandbox, ran the project's own json.py")
+	}
+}
+
+// fakePython puts a python3 first on PATH that runs the probe with the real
+// interpreter, its prefix and install paths replaced by layout's.
+func fakePython(t *testing.T, layout map[string]any) {
+	t.Helper()
+	py := realPython(t)
+	bin := t.TempDir()
+	b, err := json.Marshal(layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(bin, "layout.json")
+	if err := os.WriteFile(cfg, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := `import json, sys, sysconfig
+cfg = json.load(open(sys.argv[2]))
+sys.prefix = sys.base_prefix = cfg["prefix"]
+sysconfig.get_path = lambda name, scheme=None, *a, **k: cfg["paths"][(scheme or "default") + ":" + name]
+real = sysconfig.get_config_var
+sysconfig.get_config_var = lambda n: cfg["userbase"] if n == "userbase" else real(n)
+exec(sys.argv[1])
+`
+	writeStub(t, bin, "python3", `exec `+py+` -c '`+wrapper+`' "$2" `+cfg)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func pythonLayout(prefix, stdlib, purelib, scripts, userbase, userSite, userScripts string) map[string]any {
+	paths := map[string]string{"default:stdlib": stdlib, "default:purelib": purelib, "default:platlib": purelib, "default:scripts": scripts}
+	for _, s := range []string{"posix_user", "osx_framework_user"} {
+		paths[s+":purelib"], paths[s+":platlib"], paths[s+":scripts"] = userSite, userSite, userScripts
+	}
+	return map[string]any{"prefix": prefix, "userbase": userbase, "paths": paths}
+}
+
+func TestASystemManagedPythonGetsNothingWritable(t *testing.T) {
+	root, home, work := t.TempDir(), t.TempDir(), t.TempDir()
+	stdlib, site, scripts := filepath.Join(root, "lib"), filepath.Join(root, "site"), filepath.Join(root, "bin")
+	for _, d := range []string{stdlib, site, scripts} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(stdlib, "EXTERNALLY-MANAGED"), []byte("[externally-managed]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "requirements.txt"), []byte("six\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fakePython(t, pythonLayout(root, stdlib, site, scripts, filepath.Join(home, ".local"), filepath.Join(home, "usersite"), filepath.Join(home, "userbin")))
+	if got := sandbox.DevToolchain(context.Background(), home, work); len(got) != 0 {
+		t.Fatalf("a Python managed by the system (Homebrew's scripts folder is /opt/homebrew/bin) got %q", got)
+	}
+}
+
+func TestAScriptsFolderSharedWithOtherProgramsIsLeftOut(t *testing.T) {
+	home, work := t.TempDir(), t.TempDir()
+	path := os.Getenv("PATH")
+	t.Setenv("HOME", home)
+	site, scripts := filepath.Join(home, "site"), filepath.Join(home, "bin")
+	userSite, userScripts := filepath.Join(home, ".local", "lib", "python3.12", "site-packages"), filepath.Join(home, ".local", "bin")
+	for _, d := range []string{site, scripts} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "requirements.txt"), []byte("six\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fakePython(t, pythonLayout("/usr/local", t.TempDir(), site, scripts, filepath.Join(home, ".local"), userSite, userScripts))
+	got := sandbox.DevToolchain(context.Background(), home, work)
+	if want := []string{userSite, site}; !slices.Equal(got, want) {
+		t.Fatalf("a Python installed in /usr/local, with its user folder in ~/.local: got %q, want %q (no shared bin folder)", got, want)
+	}
+
+	own := filepath.Join(home, ".pyenv", "versions", "3.12.1")
+	t.Setenv("PATH", path)
+	fakePython(t, pythonLayout(own, t.TempDir(), site, scripts, filepath.Join(home, "Library", "Python", "3.12"), userSite, userScripts))
+	got = sandbox.DevToolchain(context.Background(), home, work)
+	if want := []string{userSite, userScripts, site, scripts}; !slices.Equal(got, want) {
+		t.Fatalf("a Python with its own folders: got %q, want %q", got, want)
 	}
 }

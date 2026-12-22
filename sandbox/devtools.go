@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -73,19 +74,29 @@ var (
 	rubyMarkers   = []string{"Gemfile", "gems.rb"}
 )
 
-const pythonProbe = `import json, os, sys, sysconfig
-own = [p for p in (sysconfig.get_path(k) for k in ("purelib", "platlib", "scripts")) if os.access(p, os.W_OK)]
-managed = os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED"))
-user = []
-if sys.prefix == sys.base_prefix and not managed:
-    if hasattr(sysconfig, "get_preferred_scheme"):
-        scheme = sysconfig.get_preferred_scheme("user")
-    elif sys.platform == "darwin" and getattr(sys, "_framework", ""):
-        scheme = "osx_framework_user"
-    else:
-        scheme = "posix_user"
-    user = [sysconfig.get_path(k, scheme) for k in ("purelib", "scripts")]
-print(json.dumps({"write": own, "make": user}))
+const pythonProbe = `import sys
+sys.path[:] = [p for p in sys.path if p not in ("", ".", __import__("os").getcwd())]
+import json, os, sysconfig
+out = {"write": [], "make": []}
+shared = {"/", "/usr", "/usr/local", "/opt/homebrew", "/opt/local", os.path.expanduser("~/.local")}
+def folders(scheme, base):
+    get = (lambda k: sysconfig.get_path(k, scheme)) if scheme else sysconfig.get_path
+    paths = [get("purelib"), get("platlib")]
+    if os.path.realpath(base) not in {os.path.realpath(s) for s in shared}:
+        paths.append(get("scripts"))
+    return paths
+venv = sys.prefix != sys.base_prefix
+if venv or not os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED")):
+    out["write"] = [p for p in folders(None, sys.prefix) if os.access(p, os.W_OK)]
+    if not venv:
+        if hasattr(sysconfig, "get_preferred_scheme"):
+            user = sysconfig.get_preferred_scheme("user")
+        elif sys.platform == "darwin" and getattr(sys, "_framework", ""):
+            user = "osx_framework_user"
+        else:
+            user = "posix_user"
+        out["make"] = folders(user, sysconfig.get_config_var("userbase") or __import__("site").getuserbase())
+print(json.dumps(out))
 `
 
 const rubyProbe = `require "rubygems"; puts Gem.dir, Gem.bindir, Gem.user_dir`
@@ -96,12 +107,17 @@ var toolchainProbeTimeout = 5 * time.Second
 // Ruby installs packages, so `pip install` and `bundle install` work as they
 // do outside the sandbox: the interpreter's own folders when the member can
 // write them, and pip's user folder (created here, as pip would) for an
-// interpreter that isn't a venv or managed by the system.
+// interpreter that isn't a venv. A system-managed Python (PEP 668) gets
+// nothing, since pip refuses to install there, and a scripts folder shared
+// with other programs (/usr/local/bin, ~/.local/bin) is left out. The probes
+// run outside the sandbox, so the Python one drops the project folder from
+// its import path before importing anything; Ruby doesn't load from it.
 func DevToolchain(ctx context.Context, home, workDir string) []string {
 	var out []string
 	if hasAny(workDir, pythonMarkers) {
 		var got struct{ Write, Make []string }
-		if b := probeTool(ctx, workDir, "python3", "-c", pythonProbe); b != nil && json.Unmarshal(b, &got) == nil {
+		b := probeTool(ctx, workDir, "python3", "-c", pythonProbe)
+		if b != nil && json.Unmarshal(b, &got) == nil {
 			for _, d := range got.Make {
 				if d != "" && os.MkdirAll(d, 0o755) == nil {
 					out = append(out, d)
@@ -115,7 +131,13 @@ func DevToolchain(ctx context.Context, home, workDir string) []string {
 			out = append(out, writableDirs(strings.Fields(string(b)))...)
 		}
 	}
-	return out
+	var unique []string
+	for _, d := range out {
+		if !slices.Contains(unique, d) {
+			unique = append(unique, d)
+		}
+	}
+	return unique
 }
 
 func usesPackage(dir, name string) bool {
