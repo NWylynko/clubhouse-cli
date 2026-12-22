@@ -194,7 +194,8 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 			return err
 		}
 		mergerLog.Infof("merged %s into main (clean, no AI needed)", branch)
-		m.publishApplied(ctx, branch, intent, 0)
+		head, _ := c.Output(ctx, "rev-parse", "HEAD")
+		m.publishApplied(ctx, branch, intent, strings.TrimSpace(head), 0)
 		m.afterMainAdvanced()
 		return nil
 	}
@@ -213,7 +214,7 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 		branch, m.harnessName(), len(conflicted), strings.Join(conflicted, ", "))
 	m.States.Working(RoleMerger, fmt.Sprintf("%s resolving %d conflict(s) on %s",
 		m.harnessName(), len(conflicted), branch))
-	err = m.resolveInJob(ctx, branch, intent, strings.TrimSpace(mainSHA), strings.TrimSpace(tip))
+	pushed, err := m.resolveInJob(ctx, branch, intent, strings.TrimSpace(mainSHA), strings.TrimSpace(tip))
 	var why *refusal
 	switch {
 	case errors.Is(err, errMainMoved):
@@ -226,22 +227,22 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 	case err != nil:
 		return err
 	}
-	m.publishApplied(ctx, branch, intent, len(conflicted))
+	m.publishApplied(ctx, branch, intent, pushed, len(conflicted))
 	m.afterMainAdvanced()
 	return nil
 }
 
-func (m *Merger) resolveInJob(ctx context.Context, branch, intent, mainSHA, tip string) error {
+func (m *Merger) resolveInJob(ctx context.Context, branch, intent, mainSHA, tip string) (string, error) {
 	j, err := newJob(ctx, m.Host, m.ID, mergerLog)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer j.Close()
 	if err := j.checkout(ctx, mainSHA); err != nil {
-		return err
+		return "", err
 	}
 	if j.git.Run(ctx, "-c", "merge.conflictStyle=zdiff3", "merge", "--no-commit", tip) == nil {
-		return fmt.Errorf("%s merged cleanly in a fresh checkout but not in the conductor's own", branch)
+		return "", fmt.Errorf("%s merged cleanly in a fresh checkout but not in the conductor's own", branch)
 	}
 	conflicted := listConflicted(ctx, j.Dir)
 	m.HarnessCalls.Add(1)
@@ -249,14 +250,14 @@ func (m *Merger) resolveInJob(ctx context.Context, branch, intent, mainSHA, tip 
 	files, rerr := m.Resolve(rctx, j.Dir, branch, intent, conflicted)
 	cancel()
 	if rerr != nil {
-		return refused("%v", rerr)
+		return "", refused("%v", rerr)
 	}
 	if err := writeAll(j.Dir, files); err != nil {
-		return err
+		return "", err
 	}
 	extra, err := j.stage(ctx, conflicted)
 	if err != nil {
-		return err
+		return "", err
 	}
 	mergerLog.Infof("%s resolved %d file(s) on %s — committing to main", m.harnessName(), len(conflicted), branch)
 	msg := fmt.Sprintf("merge %s into main", branch)
@@ -267,7 +268,10 @@ func (m *Merger) resolveInJob(ctx context.Context, branch, intent, mainSHA, tip 
 	if intent != "" {
 		msg += "\n\nClub-Intent: " + intent
 	}
-	return j.commitAndPush(ctx, msg)
+	if err := j.commitAndPush(ctx, msg); err != nil {
+		return "", err
+	}
+	return j.rev(ctx, "HEAD")
 }
 
 func writeAll(dir string, files map[string]string) error {
@@ -475,13 +479,12 @@ func (m *Merger) publishRefused(ctx context.Context, r controlplane.MergeRefusal
 	m.Control.PublishEventBestEffort(ctx, m.PIN, controlplane.EventMergeRefused, r.Payload())
 }
 
-func (m *Merger) publishApplied(ctx context.Context, branch, intent string, conflicts int) {
+func (m *Merger) publishApplied(ctx context.Context, branch, intent, sha string, conflicts int) {
 	if m.Control == nil || m.PIN == "" {
 		return
 	}
-	sha, _ := sbGit.Output(ctx, m.Host.Bare, "rev-parse", "refs/heads/main")
 	m.Control.PublishEventBestEffort(ctx, m.PIN, controlplane.EventMergeApplied, map[string]any{
-		"branch": branch, "intent": intent, "sha": strings.TrimSpace(sha), "conflicts": conflicts,
+		"branch": branch, "intent": intent, "sha": sha, "conflicts": conflicts,
 	})
 }
 
