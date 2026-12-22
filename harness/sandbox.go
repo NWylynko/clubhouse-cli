@@ -99,6 +99,38 @@ func cacheEnv(cache string) []string {
 	}
 }
 
+var ErrNoSandbox = errors.New("the agent's own sandbox can't start here")
+
+type NoSandboxError struct {
+	Harness Name
+	Why     string
+}
+
+func (e *NoSandboxError) Error() string        { return string(e.Harness) + ": " + e.Why }
+func (e *NoSandboxError) Is(target error) bool { return target == ErrNoSandbox }
+
+func (c *Client) SandboxProblem(ctx context.Context, dir string) string {
+	switch c.Name {
+	case Claude, Codex:
+		if w := OutdatedWarning(ctx, c.Name, c.Bin); w != "" {
+			return w
+		}
+	}
+	switch c.Name {
+	case Claude, Grok:
+		if why, fix := hostSandbox(ctx, c.Name, runtime.GOOS, exec.LookPath); why != "" {
+			return why + ". To fix it, " + fix
+		}
+	case Codex:
+		if why := checkCodexSandbox(ctx, c.Name, c.Bin, dir, codexProfile(c.denyRead(dir))); why != "" {
+			return "Codex says: " + why
+		}
+	default:
+		return "club has no sandbox settings for " + string(c.Name)
+	}
+	return ""
+}
+
 func (c *Client) notice(msg string) {
 	if c.Notice != nil {
 		c.Notice(msg)
@@ -144,12 +176,18 @@ func (c *Client) claudeUnsandboxedArgs(prompt string) []string {
 	return append(args, prompt)
 }
 
-func (c *Client) claudeAgent(ctx context.Context, dir, prompt string, out io.Writer) error {
+func (c *Client) claudeAgent(ctx context.Context, dir, prompt string, out io.Writer, strict bool) error {
 	if w := OutdatedWarning(ctx, Claude, c.Bin); w != "" {
+		if strict {
+			return &NoSandboxError{Harness: Claude, Why: w}
+		}
 		c.notice(w)
 		return c.runAgent(ctx, dir, c.claudeUnsandboxedArgs(prompt), out, nil)
 	}
 	if why, fix := hostSandbox(ctx, Claude, runtime.GOOS, exec.LookPath); why != "" {
+		if strict {
+			return &NoSandboxError{Harness: Claude, Why: "Claude's sandbox can't start on this machine: " + why + ". To fix it, " + fix}
+		}
 		c.notice("Claude's sandbox can't start on this machine, so club's setup agent runs without a sandbox: " + why + ". To fix it, " + fix + ".")
 		return c.runAgent(ctx, dir, c.claudeUnsandboxedArgs(prompt), out, nil)
 	}
@@ -161,12 +199,18 @@ func (c *Client) claudeAgent(ctx context.Context, dir, prompt string, out io.Wri
 	}
 	if err != nil {
 		if why, ok := w.startupError("sandbox required but unavailable"); ok {
+			if strict {
+				return &NoSandboxError{Harness: Claude, Why: "Claude Code says: " + why}
+			}
 			c.notice("Claude's sandbox can't start on this machine, so club's setup agent runs without a sandbox. Claude Code says: " + why)
 			return c.runAgent(ctx, dir, c.claudeUnsandboxedArgs(prompt), out, nil)
 		}
 		return err
 	}
 	if why := w.sandboxBroke(); why != "" {
+		if strict {
+			return fmt.Errorf("Claude's sandbox stopped working partway through, so club stopped instead of going on without it. Claude Code said: %s. Run `club doctor` to see what's missing", why)
+		}
 		return fmt.Errorf("Claude's sandbox stopped working partway through setup, so club stopped instead of going on without it. Claude Code said: %s. Run `club doctor` to see what's missing; once it's fixed, setup tries again", why)
 	}
 	return nil
@@ -490,8 +534,11 @@ func (c *Client) codexArgs(head []string, prompt string) []string {
 	return append(args, prompt)
 }
 
-func (c *Client) codexAgent(ctx context.Context, dir, prompt string, out io.Writer) error {
+func (c *Client) codexAgent(ctx context.Context, dir, prompt string, out io.Writer, strict bool) error {
 	if w := OutdatedWarning(ctx, Codex, c.Bin); w != "" {
+		if strict {
+			return &NoSandboxError{Harness: Codex, Why: w}
+		}
 		c.notice(w)
 		return c.runAgent(ctx, dir, c.codexArgs([]string{"--sandbox", "workspace-write",
 			"-c", "sandbox_workspace_write.network_access=true", "-c", `approval_policy="never"`}, prompt), out, nil)
@@ -500,6 +547,9 @@ func (c *Client) codexAgent(ctx context.Context, dir, prompt string, out io.Writ
 	if why := checkCodexSandbox(ctx, c.Name, c.Bin, dir, profile); why != "" {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if strict {
+			return &NoSandboxError{Harness: Codex, Why: "Codex says: " + strings.TrimRight(why, ". ")}
 		}
 		c.notice("Codex's sandbox can't start on this machine, so club's setup agent runs without a sandbox. Codex says: " +
 			strings.TrimRight(why, ". ") + ". Once Codex can start its sandbox here, setup uses it again.")
@@ -519,8 +569,11 @@ func (c *Client) grokArgs(prompt string, sandboxed bool) []string {
 	return append(args, "-p", prompt)
 }
 
-func (c *Client) grokAgent(ctx context.Context, dir, prompt string, out io.Writer) error {
+func (c *Client) grokAgent(ctx context.Context, dir, prompt string, out io.Writer, strict bool) error {
 	if why, fix := hostSandbox(ctx, Grok, runtime.GOOS, exec.LookPath); why != "" {
+		if strict {
+			return &NoSandboxError{Harness: Grok, Why: "Grok's sandbox can't start on this machine: " + why + ". To fix it, " + fix}
+		}
 		c.notice("Grok's sandbox can't start on this machine, so club's setup agent runs without a sandbox: " + why + ". To fix it, " + fix + ".")
 		return c.runAgent(ctx, dir, c.grokArgs(prompt, false), out, nil)
 	}
@@ -538,6 +591,9 @@ func (c *Client) grokAgent(ctx context.Context, dir, prompt string, out io.Write
 		return err
 	}
 	if why, ok := w.startupError("could not enforce its deny list", "bwrap: "); ok {
+		if strict {
+			return &NoSandboxError{Harness: Grok, Why: "Grok says: " + why}
+		}
 		c.notice("Grok's sandbox can't start on this machine, so club's setup agent runs without a sandbox. Grok says: " + why)
 		return c.runAgent(ctx, dir, c.grokArgs(prompt, false), out, nil)
 	}
