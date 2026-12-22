@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -315,6 +316,7 @@ type Supervisor struct {
 	Logs      *LogBuffer
 	FixedPort int
 	Out       io.Writer
+	OnStart   func(sandboxed bool)
 
 	mu        sync.Mutex
 	cmd       *exec.Cmd
@@ -403,7 +405,8 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	s.waitingForPort = false
 	cctx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
-	args, env, note := InSandbox(cctx, s.WorkDir, expandPort(s.Command, port), WithPortEnv(os.Environ(), port))
+	command := expandPort(s.Command, port)
+	args, env, note := InSandbox(cctx, s.WorkDir, command, WithPortEnv(os.Environ(), port))
 	if note != "" {
 		s.Logs.WriteLine(StreamClub, PhaseDev, note)
 		if s.Out != nil {
@@ -426,6 +429,9 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	}
 	if cmd.Err != nil {
 		return fail(cmd.Err)
+	}
+	if s.OnStart != nil {
+		s.OnStart(!slices.Equal(args, command))
 	}
 	g, err := guardCommand(cmd, false)
 	if err != nil {

@@ -260,7 +260,7 @@ lists your branch as refused, it did not land: `+"`"+`club sync`+"`"+`, resolve,
   Scripts (Node fetch, Python, Go) use `+"`"+`club site --plain`+"`"+`, which needs no `+"`"+`*.localhost`+"`"+` DNS.
 - **`+"`"+`club dev`+"`"+`** runs *this branch*, unsynced work included, in the sandbox: use it instead of `+"`"+`npm run dev`+"`"+` and the like.
   Run it in the background; the URL is its line starting `+"`"+`http://`+"`"+`. If the sandbox blocks something the project needs,
-  never turn it off: tell the human (`+"`"+`club dev --sandbox off`+"`"+`) and carry on without it. If there is no dev command (a game,
+  never turn it off: tell the human (`+"`"+`club dev --sandbox off`+"`"+`) and carry on without the dev server. If there is no dev command (a game,
   a mobile app, a CLI), there is no site: check your work the way it normally runs (a local build, the simulator or the editor) and say what changed.
 
 ## Other commands

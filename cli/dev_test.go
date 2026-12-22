@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,7 +66,11 @@ while time.time() - start < 40:
         out += chunk
     if not sent and os.path.exists(sys.argv[-1]):
         time.sleep(0.5)
-        os.write(fd, b"\x03")
+        if os.environ.get("CLUB_TEST_HANGUP") == "1":
+            os.close(fd)
+            fd = os.open(os.devnull, os.O_RDONLY)
+        else:
+            os.write(fd, b"\x03")
         sent = True
     done, status = os.waitpid(pid, os.WNOHANG)
     if done:
@@ -76,6 +81,14 @@ sys.stdout.write(out.decode(errors="replace") + "\nstill running\n")
 `
 
 func TestCtrlCInATerminalStopsClubDevAndItsDevServer(t *testing.T) {
+	stopClubDevInATerminal(t, false)
+}
+
+func TestClosingTheTerminalStopsClubDevAndItsDevServer(t *testing.T) {
+	stopClubDevInATerminal(t, true)
+}
+
+func stopClubDevInATerminal(t *testing.T, hangup bool) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("no python3 to give the test a terminal")
@@ -99,12 +112,18 @@ func TestCtrlCInATerminalStopsClubDevAndItsDevServer(t *testing.T) {
 
 	cmd := exec.Command(python, "-I", "-c", ctrlCInPty, os.Args[0], "dev", "--pin", "ctc123", pidFile)
 	cmd.Env = append(os.Environ(), asClubEnv+"=1")
+	if hangup {
+		cmd.Env = append(cmd.Env, "CLUB_TEST_HANGUP=1")
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if !strings.Contains(string(out), "exit=0") {
-		t.Fatalf("Ctrl+C should stop club dev with exit 0:\n%s", out)
+		t.Fatalf("stopping club dev should exit 0:\n%s", out)
+	}
+	if !hangup && !strings.Contains(string(out), "without the sandbox, from your work tree") {
+		t.Fatalf("with CLUB_SANDBOX=off club dev should say it starts without the sandbox:\n%s", out)
 	}
 	b, err := os.ReadFile(pidFile)
 	if err != nil {
@@ -115,8 +134,54 @@ func TestCtrlCInATerminalStopsClubDevAndItsDevServer(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for syscall.Kill(pid, 0) == nil {
 		if time.Now().After(deadline) {
-			t.Fatalf("Ctrl+C stopped club dev but its dev server %d still runs:\n%s", pid, out)
+			t.Fatalf("club dev stopped but its dev server %d still runs:\n%s", pid, out)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+func TestClubDevInstallsOnlyWhenTheDependenciesChanged(t *testing.T) {
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(work, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	installs := func() int {
+		b, _ := os.ReadFile(filepath.Join(root, "count"))
+		return strings.Count(string(b), "x")
+	}
+	install := []string{"sh", "-c", `echo x >> ../count && echo '{"lockfileVersion":3}' > package-lock.json`}
+	start := func(want int, why string) {
+		t.Helper()
+		var out strings.Builder
+		if err := installForDev(context.Background(), &out, root, work, install); err != nil {
+			t.Fatal(err)
+		}
+		if got := installs(); got != want {
+			t.Fatalf("%s: %d installs, want %d\n%s", why, got, want, out.String())
+		}
+	}
+
+	write("package.json", `{"name":"app","scripts":{"dev":"vite"}}`)
+	start(1, "the first start")
+	start(1, "a start after an install that wrote the lockfile, with no node_modules and no dependencies")
+	write("package.json", `{"name":"app","dependencies":{"left-pad":"1.3.0"}}`)
+	start(2, "a dependency added to package.json by hand")
+	if err := os.MkdirAll(filepath.Join(work, "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write("package.json", "{\n  \"name\": \"app\",\n  \"version\": \"2.0.0\",\n  \"dependencies\": { \"left-pad\": \"1.3.0\" }\n}\n")
+	start(2, "package.json reformatted, with a new version but the same dependencies")
+	if err := os.RemoveAll(filepath.Join(work, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	start(3, "node_modules deleted")
+	write("package-lock.json", `{"lockfileVersion":3,"pulled":true}`)
+	start(4, "a lockfile changed by a pull")
 }

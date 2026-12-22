@@ -510,3 +510,17 @@ func DevCommand(ctx context.Context, clubHome, workDir string, argv, env []strin
 	}
 	return wrapped, env, ""
 }
+
+func DevNote(ctx context.Context, clubHome string) (sandboxed bool, note string) {
+	if Off() {
+		return false, ""
+	}
+	r := dev.report(ctx, Here(clubHome))
+	if r.Sandboxed() {
+		return true, ""
+	}
+	if dev.first(string(r.Case)) {
+		note = r.Summary()
+	}
+	return false, note
+}

@@ -78,8 +78,16 @@ func runDev(cmd *cobra.Command, _ []string) error {
 	}
 	install := runfile.Resolve(nil, declared.Install, func() []string { return devserver.DetectInstall(work) })
 
-	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(cmd.Context(), sigs...)
 	defer stop()
+
+	if _, note := sandbox.DevNote(ctx, session.Home()); note != "" {
+		fmt.Fprintln(out, "club: "+note)
+	}
 
 	if err := installForDev(ctx, out, paths.Root, work, install); err != nil {
 		if ctx.Err() != nil {
@@ -97,8 +105,14 @@ func runDev(cmd *cobra.Command, _ []string) error {
 	}
 	defer release()
 
-	fmt.Fprintf(out, "club: starting `%s` in the sandbox, from your work tree\n", devserver.CommandText(dev))
-	sup := &devserver.Supervisor{WorkDir: work, Command: dev, FixedPort: port, Out: out}
+	sup := &devserver.Supervisor{WorkDir: work, Command: dev, FixedPort: port, Out: out,
+		OnStart: func(sandboxed bool) {
+			where := "in the sandbox"
+			if !sandboxed {
+				where = "without the sandbox"
+			}
+			fmt.Fprintf(out, "club: starting `%s` %s, from your work tree\n", devserver.CommandText(dev), where)
+		}}
 	if err := sup.Start(ctx); err != nil {
 		return err
 	}
@@ -168,12 +182,11 @@ func installForDev(ctx context.Context, out io.Writer, root, work string, instal
 	}
 	defer unlock()
 	record := filepath.Join(root, "dev-install.json")
-	digest := devserver.DepsDigest(work, install)
 	var last devInstallRecord
 	if b, err := os.ReadFile(record); err == nil {
 		_ = json.Unmarshal(b, &last)
 	}
-	if last.Digest == digest && !devserver.DepsMissing(work) {
+	if last.Digest == devserver.DepsDigest(work, install) && !devserver.DepsMissing(work) {
 		return nil
 	}
 	fmt.Fprintf(out, "club: installing dependencies (%s)\n", devserver.CommandText(install))
@@ -183,7 +196,7 @@ func installForDev(ctx context.Context, out io.Writer, root, work string, instal
 		}
 		return fmt.Errorf("club dev: %w", err)
 	}
-	b, _ := json.Marshal(devInstallRecord{Digest: digest})
+	b, _ := json.Marshal(devInstallRecord{Digest: devserver.DepsDigest(work, install)})
 	return os.WriteFile(record, b, 0o644)
 }
 
