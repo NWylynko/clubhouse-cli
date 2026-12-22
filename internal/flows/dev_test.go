@@ -10,12 +10,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/internal/fakecontrol"
 )
 
@@ -125,12 +127,14 @@ func TestClubDevServesYourUnsyncedChangesAndLeavesTheSessionAlone(t *testing.T) 
 		t.Fatalf("club dev made %d control-plane calls", n)
 	}
 	after, _ := cp.Session(pin)
-	if fmt.Sprint(after.Endpoints) != fmt.Sprint(before.Endpoints) || fmt.Sprint(after.Leases) != fmt.Sprint(before.Leases) {
-		t.Fatalf("club dev changed the session:\nendpoints %v -> %v\nleases %v -> %v", before.Endpoints, after.Endpoints, before.Leases, after.Leases)
+	if b, a := sessionShape(before), sessionShape(after); a != b {
+		t.Fatalf("club dev changed the session:\n%s\n->\n%s", b, a)
 	}
-	for _, e := range after.Endpoints {
-		if strings.Contains(e.URL, strings.TrimPrefix(url, "http://localhost")) {
-			t.Fatalf("the session publishes club dev's port: %v", after.Endpoints)
+	for _, devPort := range []string{strings.TrimPrefix(url, "http://localhost:"), strings.TrimPrefix(url2, "http://localhost:")} {
+		for _, e := range after.Endpoints {
+			if strconv.Itoa(e.Port) == devPort || strings.HasSuffix(e.URL, ":"+devPort) {
+				t.Fatalf("the session publishes club dev's port %s: %v", devPort, after.Endpoints)
+			}
 		}
 	}
 
@@ -166,4 +170,16 @@ func TestClubDevOutsideASessionSaysWhatToDo(t *testing.T) {
 			t.Fatalf("club dev outside a session should say %q:\n%s", want, out)
 		}
 	}
+}
+
+func sessionShape(s controlplane.Session) string {
+	var lines []string
+	for kind, e := range s.Endpoints {
+		lines = append(lines, fmt.Sprintf("endpoint %s %s %s:%d %s %s", kind, e.URL, e.Host, e.Port, e.Source, e.Direct))
+	}
+	for svc, l := range s.Leases {
+		lines = append(lines, fmt.Sprintf("lease %s %s %s %s %d", svc, l.Owner, l.OwnerName, l.Machine, l.Generation))
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n")
 }
