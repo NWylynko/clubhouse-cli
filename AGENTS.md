@@ -66,6 +66,10 @@ Also here:
   It downloads packages, so no CI runs it. Every other test runs with
   `CLUB_SANDBOX=off` (testhome); the sandbox tests turn it back on with a fake
   registry or a local srt (`CLUB_TEST_SRT_PACKAGE`).
+- `scripts/check-agents.sh` — runs the merge, fix and setup agents for real on a
+  machine signed in to Claude Code, Codex or Grok (`conductor/real_*_test.go`),
+  printing PASS/FAIL/SKIP and timings per check. It makes model calls, so no CI
+  runs it.
 - `scripts/workflows_test.go` — the CI rules in [`SECURITY.md`](./SECURITY.md)
   § CI and release rules: actions pinned to a SHA, `permissions: {}` plus
   per-job grants, releases only on `v*` tags, the `workflows-reviewed` label
