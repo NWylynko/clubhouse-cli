@@ -151,20 +151,16 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 		})
 	}
 
-	src := e.Host.Bare
-	if e.Host.Remote != "" {
-		src = e.Host.Remote
-	}
-	tmp, err := os.MkdirTemp("", "clubhouse-watcher-*")
+	j, err := newJob(ctx, e.Host, e.ID, watcherLog)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp) //nolint:errcheck // best-effort removal of a temp path
-	if err := sbGit.Run(ctx, "", "clone", src, tmp); err != nil {
+	defer j.Close()
+	main, err := j.fetchMain(ctx)
+	if err != nil {
 		return err
 	}
-	c := &sbGit.Cmd{Dir: tmp, Env: e.ID.EnvVars()}
-	if err := c.Run(ctx, "checkout", "main"); err != nil {
+	if err := j.checkout(ctx, main); err != nil {
 		return err
 	}
 
@@ -175,7 +171,7 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 		watcherLog.Infof("dev-server error detected — %s generating a fix: %s", e.harnessName(), errLine)
 		e.States.Working(RoleErrorWatcher, e.harnessName()+" fixing: "+errLine)
 		defer e.States.Idle(RoleErrorWatcher)
-		p, body, ferr := e.Fix(ctx, chunk, readTree(tmp))
+		p, body, ferr := e.Fix(ctx, chunk, readTree(j.Dir))
 		if ferr != nil {
 			e.bank(now, fp, fromHealth)
 			watcherLog.Warnf("%s could not produce a fix: %v", e.harnessName(), ferr)
@@ -183,28 +179,39 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 		}
 		writePath, writeBody = p, body
 		commitMsg = "error-watcher: fix " + p
-		watcherLog.Infof("%s wrote a fix for %s — pushing to main", e.harnessName(), p)
 	} else {
 		watcherLog.Infof("dev-server error detected — no harness, writing marker file: %s", errLine)
 	}
 
-	if err := projectfs.WriteFile(tmp, writePath, []byte(writeBody)); err != nil {
+	if err := projectfs.WriteFile(j.Dir, writePath, []byte(writeBody)); err != nil {
 		e.bank(now, fp, fromHealth)
 		watcherLog.Warnf("%s's fix was not applied: %v", e.harnessName(), err)
 		return err
 	}
-	if err := c.Run(ctx, "add", writePath); err != nil {
-		return err
+	if _, err := j.stage(ctx, []string{writePath}); err != nil {
+		e.bank(now, fp, fromHealth)
+		watcherLog.Warnf("%s's fix was not applied: %v", e.harnessName(), err)
+		return nil
 	}
-	if err := c.Run(ctx, "diff", "--cached", "--quiet"); err == nil {
+	if err := guardStaged(ctx, j.Dir); err != nil {
+		e.bank(now, fp, fromHealth)
+		watcherLog.Warnf("%s's fix was not applied: %v", e.harnessName(), err)
+		return nil
+	}
+	if !j.changed(ctx) {
 		watcherLog.Infof("%s produced no change to %s — nothing to push", e.harnessName(), writePath)
 		e.bank(now, fp, fromHealth)
 		return nil
 	}
-	if err := c.Run(ctx, "commit", "-m", commitMsg); err != nil {
-		return err
+	if e.Fix != nil {
+		watcherLog.Infof("%s wrote a fix for %s — pushing to main", e.harnessName(), writePath)
 	}
-	if err := c.Run(ctx, "push", "origin", "main"); err != nil {
+	if err := j.commitAndPush(ctx, commitMsg); err != nil {
+		if errors.Is(err, errMainMoved) {
+			e.lastFix, e.pending = now, ""
+			watcherLog.Infof("main moved while the fix was being made and it no longer applies cleanly — the error is looked at again if it comes back")
+			return nil
+		}
 		return err
 	}
 	e.bank(now, fp, fromHealth)

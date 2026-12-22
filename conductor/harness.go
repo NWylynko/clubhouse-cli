@@ -19,7 +19,8 @@ const mergerSystem = `You are club's merger — one role-agent in a fleet that k
 
 Rules:
 - Bias STRONGLY toward the incoming change (the "theirs" side, between ======= and >>>>>>>) as the correct intent. Rearrange the surrounding existing code so the incoming change slots in and nothing breaks.
-- Never leave conflict markers (<<<<<<<, =======, >>>>>>>) in the output.
+- A section between ||||||| and ======= (when present) is the common ancestor both sides started from. Use it to see what each side changed.
+- Never leave conflict markers (<<<<<<<, |||||||, =======, >>>>>>>) in the output.
 - Keep the file syntactically valid and runnable.
 - Output ONLY the full resolved file contents. No commentary, no explanation, no markdown code fences.`
 
@@ -39,7 +40,9 @@ func HarnessResolver(c *harness.Client) ConflictResolver {
 				"Repo docs (direction of the project):\n%s\n\nThe change came from branch %q. The pushing agent's intent note:\n%s\n\nFile %q has git merge conflict markers. Resolve them and return the full file:\n\n%s",
 				docs, branch, orNone(intent), path, string(body),
 			)
-			resolved, err := c.Complete(ctx, mergerSystem, user)
+			cctx, cancel := textContext(ctx)
+			resolved, err := c.Complete(cctx, mergerSystem, user)
+			cancel()
 			if err != nil {
 				return nil, err
 			}
@@ -60,7 +63,9 @@ func HarnessFixer(c *harness.Client) Fixer {
 	}
 	return func(ctx context.Context, errLog string, files map[string]string) (string, string, error) {
 		user := fmt.Sprintf("Runtime error from the dev server logs:\n%s\n\nCurrent source files:\n%s", errLog, renderTree(files))
-		raw, err := c.Complete(ctx, fixSystem, user)
+		cctx, cancel := textContext(ctx)
+		raw, err := c.Complete(cctx, fixSystem, user)
+		cancel()
 		if err != nil {
 			return "", "", err
 		}

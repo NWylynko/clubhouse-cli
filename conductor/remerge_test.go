@@ -55,8 +55,12 @@ func TestResolvedMergeIsNotMergedAgainBeforeTheReplicaCatchesUp(t *testing.T) {
 	if strings.Contains(got, "clean, no AI needed") {
 		t.Errorf("a branch the harness resolved was reported as a clean merge:\n%s", got)
 	}
-	if n := len(events.of(controlplane.EventMergeApplied)); n != 1 {
-		t.Errorf("want one merge.applied event, got %d", n)
+	applied := events.of(controlplane.EventMergeApplied)
+	if n := len(applied); n != 1 {
+		t.Fatalf("want one merge.applied event, got %d", n)
+	}
+	if got, want := applied[0].Payload["sha"], f.mainSHA(t); got != want {
+		t.Errorf("merge.applied carries sha %v, want the merge commit %s", got, want)
 	}
 	if n := merger.HarnessCalls.Load(); n != 1 {
 		t.Errorf("want one harness call, got %d", n)
@@ -90,7 +94,11 @@ func TestCleanMergeIsReportedOnceBeforeTheReplicaCatchesUp(t *testing.T) {
 	if n := strings.Count(logs.String(), "merged client/bob into main (clean, no AI needed)"); n != 1 {
 		t.Errorf("want one clean-merge line, got %d:\n%s", n, logs.String())
 	}
-	if n := len(events.of(controlplane.EventMergeApplied)); n != 1 {
-		t.Errorf("want one merge.applied event, got %d", n)
+	applied := events.of(controlplane.EventMergeApplied)
+	if n := len(applied); n != 1 {
+		t.Fatalf("want one merge.applied event, got %d", n)
+	}
+	if got, want := applied[0].Payload["sha"], f.mainSHA(t); got != want {
+		t.Errorf("merge.applied carries sha %v, want the merge commit %s", got, want)
 	}
 }

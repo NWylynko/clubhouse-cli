@@ -501,8 +501,8 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	}
 	PublishAgents(ctx, client, pin, opt)
 	fleet := &conductor.Fleet{
-		Roles:    []conductor.Role{merger, watcher},
-		Detached: []conductor.Role{setup},
+		Roles:    []conductor.Role{merger},
+		Detached: []conductor.Role{setup, watcher},
 		After:    []conductor.Role{rt},
 	}
 
