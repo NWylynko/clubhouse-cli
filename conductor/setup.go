@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -19,6 +19,7 @@ import (
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/projectfs"
 	"github.com/nwylynko/clubhouse-cli/runtime"
 	"github.com/nwylynko/clubhouse-cli/syncengine"
 )
@@ -232,14 +233,11 @@ func (s *Setup) Tick(ctx context.Context) error {
 	if line := LeftForTeamLine(s.LeftForTeam); line != "" {
 		setupLog.Infof("%s", line)
 	}
-	if err := os.MkdirAll(filepath.Join(tmp, ".club"), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(tmp, filepath.FromSlash(runtime.SharedEnvPath)), []byte("PORT=3000\n"), 0o644); err != nil {
+	if err := projectfs.WriteFile(tmp, runtime.SharedEnvPath, []byte("PORT=3000\n")); err != nil {
 		return err
 	}
 	marker := fmt.Sprintf("%s by club's setup role from .club/brief.md\n", mode)
-	if err := os.WriteFile(filepath.Join(tmp, filepath.FromSlash(MarkerFile)), []byte(marker), 0o644); err != nil {
+	if err := projectfs.WriteFile(tmp, MarkerFile, []byte(marker)); err != nil {
 		return err
 	}
 	if err := c.Run(ctx, "add", runtime.SharedEnvPath, MarkerFile); err != nil {
@@ -303,14 +301,10 @@ func HasProject(ctx context.Context, work, pin string) bool {
 }
 
 func MarkSetUp(work, reason string) error {
-	path := filepath.Join(work, filepath.FromSlash(MarkerFile))
-	if _, err := os.Stat(path); err == nil {
+	if _, err := projectfs.ReadFile(work, MarkerFile); err == nil {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(path, []byte(reason+"\n"), 0o644)
+	return projectfs.WriteFile(work, MarkerFile, []byte(reason+"\n"))
 }
 
 func isClubArtifact(p string) bool {
@@ -343,10 +337,7 @@ func WriteBrief(ctx context.Context, host *canonical.Host, id sbGit.Identity, br
 	if err := c.Run(ctx, "checkout", "main"); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(tmp, ".club"), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(tmp, filepath.FromSlash(contracts.BriefFile)), []byte(brief+"\n"), 0o644); err != nil {
+	if err := projectfs.WriteFile(tmp, contracts.BriefFile, []byte(brief+"\n")); err != nil {
 		return err
 	}
 	if err := c.Run(ctx, "add", contracts.BriefFile); err != nil {
@@ -400,8 +391,10 @@ func WriteContracts(ctx context.Context, host *canonical.Host, id sbGit.Identity
 func IgnoreRules() []string { return syncengine.IgnoreRules() }
 
 func ensureIgnore(dir string) error {
-	path := filepath.Join(dir, ".gitignore")
-	existing, _ := os.ReadFile(path)
+	existing, err := projectfs.ReadFile(dir, ".gitignore")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	have := map[string]bool{}
 	for _, l := range strings.Split(string(existing), "\n") {
 		have[strings.TrimSpace(l)] = true
@@ -423,7 +416,7 @@ func ensureIgnore(dir string) error {
 		body += "\n"
 	}
 	body += "# club: never sync dependencies or build output\n" + strings.Join(add, "\n") + "\n"
-	return os.WriteFile(path, []byte(body), 0o644)
+	return projectfs.WriteFile(dir, ".gitignore", []byte(body))
 }
 
 func guardStaged(ctx context.Context, dir string) error {
@@ -487,6 +480,9 @@ func LeftForTeamLine(items []string) string {
 }
 
 func readLeftForTeam(path string) []string {
+	if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() {
+		return nil
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil

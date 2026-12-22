@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nwylynko/clubhouse-cli/contracts"
+	"github.com/nwylynko/clubhouse-cli/projectfs"
 )
 
 const privateDir = ".club"
@@ -52,6 +53,11 @@ func setAside(work string) (*heldFiles, error) {
 }
 
 func (h *heldFiles) restore(work string) ([]string, error) {
+	for _, rel := range []string{privateDir, incomingDir} {
+		if err := projectfs.Check(work, rel); err != nil {
+			return nil, err
+		}
+	}
 	if h.private {
 		dst := filepath.Join(work, privateDir)
 		if err := os.RemoveAll(dst); err != nil {
@@ -104,7 +110,7 @@ func (h *heldFiles) verify(work string) error {
 		if _, held := h.contracts[rel]; !held {
 			continue
 		}
-		body, err := os.ReadFile(filepath.Join(work, filepath.FromSlash(rel)))
+		body, err := projectfs.ReadFile(work, rel)
 		if err != nil {
 			return fmt.Errorf("%s went missing during the merge: %w", rel, err)
 		}
