@@ -104,6 +104,9 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 	}
 	defer host.Close(ctx)
 	brief := "a single-page static website with an index.html and a style.css, no build step"
+	if b := os.Getenv("CLUB_REAL_BRIEF"); b != "" {
+		brief = b
+	}
 	if err := conductor.WriteBrief(ctx, host, sbGit.SessionIdentity("host", pin), brief); err != nil {
 		t.Fatal(err)
 	}

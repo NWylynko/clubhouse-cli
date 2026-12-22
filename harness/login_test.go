@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -216,7 +217,7 @@ exit 0
 	data, _ := os.ReadFile(filepath.Join(dir, "env.seen"))
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := "HOME=" + home + " CFG=" + cfg
-	if len(lines) != 2 || lines[0] != want || lines[1] != want {
+	if len(lines) < 2 || slices.ContainsFunc(lines, func(l string) bool { return l != want }) {
 		t.Fatalf("login check and agent saw different environments, want both %q:\n%s", want, data)
 	}
 }

@@ -50,7 +50,7 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 	brainFor := func(role string) *harness.Client {
 		a, ok := agents[role]
 		if !ok || a.Harness == "" {
-			return withDir(spec.Fallback, spec.Host.Work)
+			return spec.Fallback
 		}
 		if !harness.IsAvailable(a.Harness) {
 			log.Warnf("the session runs %s with %s, which is not installed here — that role runs mechanically", role, a.Harness)
@@ -60,7 +60,7 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 			log.Warnf("the session runs %s with %s, which is not logged in here — that role runs mechanically", role, a.Harness)
 			return nil
 		}
-		return withDir(harness.Lookup(a.Harness, a.Model), spec.Host.Work)
+		return harness.Lookup(a.Harness, a.Model)
 	}
 
 	built := SessionFleet{Harnesses: map[string]string{}, States: &StateBoard{}, Mechanical: map[string]bool{}}

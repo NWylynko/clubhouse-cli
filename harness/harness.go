@@ -3,9 +3,12 @@ package harness
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -22,7 +25,9 @@ type Client struct {
 	Model string
 	Bin   string
 
-	Dir string
+	DenyRead []string
+
+	Notice func(string)
 
 	CompleteFn func(ctx context.Context, system, user string) (string, error)
 
@@ -33,8 +38,6 @@ type Client struct {
 	OnEvent func(Event)
 
 	RunAgent func(ctx context.Context, bin string, args []string, dir string, out io.Writer) error
-
-	Wrap func(bin string, args []string, dir string) (string, []string)
 }
 
 func Fake(fn func(ctx context.Context, system, user string) (string, error)) *Client {
@@ -160,32 +163,55 @@ func (c *Client) Complete(ctx context.Context, system, user string) (string, err
 	}
 	run := c.Run
 	if run == nil {
-		run = defaultRun
+		run = func(ctx context.Context, bin string, args []string, dir, stdin string) (string, error) {
+			return defaultRun(ctx, c.Name, bin, args, dir, stdin)
+		}
 	}
-	bin, args := c.command(args, c.Dir)
-	out, err := run(ctx, bin, args, c.Dir, stdin)
+	empty, err := os.MkdirTemp("", "club-agent-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(empty) //nolint:errcheck // best-effort removal of a temp path
+	if i := slices.Index(args, grokPromptFile); i >= 0 {
+		f, err := os.CreateTemp("", "club-prompt-*")
+		if err != nil {
+			return "", err
+		}
+		defer os.Remove(f.Name()) //nolint:errcheck // best-effort removal of a temp path
+		_, werr := f.WriteString(stdin)
+		if err := errors.Join(werr, f.Close()); err != nil {
+			return "", err
+		}
+		args[i], stdin = f.Name(), ""
+	}
+	out, err := run(ctx, c.Bin, args, empty, stdin)
 	if err != nil {
 		return "", c.explainFailure(ctx, err)
 	}
 	return strings.TrimSpace(out), nil
 }
 
+const grokPromptFile = "\x00prompt-file"
+
 func (c *Client) buildArgs(system, user string) (args []string, stdin string, err error) {
 	switch c.Name {
 	case Claude:
 		args = []string{
 			"-p",
+			"--tools", "",
+			"--disallowedTools", "mcp__*",
+			"--strict-mcp-config",
+			"--setting-sources", "",
 			"--output-format", "text",
 			"--system-prompt", system,
-			"--dangerously-skip-permissions",
 		}
 		if c.Model != "" {
 			args = append(args, "--model", c.Model)
 		}
-		args = append(args, user)
-		return args, "", nil
+		return args, user, nil
 	case Grok:
-		args = []string{"--no-auto-update", "--output-format", "plain", "--always-approve"}
+		args = []string{"--no-auto-update", "--output-format", "plain", "--always-approve", "--sandbox", "read-only",
+			"--tools", "", "--disable-web-search", "--no-subagents", "--no-memory"}
 		if c.Model != "" {
 			args = append(args, "--model", c.Model)
 		}
@@ -193,9 +219,9 @@ func (c *Client) buildArgs(system, user string) (args []string, stdin string, er
 		if system != "" {
 			prompt = system + "\n\n" + user
 		}
-		return append(args, "-p", prompt), "", nil
+		return append(args, "--prompt-file", grokPromptFile), prompt, nil
 	case Codex:
-		args = []string{"exec", "--skip-git-repo-check"}
+		args = []string{"exec", "--sandbox", "read-only", "-c", `approval_policy="never"`, "--skip-git-repo-check"}
 		if c.Model != "" {
 			args = append(args, "--model", c.Model)
 		}
@@ -216,16 +242,34 @@ func (c *Client) Agent(ctx context.Context, dir, prompt string, out io.Writer) e
 	if c.AgentFn != nil {
 		return c.AgentFn(ctx, dir, prompt, out)
 	}
-	args, err := c.agentArgs(prompt)
-	if err != nil {
-		return err
-	}
-	run := c.RunAgent
-	if run == nil {
-		run = defaultRunAgent
-	}
 	if out == nil {
 		out = io.Discard
+	}
+	switch c.Name {
+	case Claude:
+		return c.explainFailure(ctx, c.claudeAgent(ctx, dir, prompt, out))
+	case Grok:
+		return c.explainFailure(ctx, c.grokAgent(ctx, dir, prompt, out))
+	case Codex:
+		args := []string{"exec", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true",
+			"-c", `approval_policy="never"`, "--skip-git-repo-check"}
+		if c.Model != "" {
+			args = append(args, "--model", c.Model)
+		}
+		return c.explainFailure(ctx, c.runAgent(ctx, dir, append(args, prompt), out, nil))
+	case "fake":
+		return fmt.Errorf("harness fake client requires AgentFn")
+	default:
+		return fmt.Errorf("harness: unknown name %q", c.Name)
+	}
+}
+
+func (c *Client) runAgent(ctx context.Context, dir string, args []string, out io.Writer, raw io.Writer) error {
+	run := c.RunAgent
+	if run == nil {
+		run = func(ctx context.Context, bin string, args []string, dir string, out io.Writer) error {
+			return defaultRunAgent(ctx, c.Name, bin, args, dir, out)
+		}
 	}
 	dec := newStreamDecoder(c.Name, func(e Event) {
 		if c.OnEvent != nil {
@@ -233,46 +277,19 @@ func (c *Client) Agent(ctx context.Context, dir, prompt string, out io.Writer) e
 		}
 		_, _ = io.WriteString(out, e.Line()+"\n")
 	})
-	bin, args := c.command(args, dir)
-	err = run(ctx, bin, args, dir, dec)
+	var w io.Writer = dec
+	if raw != nil {
+		w = io.MultiWriter(dec, raw)
+	}
+	err := run(ctx, c.Bin, args, dir, w)
 	dec.Close()
-	return c.explainFailure(ctx, err)
+	return err
 }
 
-func (c *Client) command(args []string, dir string) (string, []string) {
-	if c.Wrap == nil {
-		return c.Bin, args
-	}
-	return c.Wrap(c.Bin, args, dir)
-}
-
-func (c *Client) agentArgs(prompt string) ([]string, error) {
-	var args []string
-	switch c.Name {
-	case Claude:
-		args = []string{"-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"}
-	case Codex:
-		args = []string{"exec", "--sandbox", "workspace-write", "-c", `approval_policy="never"`, "--skip-git-repo-check"}
-	case Grok:
-		args = []string{"--no-auto-update", "--output-format", "stream-json", "--always-approve"}
-		if c.Model != "" {
-			args = append(args, "--model", c.Model)
-		}
-		return append(args, "-p", prompt), nil
-	case "fake":
-		return nil, fmt.Errorf("harness fake client requires AgentFn")
-	default:
-		return nil, fmt.Errorf("harness: unknown name %q", c.Name)
-	}
-	if c.Model != "" {
-		args = append(args, "--model", c.Model)
-	}
-	return append(args, prompt), nil
-}
-
-func defaultRunAgent(ctx context.Context, bin string, args []string, dir string, out io.Writer) error {
+func defaultRunAgent(ctx context.Context, n Name, bin string, args []string, dir string, out io.Writer) error {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
+	cmd.Env = append(AgentEnv(n, os.Environ()), cacheEnv(agentCache())...)
 	cmd.Stdout = out
 	cmd.Stderr = out
 	if err := cmd.Run(); err != nil {
@@ -281,9 +298,10 @@ func defaultRunAgent(ctx context.Context, bin string, args []string, dir string,
 	return nil
 }
 
-func defaultRun(ctx context.Context, bin string, args []string, dir, stdin string) (string, error) {
+func defaultRun(ctx context.Context, n Name, bin string, args []string, dir, stdin string) (string, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
+	cmd.Env = AgentEnv(n, os.Environ())
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
