@@ -63,7 +63,7 @@ fi ;;
 	exit 1
 fi
 if [ -n "$FAKE_REFUSE" ]; then
-	echo '{"type":"user","message":{"content":[{"type":"tool_result","content":"Sandbox is required but failed to initialize: bwrap: setting up uid map: Permission denied"}]}}'
+	echo '{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"Sandbox is required but failed to initialize: bwrap: setting up uid map: Permission denied"}]}}'
 	exit 0
 fi ;;
 esac
@@ -97,6 +97,15 @@ func newFakeWorld(t *testing.T, name string) fakeWorld {
 	if err := os.WriteFile(w.bin, []byte(fakeAgent), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	for name, body := range map[string]string{
+		"bwrap": "#!/bin/sh\nif [ -n \"$FAKE_NO_USERNS\" ]; then echo 'bwrap: No permissions to create a new namespace' >&2; exit 1; fi\nexit 0\n",
+		"socat": "#!/bin/sh\nexit 0\n",
+	} {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(w.bin), name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", filepath.Dir(w.bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", w.home)
 	t.Setenv("CLUB_HOME", w.clubHome)
 	t.Setenv("FAKE_LOG", w.log)
@@ -410,17 +419,41 @@ func TestGrokSetupPutsTheProjectBackWhenTheRunFails(t *testing.T) {
 	}
 }
 
-func TestASandboxThatFailsMidRunRunsSetupAsBeforeAndSaysWhyOnce(t *testing.T) {
+func TestASandboxThatFailsMidRunFailsSetupInsteadOfRerunning(t *testing.T) {
 	w := newFakeWorld(t, "claude")
 	t.Setenv("FAKE_REFUSE", "1")
-	lines := logLines(t)
-	scaffoldOnce(t, &harness.Client{Name: harness.Claude, Bin: w.bin}, t.TempDir())
-	runs := w.runs(t)
-	if len(runs) != 2 || !slices.Contains(runs[0].args, "--dangerously-skip-permissions") && !slices.Contains(runs[1].args, "--dangerously-skip-permissions") {
-		t.Fatalf("want a sandboxed try and then a plain run, got %d runs", len(runs))
+	err := conductor.HarnessScaffolder(&harness.Client{Name: harness.Claude, Bin: w.bin})(context.Background(), t.TempDir(), "x", nil)
+	if err == nil || !strings.Contains(err.Error(), "stopped working partway through setup") {
+		t.Fatalf("want setup to fail with a plain reason, got %v", err)
 	}
-	if n := setupWarnings(lines(), "setting up uid map"); n != 1 {
-		t.Fatalf("want the reason once, got %d: %v", n, lines())
+	if runs := w.runs(t); len(runs) != 1 {
+		t.Fatalf("a sandbox that broke mid-run must not be rerun: %d runs", len(runs))
+	}
+}
+
+func TestNoUserNamespacesMeansSetupRunsWithoutTheSandboxDecidedUpFront(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the namespace check is Linux-only")
+	}
+	for _, name := range []string{"claude", "grok"} {
+		w := newFakeWorld(t, name)
+		t.Setenv("FAKE_NO_USERNS", "1")
+		lines := logLines(t)
+		c := &harness.Client{Name: harness.Name(name), Bin: w.bin}
+		scaffoldOnce(t, c, t.TempDir())
+		scaffoldOnce(t, c, t.TempDir())
+		runs := w.runs(t)
+		if len(runs) != 2 {
+			t.Fatalf("%s: want one unsandboxed run per setup, got %d", name, len(runs))
+		}
+		for _, r := range runs {
+			if r.has("--settings", "") || r.has("--sandbox", "") {
+				t.Fatalf("%s ran sandboxed after the check failed: %q", name, r.args)
+			}
+		}
+		if n := setupWarnings(lines(), "allow unprivileged user namespaces"); n != 1 {
+			t.Fatalf("%s: want the reason once, got %d: %v", name, n, lines())
+		}
 	}
 }
 

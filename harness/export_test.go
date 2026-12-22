@@ -11,7 +11,17 @@ func StubVersion(v string) (restore func()) {
 	return func() { probeVersion = prev }
 }
 
-var SandboxUnavailable = sandboxUnavailable
+func StubHostSandbox(why, fix string) (restore func()) {
+	prev := hostSandbox
+	hostSandbox = func(context.Context, Name, string, func(string) (string, error)) (string, string) { return why, fix }
+	return func() { hostSandbox = prev }
+}
+
+func StubUserNamespace(problem string) (restore func()) {
+	prev := probeUserNamespace
+	probeUserNamespace = func(context.Context, string) string { return problem }
+	return func() { probeUserNamespace = prev }
+}
 
 func StubCodexSandbox(why string) (restore func()) {
 	prev := checkCodexSandbox

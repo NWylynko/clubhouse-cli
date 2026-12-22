@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,12 +36,44 @@ func (c *Client) denyRead(project string) []string {
 			paths = append(paths, filepath.Join(home, filepath.FromSlash(rel)))
 		}
 	}
+	paths = append(paths, c.agentDeny(home)...)
 	paths = append(paths, c.DenyRead...)
 	var out []string
 	for _, p := range paths {
 		if p != "" && !within(project, p) {
 			out = append(out, p)
 		}
+	}
+	return out
+}
+
+func claudeConfigDirs(home string) []string {
+	var dirs []string
+	if home != "" {
+		dirs = append(dirs, filepath.Join(home, ".claude"))
+	}
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		dirs = append(dirs, d)
+	}
+	return dirs
+}
+
+func (c *Client) agentDeny(home string) []string {
+	var out []string
+	grokHome := ""
+	if home != "" {
+		grokHome = filepath.Join(home, ".grok")
+	}
+	switch c.Name {
+	case Claude:
+		for _, d := range claudeConfigDirs(home) {
+			out = append(out, filepath.Join(d, ".credentials.json"))
+		}
+		out = append(out, grokHome)
+	case Codex:
+		out = append(append(out, claudeConfigDirs(home)...), grokHome)
+	case Grok:
+		out = append(out, claudeConfigDirs(home)...)
 	}
 	return out
 }
@@ -115,62 +149,196 @@ func (c *Client) claudeAgent(ctx context.Context, dir, prompt string, out io.Wri
 		c.notice(fmt.Sprintf("Claude Code %s is too old for club to run its setup agent in Claude's sandbox, so setup runs without one. Run `claude update` to fix this.", v))
 		return c.runAgent(ctx, dir, c.claudeUnsandboxedArgs(prompt), out, nil)
 	}
-	tail := &tailBuffer{max: 64 << 10}
-	err := c.runAgent(ctx, dir, c.claudeSandboxedArgs(dir, prompt), out, tail)
+	if why, fix := hostSandbox(ctx, Claude, runtime.GOOS, exec.LookPath); why != "" {
+		c.notice("Claude's sandbox can't start on this machine, so club's setup agent runs without a sandbox: " + why + ". To fix it, " + fix + ".")
+		return c.runAgent(ctx, dir, c.claudeUnsandboxedArgs(prompt), out, nil)
+	}
+	w := &startWatch{name: Claude}
+	err := c.runAgent(ctx, dir, c.claudeSandboxedArgs(dir, prompt), out, w)
+	w.flush()
 	if ctx.Err() != nil {
 		return err
 	}
-	if why := sandboxUnavailable(tail.String()); why != "" {
-		c.notice("Claude's sandbox can't start on this machine, so club's setup agent runs without it. Claude Code says: " + why)
-		return c.runAgent(ctx, dir, c.claudeUnsandboxedArgs(prompt), out, nil)
+	if err != nil {
+		if why, ok := w.startupError("sandbox required but unavailable"); ok {
+			c.notice("Claude's sandbox can't start on this machine, so club's setup agent runs without a sandbox. Claude Code says: " + why)
+			return c.runAgent(ctx, dir, c.claudeUnsandboxedArgs(prompt), out, nil)
+		}
+		return err
 	}
-	return err
+	if why := w.sandboxBroke(); why != "" {
+		return fmt.Errorf("Claude's sandbox stopped working partway through setup, so club stopped instead of going on without it. Claude Code said: %s. Run `club doctor` to see what's missing; once it's fixed, setup tries again", why)
+	}
+	return nil
 }
 
-func sandboxUnavailable(output string) string {
-	markers := []string{"sandbox required but unavailable"}
-	if i := strings.Index(output, "Sandbox is required"); i >= 0 {
-		output = output[i:]
-		markers = append(markers, "failed to initialize:", "stopped being available in this session:", "Sandbox is required")
-	}
-	for _, marker := range markers {
-		i := strings.Index(output, marker)
+// startWatch reads an agent's raw output. Until the agent's first model
+// turn or tool call it keeps the plain (non-JSON) lines it printed; those
+// are the only place a startup error is looked for.
+type startWatch struct {
+	mu      sync.Mutex
+	name    Name
+	partial []byte
+	started bool
+	early   []string
+	broke   string
+}
+
+func (w *startWatch) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.partial = append(w.partial, p...)
+	for {
+		i := bytes.IndexByte(w.partial, '\n')
 		if i < 0 {
-			continue
+			break
 		}
-		why := output[i+len(marker):]
-		if end := strings.IndexAny(why, "\n\""); end >= 0 {
-			why = why[:end]
-		}
-		why = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(why), ":"), `\n`))
-		if why == "" {
-			return "it gave no reason"
-		}
-		return why
+		w.line(string(w.partial[:i]))
+		w.partial = w.partial[i+1:]
 	}
-	return ""
-}
-
-type tailBuffer struct {
-	mu  sync.Mutex
-	max int
-	b   []byte
-}
-
-func (t *tailBuffer) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.b = append(t.b, p...)
-	if len(t.b) > t.max {
-		t.b = t.b[len(t.b)-t.max:]
+	if len(w.partial) > 1<<20 {
+		w.partial = w.partial[:0]
 	}
 	return len(p), nil
 }
 
-func (t *tailBuffer) String() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return string(t.b)
+func (w *startWatch) flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.line(string(w.partial))
+	w.partial = nil
+}
+
+type watchFrame struct {
+	Type    string `json:"type"`
+	Message struct {
+		Content []struct {
+			Type    string          `json:"type"`
+			IsError bool            `json:"is_error"`
+			Content json.RawMessage `json:"content"`
+		} `json:"content"`
+	} `json:"message"`
+}
+
+func (w *startWatch) line(s string) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return
+	}
+	var f watchFrame
+	if strings.HasPrefix(s, "{") && json.Unmarshal([]byte(s), &f) == nil {
+		switch f.Type {
+		case "assistant", "user", "result", "tool_call", "thinking":
+			w.started = true
+		}
+		if w.name == Claude && f.Type == "user" && w.broke == "" {
+			for _, b := range f.Message.Content {
+				if b.Type != "tool_result" || !b.IsError {
+					continue
+				}
+				if t := toolResultText(b.Content); strings.HasPrefix(t, "Sandbox is required but ") {
+					w.broke = firstLine(strings.TrimPrefix(t, "Sandbox is required but "))
+				}
+			}
+		}
+		return
+	}
+	if !w.started && len(w.early) < 100 {
+		w.early = append(w.early, s)
+	}
+}
+
+func toolResultText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return strings.TrimSpace(s)
+	}
+	var parts []struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &parts) == nil && len(parts) > 0 {
+		return strings.TrimSpace(parts[0].Text)
+	}
+	return ""
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if len(s) > 300 {
+		s = s[:300]
+	}
+	return strings.TrimSpace(s)
+}
+
+// startupError looks for a marker only in what the agent printed before it
+// started working, and only as plain text. That whole line is the reason.
+func (w *startWatch) startupError(markers ...string) (string, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.started {
+		return "", false
+	}
+	for _, l := range w.early {
+		for _, m := range markers {
+			if strings.Contains(l, m) {
+				return firstLine(l), true
+			}
+		}
+	}
+	return "", false
+}
+
+func (w *startWatch) sandboxBroke() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.broke
+}
+
+// hostSandbox is the up-front check that decides whether an agent's own
+// sandbox can start here. club doctor uses the same check.
+var hostSandbox = func(ctx context.Context, n Name, goos string, lookPath func(string) (string, error)) (why, fix string) {
+	if goos != "linux" {
+		return "", ""
+	}
+	need := []string{"bwrap"}
+	if n == Claude {
+		need = append(need, "socat")
+	}
+	var missing []string
+	for _, bin := range need {
+		if _, err := lookPath(bin); err != nil {
+			missing = append(missing, bin)
+		}
+	}
+	if len(missing) > 0 {
+		if n == Claude {
+			return "it needs bubblewrap and socat, and " + strings.Join(missing, " and ") + " isn't installed",
+				"install them (for example `sudo apt install bubblewrap socat`)"
+		}
+		return "it needs bubblewrap, which isn't installed", "install it (for example `sudo apt install bubblewrap`)"
+	}
+	bwrap, _ := lookPath("bwrap")
+	if e := probeUserNamespace(ctx, bwrap); e != "" {
+		return "bubblewrap can't create a user namespace here (" + e + ")",
+			"allow unprivileged user namespaces on this machine"
+	}
+	return "", ""
+}
+
+var probeUserNamespace = func(ctx context.Context, bwrap string) string {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bwrap, "--ro-bind", "/", "/", "--unshare-user", "true").CombinedOutput()
+	if err == nil {
+		return ""
+	}
+	if l := firstLine(string(out)); l != "" {
+		return l
+	}
+	return err.Error()
 }
 
 var (
@@ -315,38 +483,28 @@ func (c *Client) grokArgs(prompt string, sandboxed bool) []string {
 }
 
 func (c *Client) grokAgent(ctx context.Context, dir, prompt string, out io.Writer) error {
+	if why, fix := hostSandbox(ctx, Grok, runtime.GOOS, exec.LookPath); why != "" {
+		c.notice("Grok's sandbox can't start on this machine, so club's setup agent runs without a sandbox: " + why + ". To fix it, " + fix + ".")
+		return c.runAgent(ctx, dir, c.grokArgs(prompt, false), out, nil)
+	}
 	restore, err := grokProfile(dir, c.denyRead(dir))
 	if err != nil {
 		return err
 	}
-	tail := &tailBuffer{max: 64 << 10}
-	err = c.runAgent(ctx, dir, c.grokArgs(prompt, true), out, tail)
+	w := &startWatch{name: Grok}
+	err = c.runAgent(ctx, dir, c.grokArgs(prompt, true), out, w)
+	w.flush()
 	if rerr := restore(); rerr != nil {
 		return errors.Join(err, rerr)
 	}
 	if err == nil || ctx.Err() != nil {
 		return err
 	}
-	if why := grokSandboxUnavailable(tail.String()); why != "" {
-		c.notice("Grok's sandbox can't start on this machine, so club's setup agent runs without it. Grok says: " + why)
+	if why, ok := w.startupError("could not enforce its deny list", "bwrap: "); ok {
+		c.notice("Grok's sandbox can't start on this machine, so club's setup agent runs without a sandbox. Grok says: " + why)
 		return c.runAgent(ctx, dir, c.grokArgs(prompt, false), out, nil)
 	}
 	return err
-}
-
-func grokSandboxUnavailable(output string) string {
-	for _, marker := range []string{"could not enforce its deny list", "bwrap: "} {
-		i := strings.Index(output, marker)
-		if i < 0 {
-			continue
-		}
-		why := output[i:]
-		if end := strings.IndexAny(why, "\n\""); end >= 0 {
-			why = why[:end]
-		}
-		return strings.TrimSpace(why)
-	}
-	return ""
 }
 
 const (
@@ -398,16 +556,8 @@ func SetupSandbox(ctx context.Context, n Name, goos string, lookPath func(string
 		if v := toolVersion(ctx, c.Bin); v != "" && versionBefore(v, MinSandboxedClaude) {
 			return fmt.Sprintf("the setup agent runs without a sandbox: Claude Code %s is too old for one.\nfix: run `claude update`", v)
 		}
-		if goos == "linux" {
-			var missing []string
-			for _, bin := range []string{"bwrap", "socat"} {
-				if _, err := lookPath(bin); err != nil {
-					missing = append(missing, bin)
-				}
-			}
-			if len(missing) > 0 {
-				return "the setup agent runs without a sandbox: Claude's sandbox needs bubblewrap and socat.\nfix: install them (for example `sudo apt install bubblewrap socat`)"
-			}
+		if why, fix := hostSandbox(ctx, Claude, goos, lookPath); why != "" {
+			return "the setup agent runs without a sandbox: Claude's sandbox can't start here: " + why + ".\nfix: " + fix
 		}
 		return "the setup agent runs in Claude Code's own sandbox; the merge and fix agents run with no tools"
 	case Codex:
@@ -419,6 +569,9 @@ func SetupSandbox(ctx context.Context, n Name, goos string, lookPath func(string
 		}
 		return "the setup agent runs in Codex's own sandbox; the merge and fix agents run read-only"
 	case Grok:
+		if why, fix := hostSandbox(ctx, Grok, goos, lookPath); why != "" {
+			return "the setup agent runs without a sandbox: Grok's sandbox can't start here: " + why + ".\nfix: " + fix
+		}
 		return "the setup agent runs in Grok's own sandbox; the merge and fix agents run read-only"
 	}
 	return ""

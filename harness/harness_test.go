@@ -64,6 +64,7 @@ func TestAgentArgvPerHarnessRunsInTheGivenDirectory(t *testing.T) {
 		t.Run(string(name), func(t *testing.T) {
 			defer harness.StubVersion("2.1.352")()
 			defer harness.StubCodexSandbox("")()
+			defer harness.StubHostSandbox("", "")()
 			c := &harness.Client{Name: name, Bin: string(name)}
 			var sawArgs []string
 			var sawDir string
