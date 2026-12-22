@@ -2,19 +2,14 @@ package conductor
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/projectfs"
 )
 
 func writeFileOS(root, rel, body string) error {
-	path := filepath.Join(root, rel)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(path, []byte(body), 0o644)
+	return projectfs.WriteFile(root, rel, []byte(body))
 }
 
 func conflictMarkerFiles(ctx context.Context, dir string) []string {

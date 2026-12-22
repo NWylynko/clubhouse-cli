@@ -14,6 +14,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/projectfs"
 )
 
 var watcherLog = logx.New("watcher")
@@ -187,11 +188,9 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 		watcherLog.Infof("dev-server error detected — no harness, writing marker file: %s", errLine)
 	}
 
-	dst := filepath.Join(tmp, writePath)
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(dst, []byte(writeBody), 0o644); err != nil {
+	if err := projectfs.WriteFile(tmp, writePath, []byte(writeBody)); err != nil {
+		e.bank(now, fp, fromHealth)
+		watcherLog.Warnf("%s's fix was not applied: %v", e.harnessName(), err)
 		return err
 	}
 	if err := c.Run(ctx, "add", writePath); err != nil {
@@ -330,16 +329,19 @@ func readTree(root string) map[string]string {
 			}
 			return nil
 		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
 		info, err := d.Info()
 		if err != nil || info.Size() > 64*1024 {
 			return nil
 		}
-		data, err := os.ReadFile(p)
-		if err != nil || !utf8Text(data) {
-			return nil
-		}
 		rel, err := filepath.Rel(root, p)
 		if err != nil {
+			return nil
+		}
+		data, err := projectfs.ReadFile(root, rel)
+		if err != nil || !utf8Text(data) {
 			return nil
 		}
 		out[rel] = string(data)

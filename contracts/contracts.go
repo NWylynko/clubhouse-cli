@@ -1,10 +1,14 @@
 package contracts
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/nwylynko/clubhouse-cli/projectfs"
 )
 
 const BriefFile = ".club/brief.md"
@@ -29,7 +33,7 @@ func Requires(rel string) string {
 }
 
 func readBrief(workDir string) string {
-	b, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(BriefFile)))
+	b, err := projectfs.ReadFile(workDir, BriefFile)
 	if err != nil {
 		return ""
 	}
@@ -78,15 +82,11 @@ session. Read it before you touch anything.
 `, pin)
 
 	for rel, body := range map[string]string{Files[0]: agents, Files[1]: claude} {
-		path := filepath.Join(workDir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		existing, err := projectfs.ReadFile(workDir, rel)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		existing, err := os.ReadFile(path)
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		if err := os.WriteFile(path, []byte(Merge(string(existing), body)), 0o644); err != nil {
+		if err := projectfs.WriteFile(workDir, rel, []byte(Merge(string(existing), body))); err != nil {
 			return err
 		}
 	}
@@ -144,8 +144,8 @@ func Merge(existing, body string) string {
 func removeLegacy(workDir string) error {
 	for _, rel := range Legacy {
 		path := filepath.Join(workDir, filepath.FromSlash(rel))
-		if err := os.Remove(path); err != nil {
-			if !os.IsNotExist(err) {
+		if err := projectfs.Remove(workDir, rel); err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("remove the superseded contract %s: %w", rel, err)
 			}
 			continue

@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/nwylynko/clubhouse-cli/contracts"
 	"github.com/nwylynko/clubhouse-cli/harness"
+	"github.com/nwylynko/clubhouse-cli/projectfs"
 )
 
 var docFiles = []string{"README.md", "AGENTS.md", "CLAUDE.md", "MASTERPLAN.md", contracts.BriefFile}
@@ -33,7 +33,7 @@ func HarnessResolver(c *harness.Client) ConflictResolver {
 		docs := readDocs(workDir)
 		out := make(map[string]string, len(conflicted))
 		for _, path := range conflicted {
-			body, err := os.ReadFile(filepath.Join(workDir, path))
+			body, err := projectfs.ReadFile(workDir, path)
 			if err != nil {
 				return nil, err
 			}
@@ -135,7 +135,7 @@ func withDir(c *harness.Client, dir string) *harness.Client {
 func readDocs(workDir string) string {
 	var b strings.Builder
 	for _, name := range docFiles {
-		if data, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(name))); err == nil {
+		if data, err := projectfs.ReadFile(workDir, filepath.FromSlash(name)); err == nil {
 			fmt.Fprintf(&b, "== %s ==\n%s\n", name, string(data))
 		}
 	}
