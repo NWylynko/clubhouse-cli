@@ -2,8 +2,6 @@ package sandbox_test
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/nwylynko/clubhouse-cli/sandbox"
@@ -11,27 +9,25 @@ import (
 
 func TestWhetherClubInstallsSrt(t *testing.T) {
 	cases := []struct {
-		name        string
-		env, flag   string
-		remembered  sandbox.Choice
-		interactive bool
-		want        sandbox.Decision
+		name       string
+		env, flag  string
+		remembered sandbox.Choice
+		want       sandbox.Decision
 	}{
-		{"interactive, never asked: ask", "", "", sandbox.NoChoice, true, sandbox.Ask},
-		{"scripted, never asked: skip", "", "", sandbox.NoChoice, false, sandbox.Skip},
-		{"scripted with CLUB_SANDBOX=install", "install", "", sandbox.NoChoice, false, sandbox.InstallNow},
-		{"scripted with --sandbox install", "", "install", sandbox.NoChoice, false, sandbox.InstallNow},
-		{"scripted, said yes before on this machine", "", "", sandbox.ChoseInstall, false, sandbox.InstallNow},
-		{"interactive, said no before on this machine", "", "", sandbox.ChoseOff, true, sandbox.Skip},
-		{"--sandbox off beats a remembered yes", "", "off", sandbox.ChoseInstall, true, sandbox.Skip},
-		{"CLUB_SANDBOX=off beats everything", "off", "install", sandbox.ChoseInstall, true, sandbox.Skip},
-		{"CLUB_SANDBOX=OFF in capitals too", "OFF", "", sandbox.NoChoice, true, sandbox.Skip},
+		{"never asked: install", "", "", sandbox.NoChoice, sandbox.InstallNow},
+		{"CLUB_SANDBOX=install", "install", "", sandbox.NoChoice, sandbox.InstallNow},
+		{"--sandbox install", "", "install", sandbox.NoChoice, sandbox.InstallNow},
+		{"said yes before on this machine", "", "", sandbox.ChoseInstall, sandbox.InstallNow},
+		{"said no before on this machine", "", "", sandbox.ChoseOff, sandbox.Skip},
+		{"--sandbox install beats a remembered no", "", "install", sandbox.ChoseOff, sandbox.InstallNow},
+		{"--sandbox off beats a remembered yes", "", "off", sandbox.ChoseInstall, sandbox.Skip},
+		{"CLUB_SANDBOX=off beats everything", "off", "install", sandbox.ChoseInstall, sandbox.Skip},
+		{"CLUB_SANDBOX=OFF in capitals too", "OFF", "", sandbox.NoChoice, sandbox.Skip},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := sandbox.Decide(c.env, c.flag, c.remembered, c.interactive); got != c.want {
-				t.Fatalf("Decide(env=%q, flag=%q, remembered=%q, interactive=%v) = %v, want %v",
-					c.env, c.flag, c.remembered, c.interactive, got, c.want)
+			if got := sandbox.Decide(c.env, c.flag, c.remembered); got != c.want {
+				t.Fatalf("Decide(env=%q, flag=%q, remembered=%q) = %v, want %v", c.env, c.flag, c.remembered, got, c.want)
 			}
 		})
 	}
@@ -59,17 +55,22 @@ func TestTheChoiceIsRememberedPerMachine(t *testing.T) {
 	}
 }
 
-func TestOnlyLinuxWithNodeIsOfferedTheInstall(t *testing.T) {
+func TestLinuxAndMacOSWithNodeAreOfferedTheInstall(t *testing.T) {
 	ok := linuxThatCanSandbox()
 	if offer, r := sandbox.Offer(context.Background(), ok.machine()); !offer {
 		t.Fatalf("Linux with Node 22.12 should be offered the install: %+v", r)
 	}
+	mac := linuxThatCanSandbox()
+	mac.goos = "darwin"
+	if offer, r := sandbox.Offer(context.Background(), mac.machine()); !offer {
+		t.Fatalf("macOS with Node 22.12 should be offered the install: %+v", r)
+	}
 	for name, set := range map[string]func(*fakeMachine){
-		"windows":  func(f *fakeMachine) { f.goos = "windows" },
-		"macOS":    func(f *fakeMachine) { f.goos = "darwin" },
-		"off":      func(f *fakeMachine) { f.env["CLUB_SANDBOX"] = "off" },
-		"no node":  func(f *fakeMachine) { f.missing["node"] = true },
-		"old node": func(f *fakeMachine) { f.node = "v20.1.0\n" },
+		"windows":   func(f *fakeMachine) { f.goos = "windows" },
+		"container": func(f *fakeMachine) { f.files["/.dockerenv"] = "" },
+		"off":       func(f *fakeMachine) { f.env["CLUB_SANDBOX"] = "off" },
+		"no node":   func(f *fakeMachine) { f.missing["node"] = true },
+		"old node":  func(f *fakeMachine) { f.node = "v20.1.0\n" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := linuxThatCanSandbox()
@@ -82,50 +83,5 @@ func TestOnlyLinuxWithNodeIsOfferedTheInstall(t *testing.T) {
 				t.Fatalf("%s: want the reason it isn't offered, got %+v", name, r)
 			}
 		})
-	}
-}
-
-func TestTheBackstopInstallsOnlyWhereTheMachineSaidYes(t *testing.T) {
-	newFakeSrt(t, "exit 0")
-	t.Setenv("PATH", t.TempDir())
-	t.Setenv("CLUB_SANDBOX", "")
-
-	never := t.TempDir()
-	if installed, _ := sandbox.Backstop(context.Background(), never, "linux"); installed {
-		t.Fatal("the backstop installed on a machine that was never asked")
-	}
-	if _, err := os.Stat(sandbox.ToolDir(never)); !os.IsNotExist(err) {
-		t.Fatalf("the backstop wrote %s on a machine that was never asked", sandbox.ToolDir(never))
-	}
-
-	yes := t.TempDir()
-	if err := sandbox.Remember(yes, sandbox.ChoseInstall); err != nil {
-		t.Fatal(err)
-	}
-	if installed, err := sandbox.Backstop(context.Background(), yes, "linux"); !installed || err != nil {
-		t.Fatalf("the backstop on a machine that said yes: installed=%v err=%v", installed, err)
-	}
-	if err := sandbox.Verify(yes); err != nil {
-		t.Fatalf("after the backstop: %v", err)
-	}
-
-	mac := t.TempDir()
-	if err := sandbox.Remember(mac, sandbox.ChoseInstall); err != nil {
-		t.Fatal(err)
-	}
-	if installed, _ := sandbox.Backstop(context.Background(), mac, "darwin"); installed {
-		t.Fatal("the backstop installed srt on macOS, where the conductor doesn't use it yet")
-	}
-
-	off := t.TempDir()
-	if err := sandbox.Remember(off, sandbox.ChoseInstall); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("CLUB_SANDBOX", "off")
-	if installed, _ := sandbox.Backstop(context.Background(), off, "linux"); installed {
-		t.Fatal("the backstop installed with CLUB_SANDBOX=off")
-	}
-	if _, err := os.Stat(filepath.Join(off, "tools", "srt", sandbox.SrtVersion)); !os.IsNotExist(err) {
-		t.Fatal("CLUB_SANDBOX=off still wrote club's tools folder")
 	}
 }

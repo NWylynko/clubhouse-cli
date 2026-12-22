@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"os"
 	"runtime"
 	"strings"
 
@@ -20,7 +19,7 @@ var diagnoseSandbox = func(ctx context.Context) sandbox.Report {
 func newDoctorCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "doctor",
-		Short: "Check this machine: its club, its agent CLI, and whether its merge agent runs in a sandbox",
+		Short: "Check this machine: its club, its agent CLI, and whether your project's dev server runs in a sandbox",
 		Args:  cobra.NoArgs,
 		RunE:  runDoctor,
 	}
@@ -43,8 +42,12 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	if _, err := rememberSandboxFlag(cmd); err != nil {
 		return err
 	}
-	sb := startSandboxSetup(ctx, cmd, out, isCharDevice(os.Stdin) && isCharDevice(os.Stdout))
-	fmt.Fprint(out, labelled("sandbox", sb.text(ctx, 0)))
+	sb := startSandboxSetup(ctx, cmd, out)
+	text := sb.text(ctx, 0)
+	if text == "" {
+		text = sb.diag.Summary()
+	}
+	fmt.Fprint(out, labelled("sandbox", text))
 	return nil
 }
 

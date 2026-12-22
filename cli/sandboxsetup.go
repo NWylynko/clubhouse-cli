@@ -1,12 +1,10 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/sandbox"
@@ -14,19 +12,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const sandboxNotice = "Installing Anthropic's sandbox (srt) so the session's merge agent can't touch the rest of your machine."
+const sandboxNotice = "Installing Anthropic's sandbox (srt) so your project's dev server, installs and migrations can't read your private files. To turn it off: --sandbox off."
 
 var (
 	installSrt   = sandbox.Ensure
 	offerSandbox = func(ctx context.Context) (bool, sandbox.Report) {
 		return sandbox.Offer(ctx, sandbox.Here(session.Home()))
 	}
-	sandboxInstallBudget = 2 * time.Minute
+	sandboxInstallBudget = time.Minute
 	sandboxReportWait    = 5 * time.Second
 )
 
 func addSandboxFlag(cmd *cobra.Command) {
-	cmd.Flags().String("sandbox", "", "install|off: whether club installs Anthropic's sandbox (srt) for the merge agent on this machine; remembered for this machine")
+	cmd.Flags().String("sandbox", "", "off|install: turn off (or back on) Anthropic's sandbox (srt), which keeps your project's dev server, installs and migrations away from your private files; remembered for this machine")
 }
 
 func rememberSandboxFlag(cmd *cobra.Command) (string, error) {
@@ -46,26 +44,9 @@ func rememberSandboxFlag(cmd *cobra.Command) (string, error) {
 	return string(c), nil
 }
 
-func askSandbox(in io.Reader, out io.Writer) bool {
-	fmt.Fprintf(out, "  %s\n  Install it? [Y/n] ", sandboxNotice)
-	line, _ := bufio.NewReader(in).ReadString('\n')
-	yes := true
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "n", "no":
-		yes = false
-	}
-	choice := sandbox.ChoseOff
-	if yes {
-		choice = sandbox.ChoseInstall
-	}
-	_ = sandbox.Remember(session.Home(), choice)
-	return yes
-}
-
 type sandboxSetup struct {
 	done   chan struct{}
 	failed error
-	hint   bool
 	diag   sandbox.Report
 	// elsewhere: the background session this club starts does the install,
 	// so this process only decides, remembers and reports.
@@ -84,8 +65,8 @@ func (s *sandboxSetup) finish(install bool) {
 	}()
 }
 
-func startSandboxSetup(ctx context.Context, cmd *cobra.Command, out io.Writer, interactive bool) *sandboxSetup {
-	return newSandboxSetup(ctx, cmd, out, interactive, true)
+func startSandboxSetup(ctx context.Context, cmd *cobra.Command, out io.Writer) *sandboxSetup {
+	return newSandboxSetup(ctx, cmd, out, true)
 }
 
 // leaveSandboxToBackground is setup for a club that hands the session to a
@@ -98,10 +79,10 @@ func leaveSandboxToBackground(ctx context.Context, cmd *cobra.Command, out io.Wr
 	if !notice {
 		out = io.Discard
 	}
-	return newSandboxSetup(ctx, cmd, out, false, false)
+	return newSandboxSetup(ctx, cmd, out, false)
 }
 
-func newSandboxSetup(ctx context.Context, cmd *cobra.Command, out io.Writer, interactive, installHere bool) *sandboxSetup {
+func newSandboxSetup(ctx context.Context, cmd *cobra.Command, out io.Writer, installHere bool) *sandboxSetup {
 	s := &sandboxSetup{done: make(chan struct{})}
 	flag, _ := rememberSandboxFlag(cmd)
 	if offer, _ := offerSandbox(ctx); !offer {
@@ -109,18 +90,9 @@ func newSandboxSetup(ctx context.Context, cmd *cobra.Command, out io.Writer, int
 		return s
 	}
 	home := session.Home()
-	remembered := sandbox.Remembered(home)
-	d := sandbox.Decide(os.Getenv(sandbox.EnvVar), flag, remembered, interactive)
-	if d == sandbox.Ask {
-		d = sandbox.Skip
-		if askSandbox(cmd.InOrStdin(), out) {
-			d = sandbox.InstallNow
-		}
-	} else if d == sandbox.InstallNow && sandbox.Verify(home) != nil {
+	d := sandbox.Decide(os.Getenv(sandbox.EnvVar), flag, sandbox.Remembered(home))
+	if d == sandbox.InstallNow && sandbox.Verify(home) != nil {
 		fmt.Fprintf(out, "  %s\n", sandboxNotice)
-	}
-	if d != sandbox.InstallNow {
-		s.hint = remembered == sandbox.NoChoice && !sandbox.Off() && !interactive
 	}
 	if d == sandbox.InstallNow && !installHere {
 		s.elsewhere = true
@@ -153,38 +125,36 @@ func (s *sandboxSetup) wait(ctx context.Context, max time.Duration) {
 // report prints the setup screen's sandbox line. It waits a few seconds at
 // most: a slow first install carries on while the session runs.
 func (s *sandboxSetup) report(ctx context.Context, out io.Writer) {
-	fmt.Fprint(out, "\n"+labelled("sandbox", s.text(ctx, sandboxReportWait)))
+	text := s.text(ctx, sandboxReportWait)
+	if text == "" {
+		return
+	}
+	fmt.Fprint(out, "\n"+labelled("sandbox", text))
 }
 
 func (s *sandboxSetup) text(ctx context.Context, max time.Duration) string {
 	if s == nil {
-		return diagnoseSandbox(ctx).Summary()
+		return summary(diagnoseSandbox(ctx))
 	}
 	s.wait(ctx, max)
-	var text string
 	select {
 	case <-s.done:
-		text = s.diag.Summary()
-		if s.failed != nil {
-			text = "couldn't install srt: " + s.failed.Error() + "\n" + text
-		}
-		if s.elsewhere && s.diag.Case == sandbox.NotInstalled {
-			text = "srt " + sandbox.SrtVersion + " is installing in the background with the session; the merge agent uses it once it's in."
-		}
 	default:
-		text = "srt " + sandbox.SrtVersion + " is still installing; the merge agent uses it once it's in."
+		return "srt " + sandbox.SrtVersion + " is still installing; your dev server uses it once it's in."
 	}
-	if s != nil && s.hint && !strings.Contains(text, "--sandbox install") {
-		text += "\nto install it: " + sandbox.InstallHint
+	if s.elsewhere && s.diag.Case == sandbox.NotInstalled {
+		return "srt " + sandbox.SrtVersion + " is installing in the background with the session; your dev server uses it once it's in."
+	}
+	text := summary(s.diag)
+	if s.failed != nil {
+		text = "couldn't install srt: " + s.failed.Error() + "; club tries again the next time it starts.\n" + text
 	}
 	return text
 }
 
-func askSandboxBeforeStarting(ctx context.Context, cmd *cobra.Command, out io.Writer) {
-	if offer, _ := offerSandbox(ctx); !offer {
-		return
+func summary(r sandbox.Report) string {
+	if r.Case == sandbox.Container {
+		return ""
 	}
-	if sandbox.Decide(os.Getenv(sandbox.EnvVar), "", sandbox.Remembered(session.Home()), true) == sandbox.Ask {
-		askSandbox(cmd.InOrStdin(), out)
-	}
+	return r.Summary()
 }

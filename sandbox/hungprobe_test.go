@@ -27,6 +27,8 @@ func TestAHungProbeDelaysSetupNoLongerThanItsTimeout(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	t.Setenv("CLUB_SANDBOX", "")
+	t.Cleanup(sandbox.IgnoreContainerForTest())
+	t.Cleanup(sandbox.UseSrtPackageForTest(t.TempDir()))
 	t.Cleanup(sandbox.SetProbeTimeoutsForTest(300*time.Millisecond, 300*time.Millisecond))
 
 	start := time.Now()
@@ -38,7 +40,7 @@ func TestAHungProbeDelaysSetupNoLongerThanItsTimeout(t *testing.T) {
 		t.Fatalf("a node that never answers should count as no usable node: %+v", r)
 	}
 
-	writeStub(t, bin, "node", "echo v22.12.0")
+	writeStub(t, bin, "node", `[ "$1" = --version ] && echo v22.12.0 && exit 0; /bin/sleep 60 & /bin/sleep 60`)
 	start = time.Now()
 	r = sandbox.Diagnose(context.Background(), sandbox.Here(t.TempDir()))
 	if d := time.Since(start); d > 3*time.Second {

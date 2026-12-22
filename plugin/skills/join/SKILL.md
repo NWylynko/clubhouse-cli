@@ -18,6 +18,6 @@ It starts the join in the background and waits for someone in the session to let
 - **`declined`** (exit 2): tell the human, with the reason it prints. Don't retry.
 - Anything else: show the human exactly what club printed.
 
-If what it printed has a `sandbox` line that names `club doctor --sandbox install`, ask the human, in one question step: "Install Anthropic's sandbox (srt) so the session's merge agent can't touch the rest of your machine?" (recommend yes). Run `npx clubhouse.sh doctor --sandbox install` for yes, or `npx clubhouse.sh doctor --sandbox off` for no. club remembers the answer on this machine, so ask only once.
+If what it printed has a `sandbox` line, it says whether your project's dev server, installs and migrations run inside Anthropic's sandbox (srt), which keeps them away from the human's private files. club installs it by itself; there's nothing to ask. If the line names a command for the human to run (installing bubblewrap with `sudo`, say), pass it on word for word and don't run it yourself.
 
 Once you're in, use the `clubhouse` skill for when to pull and sync.

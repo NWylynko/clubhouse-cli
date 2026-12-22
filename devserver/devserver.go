@@ -402,10 +402,13 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	s.waitingForPort = false
 	cctx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
-	args := expandPort(s.Command, port)
+	args, env, note := InSandbox(cctx, s.WorkDir, expandPort(s.Command, port), WithPortEnv(os.Environ(), port))
+	if note != "" {
+		s.Logs.WriteLine(StreamClub, PhaseDev, note)
+	}
 	cmd := exec.CommandContext(cctx, args[0], args[1:]...)
 	cmd.Dir = s.WorkDir
-	cmd.Env = WithPortEnv(os.Environ(), port)
+	cmd.Env = env
 	cmd.Stdout = s.Logs.Writer(StreamStdout, PhaseDev)
 	cmd.Stderr = s.Logs.Writer(StreamStderr, PhaseDev)
 	s.startedAt = time.Now()
@@ -689,8 +692,13 @@ func Run(ctx context.Context, workDir string, args []string, out io.Writer) erro
 	if len(args) == 0 {
 		return fmt.Errorf("run: no command")
 	}
+	args, env, note := InSandbox(ctx, workDir, args, os.Environ())
+	if note != "" && out != nil {
+		fmt.Fprintln(out, note)
+	}
 	c := exec.CommandContext(ctx, args[0], args[1:]...)
 	c.Dir = workDir
+	c.Env = env
 	c.Stdout = out
 	c.Stderr = out
 	c.WaitDelay = killGrace

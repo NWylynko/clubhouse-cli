@@ -71,7 +71,16 @@ Two things run on your machine that you did not type:
 
 - **The dev lease** runs the repo's own committed install and dev commands
   (`.club/run.json` in the project — you can read it; each is a shell
-  command, run with `sh -c`) whenever your machine holds the dev role.
+  command, run with `sh -c`) whenever your machine holds the dev role, and
+  its migrations and seeds when `main` changes them. That is your teammates'
+  code, and the packages it pulls in. On Linux and macOS club runs all of it
+  inside Anthropic's sandbox (srt), which it installs by itself
+  ([`sandbox/dev.go`](./sandbox/dev.go)): it can't read your SSH keys, your
+  cloud and GitHub credentials, your Keychain, your Claude login or club's own
+  files, and it can write only the project, temp folders and package caches.
+  It keeps full internet access, and the app API keys in your environment
+  (`OPENAI_API_KEY`, say). `--sandbox off` or `CLUB_SANDBOX=off` turns the
+  sandbox off; where srt can't run, club says so once and runs them as before.
 - **The conductor** runs the harness CLI you picked (Claude Code, Codex,
   Cursor) with its permission prompts turned off — Claude Code is invoked with
   `--dangerously-skip-permissions`
