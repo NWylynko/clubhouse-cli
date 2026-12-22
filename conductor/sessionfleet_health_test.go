@@ -28,6 +28,7 @@ type lateDev struct {
 	status  atomic.Int32
 	dev     *httptest.Server
 	watcher *conductor.ErrorWatcher
+	fleet   *conductor.Fleet
 	clock   *triggerClock
 	calls   int
 	errLog  []string
@@ -71,10 +72,11 @@ func newLateDev(t *testing.T, pin string) *lateDev {
 	built := conductor.BuildSessionFleet(ctx, conductor.SessionFleetSpec{
 		Host: box, ID: sbGit.SessionIdentity("conductor", pin), Control: client, PIN: pin,
 	})
+	d.fleet = built.Fleet
 	if built.DevURL != "" {
 		t.Fatalf("fixture: the fleet was built after the dev endpoint was published (%q)", built.DevURL)
 	}
-	for _, r := range built.Fleet.Roles {
+	for _, r := range append(built.Fleet.Roles, built.Fleet.Detached...) {
 		if w, ok := r.(*conductor.ErrorWatcher); ok {
 			d.watcher = w
 		}

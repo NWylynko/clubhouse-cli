@@ -200,8 +200,12 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 	}
 
 	conflicted := listConflicted(ctx, m.Host.Work)
+	mainSHA, _ := c.Output(ctx, "rev-parse", "HEAD")
+	tip, _ := c.Output(ctx, "rev-parse", "origin/"+branch)
+	if err := abortMergeErr(ctx, c); err != nil {
+		return err
+	}
 	if m.Resolve == nil {
-		abortMerge(ctx, c, branch)
 		m.refuse(ctx, branch, controlplane.RefusedNoAgent, conflicted)
 		return nil
 	}
@@ -209,35 +213,69 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 		branch, m.harnessName(), len(conflicted), strings.Join(conflicted, ", "))
 	m.States.Working(RoleMerger, fmt.Sprintf("%s resolving %d conflict(s) on %s",
 		m.harnessName(), len(conflicted), branch))
-	m.HarnessCalls.Add(1)
-	files, rerr := m.Resolve(ctx, m.Host.Work, branch, intent, conflicted)
-	if rerr != nil {
-		mergerLog.Warnf("%s could not resolve %s: %v", m.harnessName(), branch, rerr)
-		abortMerge(ctx, c, branch)
+	err = m.resolveInJob(ctx, branch, intent, strings.TrimSpace(mainSHA), strings.TrimSpace(tip))
+	var why *refusal
+	switch {
+	case errors.Is(err, errMainMoved):
+		mergerLog.Infof("main moved while %s was being resolved and the result no longer merges cleanly — trying again on the next tick", branch)
+		return nil
+	case errors.As(err, &why):
+		mergerLog.Warnf("%s could not resolve %s: %v", m.harnessName(), branch, err)
 		m.refuse(ctx, branch, controlplane.RefusedAgentFailed, conflicted)
 		return nil
-	}
-	for path, body := range files {
-		if werr := writeFile(m.Host.Work, path, body); werr != nil {
-			return errors.Join(werr, abortMergeErr(ctx, c))
-		}
-		if aerr := c.Run(ctx, "add", path); aerr != nil {
-			mergerLog.Warnf("staging resolved %s on %s failed: %v", path, branch, aerr)
-		}
-	}
-	mergerLog.Infof("%s resolved %d file(s) on %s — committing to main", m.harnessName(), len(files), branch)
-	msg := fmt.Sprintf("merge %s into main", branch)
-	if intent != "" {
-		msg += "\n\nClub-Intent: " + intent
-	}
-	if err := c.Run(ctx, "commit", "-m", msg); err != nil {
-		return errors.Join(err, abortMergeErr(ctx, c))
-	}
-	if err := c.Run(ctx, "push", "origin", "main"); err != nil {
+	case err != nil:
 		return err
 	}
 	m.publishApplied(ctx, branch, intent, len(conflicted))
 	m.afterMainAdvanced()
+	return nil
+}
+
+func (m *Merger) resolveInJob(ctx context.Context, branch, intent, mainSHA, tip string) error {
+	j, err := newJob(ctx, m.Host, m.ID, mergerLog)
+	if err != nil {
+		return err
+	}
+	defer j.Close()
+	if err := j.checkout(ctx, mainSHA); err != nil {
+		return err
+	}
+	if j.git.Run(ctx, "-c", "merge.conflictStyle=zdiff3", "merge", "--no-commit", tip) == nil {
+		return fmt.Errorf("%s merged cleanly in a fresh checkout but not in the conductor's own", branch)
+	}
+	conflicted := listConflicted(ctx, j.Dir)
+	m.HarnessCalls.Add(1)
+	rctx, cancel := textContext(ctx)
+	files, rerr := m.Resolve(rctx, j.Dir, branch, intent, conflicted)
+	cancel()
+	if rerr != nil {
+		return refused("%v", rerr)
+	}
+	if err := writeAll(j.Dir, files); err != nil {
+		return err
+	}
+	extra, err := j.stage(ctx, conflicted)
+	if err != nil {
+		return err
+	}
+	mergerLog.Infof("%s resolved %d file(s) on %s — committing to main", m.harnessName(), len(conflicted), branch)
+	msg := fmt.Sprintf("merge %s into main", branch)
+	if len(extra) > 0 {
+		msg += "\n\nAlso changed: " + strings.Join(extra, ", ")
+		mergerLog.Infof("%s also changed %s", m.harnessName(), strings.Join(extra, ", "))
+	}
+	if intent != "" {
+		msg += "\n\nClub-Intent: " + intent
+	}
+	return j.commitAndPush(ctx, msg)
+}
+
+func writeAll(dir string, files map[string]string) error {
+	for path, body := range files {
+		if err := writeFile(dir, path, body); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -283,38 +321,50 @@ func (m *Merger) sweepMainMarkers(ctx context.Context) error {
 	m.States.Working(RoleMerger, fmt.Sprintf("%s healing conflict markers on main (%d file(s))",
 		m.harnessName(), len(marked)))
 	defer m.States.Idle(RoleMerger)
-	m.HarnessCalls.Add(1)
-	files, rerr := m.Resolve(ctx, m.Host.Work, "main (committed conflict markers)", "", marked)
-	if rerr != nil {
-		mergerLog.Warnf("%s could not heal markers: %v", m.harnessName(), rerr)
+	head, err := c.Output(ctx, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	err = m.healInJob(ctx, strings.TrimSpace(head), marked)
+	var why *refusal
+	switch {
+	case errors.Is(err, errMainMoved):
+		return nil
+	case errors.As(err, &why):
+		mergerLog.Warnf("%s could not heal markers: %v", m.harnessName(), err)
 		m.reportMarkers(ctx, marked)
 		return nil
-	}
-	for path, body := range files {
-		if werr := writeFile(m.Host.Work, path, body); werr != nil {
-			return werr
-		}
-		if aerr := c.Run(ctx, "add", path); aerr != nil {
-			mergerLog.Warnf("staging healed %s on main failed: %v", path, aerr)
-		}
-	}
-
-	if still := conflictMarkerFiles(ctx, m.Host.Work); len(still) > 0 {
-		err := fmt.Errorf("markers remain after heal in %s; not pushing", strings.Join(still, ", "))
-		if rerr := c.Run(ctx, "reset", "--hard", "origin/main"); rerr != nil {
-			return errors.Join(err, fmt.Errorf("reset main back to origin/main: %w", rerr))
-		}
-		return err
-	}
-	if err := c.Run(ctx, "commit", "-am", "conductor: heal leftover conflict markers on main"); err != nil {
-		return err
-	}
-	if err := c.Run(ctx, "push", "origin", "main"); err != nil {
+	case err != nil:
 		return err
 	}
 	mergerLog.Infof("healed conflict markers on main (%d file(s))", len(marked))
 	m.afterMainAdvanced()
 	return nil
+}
+
+func (m *Merger) healInJob(ctx context.Context, mainSHA string, marked []string) error {
+	j, err := newJob(ctx, m.Host, m.ID, mergerLog)
+	if err != nil {
+		return err
+	}
+	defer j.Close()
+	if err := j.checkout(ctx, mainSHA); err != nil {
+		return err
+	}
+	m.HarnessCalls.Add(1)
+	rctx, cancel := textContext(ctx)
+	files, rerr := m.Resolve(rctx, j.Dir, "main (committed conflict markers)", "", marked)
+	cancel()
+	if rerr != nil {
+		return refused("%v", rerr)
+	}
+	if err := writeAll(j.Dir, files); err != nil {
+		return err
+	}
+	if _, err := j.stage(ctx, marked); err != nil {
+		return err
+	}
+	return j.commitAndPush(ctx, "conductor: heal leftover conflict markers on main")
 }
 
 func (m *Merger) demoOn(ctx context.Context) bool {

@@ -86,7 +86,7 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 	}
 	built.Harnesses[RoleSetup] = setup.Harness
 
-	roles := []Role{merger}
+	detached := []Role{setup}
 	if built.LogsURL = SessionLogsURL(ctx, spec.Control, spec.PIN, spec.Host); built.LogsURL != "" {
 		watchBrain := brainFor(RoleErrorWatcher)
 		mechanical(RoleErrorWatcher, watchBrain)
@@ -114,10 +114,10 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 			}),
 			States: built.States,
 		}
-		roles = append(roles, watcher)
+		detached = append(detached, watcher)
 		built.Harnesses[RoleErrorWatcher] = watcher.Harness
 	}
-	built.Fleet = &Fleet{Roles: roles, Detached: []Role{setup}}
+	built.Fleet = &Fleet{Roles: []Role{merger}, Detached: detached}
 	for role := range built.Harnesses {
 		built.States.Idle(role)
 	}
