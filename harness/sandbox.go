@@ -145,8 +145,8 @@ func (c *Client) claudeUnsandboxedArgs(prompt string) []string {
 }
 
 func (c *Client) claudeAgent(ctx context.Context, dir, prompt string, out io.Writer) error {
-	if v := toolVersion(ctx, c.Bin); v != "" && versionBefore(v, MinSandboxedClaude) {
-		c.notice(fmt.Sprintf("Claude Code %s is too old for club to run its setup agent in Claude's sandbox, so setup runs without one. Run `claude update` to fix this.", v))
+	if w := OutdatedWarning(ctx, Claude, c.Bin); w != "" {
+		c.notice(w)
 		return c.runAgent(ctx, dir, c.claudeUnsandboxedArgs(prompt), out, nil)
 	}
 	if why, fix := hostSandbox(ctx, Claude, runtime.GOOS, exec.LookPath); why != "" {
@@ -389,6 +389,43 @@ func versionBefore(v, min string) bool {
 	return false
 }
 
+func OutdatedWarning(ctx context.Context, n Name, bin string) string {
+	v := toolVersion(ctx, bin)
+	if v == "" {
+		return ""
+	}
+	switch n {
+	case Claude:
+		if versionBefore(v, MinSandboxedClaude) {
+			return fmt.Sprintf("Claude Code %s is too old for club's sandbox, so club's setup agent runs without one. For your security, update it: `claude update`", v)
+		}
+	case Codex:
+		if versionBefore(v, MinProfiledCodex) {
+			return fmt.Sprintf("Codex %s is too old for club's sandbox settings, so club's setup agent runs in Codex's older sandbox, which doesn't hide your credential folders such as ~/.ssh. For your security, update it: `%s`", v, codexUpdateCommand(v, bin))
+		}
+	}
+	return ""
+}
+
+const minSelfUpdatingCodex = "0.128.0"
+
+func codexUpdateCommand(v, bin string) string {
+	if !versionBefore(v, minSelfUpdatingCodex) {
+		return "codex update"
+	}
+	real, err := filepath.EvalSymlinks(bin)
+	if err != nil {
+		real = bin
+	}
+	switch p := filepath.ToSlash(real); {
+	case strings.Contains(p, "/Caskroom/codex/"):
+		return "brew upgrade --cask codex"
+	case strings.Contains(p, "/Cellar/codex/"):
+		return "brew upgrade codex"
+	}
+	return "npm install -g @openai/codex@latest"
+}
+
 const (
 	MinProfiledCodex = "0.139.0"
 	codexProfileName = "club_setup"
@@ -454,8 +491,8 @@ func (c *Client) codexArgs(head []string, prompt string) []string {
 }
 
 func (c *Client) codexAgent(ctx context.Context, dir, prompt string, out io.Writer) error {
-	if v := toolVersion(ctx, c.Bin); v != "" && versionBefore(v, MinProfiledCodex) {
-		c.notice(fmt.Sprintf("Codex %s is too old for the sandbox settings club uses, so the setup agent runs in Codex's older sandbox, which doesn't hide your credential folders. Update Codex to %s or later to fix this.", v, MinProfiledCodex))
+	if w := OutdatedWarning(ctx, Codex, c.Bin); w != "" {
+		c.notice(w)
 		return c.runAgent(ctx, dir, c.codexArgs([]string{"--sandbox", "workspace-write",
 			"-c", "sandbox_workspace_write.network_access=true", "-c", `approval_policy="never"`}, prompt), out, nil)
 	}
@@ -553,16 +590,16 @@ func SetupSandbox(ctx context.Context, n Name, goos string, lookPath func(string
 	}
 	switch n {
 	case Claude:
-		if v := toolVersion(ctx, c.Bin); v != "" && versionBefore(v, MinSandboxedClaude) {
-			return fmt.Sprintf("the setup agent runs without a sandbox: Claude Code %s is too old for one.\nfix: run `claude update`", v)
+		if w := OutdatedWarning(ctx, Claude, c.Bin); w != "" {
+			return w
 		}
 		if why, fix := hostSandbox(ctx, Claude, goos, lookPath); why != "" {
 			return "the setup agent runs without a sandbox: Claude's sandbox can't start here: " + why + ".\nfix: " + fix
 		}
 		return "the setup agent runs in Claude Code's own sandbox; the merge and fix agents run with no tools"
 	case Codex:
-		if v := toolVersion(ctx, c.Bin); v != "" && versionBefore(v, MinProfiledCodex) {
-			return fmt.Sprintf("the setup agent runs in Codex's older sandbox, which doesn't hide credential folders: Codex %s is too old.\nfix: update Codex to %s or later", v, MinProfiledCodex)
+		if w := OutdatedWarning(ctx, Codex, c.Bin); w != "" {
+			return w
 		}
 		if why := checkCodexSandbox(ctx, n, c.Bin, os.TempDir(), codexProfile(c.denyRead(os.TempDir()))); why != "" {
 			return "the setup agent runs without a sandbox: Codex's sandbox can't start here.\nCodex says: " + why

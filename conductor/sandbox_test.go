@@ -346,7 +346,7 @@ func TestAnOldClaudeRunsSetupAsBeforeAndSaysOnceToUpdate(t *testing.T) {
 		}
 		checkScrubbedEnv(t, r, "ANTHROPIC_API_KEY=claude-key")
 	}
-	if n := setupWarnings(lines(), "claude update"); n != 1 {
+	if n := setupWarnings(lines(), "For your security, update it: `claude update`"); n != 1 {
 		t.Fatalf("want the update hint once, got %d: %v", n, lines())
 	}
 }
@@ -565,7 +565,7 @@ func TestAnOldCodexRunsSetupAsBeforeAndSaysOnceToUpdate(t *testing.T) {
 			t.Fatalf("an old codex should run setup as before: %q", r.args)
 		}
 	}
-	if n := setupWarnings(lines(), "Update Codex to 0.139.0"); n != 1 {
+	if n := setupWarnings(lines(), "For your security, update it: `codex update`"); n != 1 {
 		t.Fatalf("want the update hint once, got %d: %v", n, lines())
 	}
 }

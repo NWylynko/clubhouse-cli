@@ -42,7 +42,7 @@ func TestAnOldCodexRunsSetupWithTodaysFlagsAndSaysToUpdate(t *testing.T) {
 		strings.Contains(joined, "default_permissions") || strings.Contains(joined, "dangerously") {
 		t.Fatalf("args = %v", args)
 	}
-	if len(notices) != 1 || !strings.Contains(notices[0], "Update Codex to 0.139.0 or later") {
+	if len(notices) != 1 || !strings.Contains(notices[0], "For your security, update it: `codex update`") {
 		t.Fatalf("notices = %v", notices)
 	}
 }

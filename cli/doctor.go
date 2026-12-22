@@ -47,7 +47,7 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	if _, err := rememberSandboxFlag(cmd); err != nil {
 		return err
 	}
-	sb := startSandboxSetup(ctx, cmd, out)
+	sb := newSandboxSetup(ctx, cmd, out, true)
 	text := sb.text(ctx, 0)
 	if text == "" {
 		text = sb.diag.Summary()

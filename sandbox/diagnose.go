@@ -169,6 +169,8 @@ func precheck(ctx context.Context, m Machine) (Report, bool) {
 
 var checkContainer = true
 
+func (m Machine) InContainer() bool { return inContainer(m) }
+
 func inContainer(m Machine) bool {
 	if !checkContainer {
 		return false

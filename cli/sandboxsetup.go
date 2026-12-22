@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/sandbox"
 	"github.com/nwylynko/clubhouse-cli/session"
 	"github.com/spf13/cobra"
@@ -51,6 +52,48 @@ type sandboxSetup struct {
 	// elsewhere: the background session this club starts does the install,
 	// so this process only decides, remembers and reports.
 	elsewhere bool
+
+	agentDone chan struct{}
+	agentWarn string
+}
+
+var inContainer = func() bool { return sandbox.Here(session.Home()).InContainer() }
+
+var agentWarning = func(ctx context.Context, conductor string) string {
+	if inContainer() {
+		return ""
+	}
+	c := harness.Lookup(conductor, "")
+	if c == nil {
+		c = harness.FirstUsable(ctx)
+	}
+	if c == nil {
+		return ""
+	}
+	return harness.OutdatedWarning(ctx, c.Name, c.Bin)
+}
+
+func (s *sandboxSetup) checkAgent(cmd *cobra.Command) {
+	s.agentDone = make(chan struct{})
+	conductor, _ := cmd.Flags().GetString("conductor")
+	go func() {
+		defer close(s.agentDone)
+		s.agentWarn = agentWarning(context.Background(), conductor)
+	}()
+}
+
+func (s *sandboxSetup) agentWarningBy(deadline time.Time) string {
+	if s == nil || s.agentDone == nil {
+		return ""
+	}
+	t := time.NewTimer(max(time.Until(deadline), 0))
+	defer t.Stop()
+	select {
+	case <-s.agentDone:
+		return s.agentWarn
+	case <-t.C:
+		return ""
+	}
 }
 
 func (s *sandboxSetup) finish(install bool) {
@@ -66,7 +109,9 @@ func (s *sandboxSetup) finish(install bool) {
 }
 
 func startSandboxSetup(ctx context.Context, cmd *cobra.Command, out io.Writer) *sandboxSetup {
-	return newSandboxSetup(ctx, cmd, out, true)
+	s := newSandboxSetup(ctx, cmd, out, true)
+	s.checkAgent(cmd)
+	return s
 }
 
 // leaveSandboxToBackground is setup for a club that hands the session to a
@@ -79,7 +124,9 @@ func leaveSandboxToBackground(ctx context.Context, cmd *cobra.Command, out io.Wr
 	if !notice {
 		out = io.Discard
 	}
-	return newSandboxSetup(ctx, cmd, out, false)
+	s := newSandboxSetup(ctx, cmd, out, false)
+	s.checkAgent(cmd)
+	return s
 }
 
 func newSandboxSetup(ctx context.Context, cmd *cobra.Command, out io.Writer, installHere bool) *sandboxSetup {
@@ -125,11 +172,13 @@ func (s *sandboxSetup) wait(ctx context.Context, max time.Duration) {
 // report prints the setup screen's sandbox line. It waits a few seconds at
 // most: a slow first install carries on while the session runs.
 func (s *sandboxSetup) report(ctx context.Context, out io.Writer) {
-	text := s.text(ctx, sandboxReportWait)
-	if text == "" {
-		return
+	deadline := time.Now().Add(sandboxReportWait)
+	if text := s.text(ctx, sandboxReportWait); text != "" {
+		fmt.Fprint(out, "\n"+labelled("sandbox", text))
 	}
-	fmt.Fprint(out, "\n"+labelled("sandbox", text))
+	if w := s.agentWarningBy(deadline); w != "" {
+		fmt.Fprint(out, "\n"+labelled("warning", w))
+	}
 }
 
 func (s *sandboxSetup) text(ctx context.Context, max time.Duration) string {

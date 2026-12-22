@@ -35,7 +35,7 @@ func TestDoctorSaysHowTheSetupAgentIsSandboxed(t *testing.T) {
 		{harness.Claude, "2.1.352", "linux", missing, "install them"},
 		{harness.Claude, "2.1.300", "darwin", found, "`claude update`"},
 		{harness.Codex, "", "linux", found, "Codex's own sandbox"},
-		{harness.Codex, "0.130.0", "darwin", found, "update Codex to 0.139.0"},
+		{harness.Codex, "0.130.0", "darwin", found, "For your security, update it: `codex update`"},
 		{harness.Grok, "", "linux", found, "Grok's own sandbox"},
 	}
 	defer harness.StubCodexSandbox("")()
