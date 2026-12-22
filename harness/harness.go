@@ -36,6 +36,8 @@ type Client struct {
 
 	AgentFn func(ctx context.Context, dir, prompt string, out io.Writer) error
 
+	SandboxedAgentFn func(ctx context.Context, dir, prompt string, out io.Writer) error
+
 	OnEvent func(Event)
 
 	RunAgent func(ctx context.Context, bin string, args []string, dir string, out io.Writer) error
@@ -256,18 +258,40 @@ func (c *Client) Agent(ctx context.Context, dir, prompt string, out io.Writer) e
 	if out == nil {
 		out = io.Discard
 	}
+	return c.agent(ctx, dir, prompt, out, false)
+}
+
+func (c *Client) SandboxedAgent(ctx context.Context, dir, prompt string, out io.Writer) error {
+	if c == nil {
+		return fmt.Errorf("harness: nil client")
+	}
+	if c.SandboxedAgentFn != nil {
+		return c.SandboxedAgentFn(ctx, dir, prompt, out)
+	}
+	if out == nil {
+		out = io.Discard
+	}
+	return c.agent(ctx, dir, prompt, out, true)
+}
+
+func (c *Client) agent(ctx context.Context, dir, prompt string, out io.Writer, strict bool) error {
+	var err error
 	switch c.Name {
 	case Claude:
-		return c.explainFailure(ctx, c.claudeAgent(ctx, dir, prompt, out))
+		err = c.claudeAgent(ctx, dir, prompt, out, strict)
 	case Grok:
-		return c.explainFailure(ctx, c.grokAgent(ctx, dir, prompt, out))
+		err = c.grokAgent(ctx, dir, prompt, out, strict)
 	case Codex:
-		return c.explainFailure(ctx, c.codexAgent(ctx, dir, prompt, out))
+		err = c.codexAgent(ctx, dir, prompt, out, strict)
 	case "fake":
 		return fmt.Errorf("harness fake client requires AgentFn")
 	default:
 		return fmt.Errorf("harness: unknown name %q", c.Name)
 	}
+	if errors.Is(err, ErrNoSandbox) {
+		return err
+	}
+	return c.explainFailure(ctx, err)
 }
 
 func (c *Client) runAgent(ctx context.Context, dir string, args []string, out io.Writer, raw io.Writer) error {
