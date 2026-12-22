@@ -644,28 +644,29 @@ func SetupSandbox(ctx context.Context, n Name, goos string, lookPath func(string
 	if c == nil {
 		return ""
 	}
+	const textOnly = "\nthe merge and fix agents work text-only, without tools, until then"
 	switch n {
 	case Claude:
 		if w := OutdatedWarning(ctx, Claude, c.Bin); w != "" {
-			return w
+			return w + textOnly
 		}
 		if why, fix := hostSandbox(ctx, Claude, goos, lookPath); why != "" {
-			return "the setup agent runs without a sandbox: Claude's sandbox can't start here: " + why + ".\nfix: " + fix
+			return "the setup agent runs without a sandbox and the merge and fix agents work text-only: Claude's sandbox can't start here: " + why + ".\nfix: " + fix
 		}
-		return "the setup agent runs in Claude Code's own sandbox; the merge and fix agents run with no tools"
+		return "the setup, merge and fix agents run in Claude Code's own sandbox, with its tools"
 	case Codex:
 		if w := OutdatedWarning(ctx, Codex, c.Bin); w != "" {
-			return w
+			return w + textOnly
 		}
 		if why := checkCodexSandbox(ctx, n, c.Bin, os.TempDir(), codexProfile(c.denyRead(os.TempDir()))); why != "" {
-			return "the setup agent runs without a sandbox: Codex's sandbox can't start here.\nCodex says: " + why
+			return "the setup agent runs without a sandbox and the merge and fix agents work text-only: Codex's sandbox can't start here.\nCodex says: " + why
 		}
-		return "the setup agent runs in Codex's own sandbox; the merge and fix agents run read-only"
+		return "the setup, merge and fix agents run in Codex's own sandbox, with its tools"
 	case Grok:
 		if why, fix := hostSandbox(ctx, Grok, goos, lookPath); why != "" {
-			return "the setup agent runs without a sandbox: Grok's sandbox can't start here: " + why + ".\nfix: " + fix
+			return "the setup agent runs without a sandbox and the merge and fix agents work text-only: Grok's sandbox can't start here: " + why + ".\nfix: " + fix
 		}
-		return "the setup agent runs in Grok's own sandbox; the merge and fix agents run read-only"
+		return "the setup, merge and fix agents run in Grok's own sandbox, with its tools"
 	}
 	return ""
 }

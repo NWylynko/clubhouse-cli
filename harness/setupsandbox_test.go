@@ -30,10 +30,10 @@ func TestDoctorSaysHowTheSetupAgentIsSandboxed(t *testing.T) {
 		look    func(string) (string, error)
 		want    string
 	}{
-		{harness.Claude, "2.1.352", "linux", found, "runs in Claude Code's own sandbox"},
-		{harness.Claude, "2.1.352", "darwin", missing, "runs in Claude Code's own sandbox"},
+		{harness.Claude, "2.1.352", "linux", found, "setup, merge and fix agents run in Claude Code's own sandbox"},
+		{harness.Claude, "2.1.352", "darwin", missing, "setup, merge and fix agents run in Claude Code's own sandbox"},
 		{harness.Claude, "2.1.352", "linux", missing, "install them"},
-		{harness.Claude, "2.1.300", "darwin", found, "`claude update`"},
+		{harness.Claude, "2.1.300", "darwin", found, "`claude update`\nthe merge and fix agents work text-only"},
 		{harness.Codex, "", "linux", found, "Codex's own sandbox"},
 		{harness.Codex, "0.130.0", "darwin", found, "For your security, update it: `codex update`"},
 		{harness.Grok, "", "linux", found, "Grok's own sandbox"},
