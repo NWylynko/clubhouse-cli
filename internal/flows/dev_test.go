@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -72,10 +75,26 @@ func TestClubDevServesYourUnsyncedChangesAndLeavesTheSessionAlone(t *testing.T) 
 	})
 	pin, _ := share(t, host, repo)
 	join(t, cp, host, ana, pin)
+	var site string
+	waitFor(t, "the session's site to serve main", 2*time.Minute, func() bool {
+		out, err := ana.club(ana.home, "site", "--plain", "--pin", pin)
+		site = strings.TrimSpace(out)
+		return err == nil && strings.HasPrefix(site, "http") && strings.Contains(body(site), "main page")
+	})
 	before, _ := cp.Session(pin)
 
+	var calls atomic.Int64
+	recorder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		t.Errorf("club dev called the control plane: %s %s", r.Method, r.URL.Path)
+		http.Error(w, "club dev must not call the control plane", http.StatusTeapot)
+	}))
+	defer recorder.Close()
+	dev := *ana
+	dev.env = append(slices.Clone(ana.env), "CLUB_CONTROL="+recorder.URL)
+
 	writeFile(t, filepath.Join(ana.work(pin), "index.html"), "ana's unsynced change\n")
-	first := ana.start(ana.work(pin), "dev")
+	first := dev.start(ana.work(pin), "dev")
 	url := devURL(t, first)
 	if got := body(url); !strings.Contains(got, "ana's unsynced change") {
 		t.Fatalf("club dev at %s serves %q, want ana's unsynced change\n%s", url, got, first.output())
@@ -84,7 +103,7 @@ func TestClubDevServesYourUnsyncedChangesAndLeavesTheSessionAlone(t *testing.T) 
 		t.Fatalf("club dev should say it installs dependencies:\n%s", first.output())
 	}
 
-	second := ana.start(ana.work(pin), "dev")
+	second := dev.start(ana.work(pin), "dev")
 	url2 := devURL(t, second)
 	if url2 == url {
 		t.Fatalf("two club dev runs both use %s", url)
@@ -96,6 +115,15 @@ func TestClubDevServesYourUnsyncedChangesAndLeavesTheSessionAlone(t *testing.T) 
 		t.Fatalf("install ran %d times, want once", strings.Count(string(b), "x"))
 	}
 
+	if out, _ := ana.club(ana.home, "site", "--plain", "--pin", pin); strings.TrimSpace(out) != site {
+		t.Fatalf("the session's site moved from %s to %q while club dev ran", site, out)
+	}
+	if got := body(site); !strings.Contains(got, "main page") {
+		t.Fatalf("while club dev ran, the session's site %s served %q, want main", site, got)
+	}
+	if n := calls.Load(); n != 0 {
+		t.Fatalf("club dev made %d control-plane calls", n)
+	}
 	after, _ := cp.Session(pin)
 	if fmt.Sprint(after.Endpoints) != fmt.Sprint(before.Endpoints) || fmt.Sprint(after.Leases) != fmt.Sprint(before.Leases) {
 		t.Fatalf("club dev changed the session:\nendpoints %v -> %v\nleases %v -> %v", before.Endpoints, after.Endpoints, before.Leases, after.Leases)
