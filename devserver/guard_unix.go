@@ -16,6 +16,8 @@ import (
 
 const guardEnv = "CLUB_DEVSERVER_GUARD"
 
+const guardLeaveEnv = "CLUB_DEVSERVER_GUARD_LEAVE"
+
 const keepAliveFD = 3
 
 func init() {
@@ -50,6 +52,8 @@ func newGuardToken() (string, error) {
 
 func runGuard(args []string) int {
 	_ = os.Unsetenv(guardEnv)
+	leave := os.Getenv(guardLeaveEnv) == "1"
+	_ = os.Unsetenv(guardLeaveEnv)
 	syscall.CloseOnExec(keepAliveFD)
 	keepAlive := os.NewFile(keepAliveFD, "club-keepalive")
 	if len(args) == 0 {
@@ -84,8 +88,10 @@ func runGuard(args []string) int {
 
 	select {
 	case <-exited:
-		signal.Ignore(syscall.SIGTERM)
-		_ = syscall.Kill(0, syscall.SIGTERM)
+		if !leave {
+			signal.Ignore(syscall.SIGTERM)
+			_ = syscall.Kill(0, syscall.SIGTERM)
+		}
 		return exitCode(waitErr)
 	case <-parentGone:
 	case <-sigs:
@@ -119,7 +125,7 @@ type guarded struct {
 	readEnd   *os.File
 }
 
-func guardCommand(cmd *exec.Cmd) (*guarded, error) {
+func guardCommand(cmd *exec.Cmd, leaveOnExit bool) (*guarded, error) {
 	self, err := os.Executable()
 	if err != nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -136,6 +142,9 @@ func guardCommand(cmd *exec.Cmd) (*guarded, error) {
 	cmd.Args = append([]string{self}, cmd.Args...)
 	cmd.Path = self
 	cmd.Env = append(cmd.Env, guardEnv+"="+token)
+	if leaveOnExit {
+		cmd.Env = append(cmd.Env, guardLeaveEnv+"=1")
+	}
 	cmd.ExtraFiles = []*os.File{pr}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return &guarded{keepAlive: pw, readEnd: pr}, nil

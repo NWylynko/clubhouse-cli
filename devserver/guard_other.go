@@ -10,7 +10,7 @@ import (
 
 type guarded struct{}
 
-func guardCommand(*exec.Cmd) (*guarded, error) { return &guarded{}, nil }
+func guardCommand(*exec.Cmd, bool) (*guarded, error) { return &guarded{}, nil }
 
 func (g *guarded) started() {}
 

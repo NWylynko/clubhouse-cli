@@ -216,3 +216,16 @@ func TestClosingTheTerminalOrKillingClubStopsTheInstall(t *testing.T) {
 		})
 	}
 }
+
+func TestAnInstallThatFinishesLeavesWhatItStartedOnPurpose(t *testing.T) {
+	dir := t.TempDir()
+	err := devserver.Install(context.Background(), dir, devserver.ShellCommand("sleep 300 >/dev/null 2>&1 & echo $! > pid"), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := childPID(t, dir)
+	time.Sleep(time.Second)
+	if gone(pid) {
+		t.Fatalf("a finished install's background process %d was stopped; only a cancelled install stops everything", pid)
+	}
+}

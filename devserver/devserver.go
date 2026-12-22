@@ -423,7 +423,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	if cmd.Err != nil {
 		return fail(cmd.Err)
 	}
-	g, err := guardCommand(cmd)
+	g, err := guardCommand(cmd, false)
 	if err != nil {
 		return fail(err)
 	}
@@ -704,7 +704,7 @@ func Run(ctx context.Context, workDir string, args []string, out io.Writer) erro
 	if c.Err != nil {
 		return c.Err
 	}
-	g, err := guardCommand(c)
+	g, err := guardCommand(c, true)
 	if err != nil {
 		return err
 	}
