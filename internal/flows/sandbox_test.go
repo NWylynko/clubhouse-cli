@@ -3,7 +3,6 @@ package flows_test
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -11,21 +10,12 @@ import (
 	"github.com/nwylynko/clubhouse-cli/internal/fakecontrol"
 )
 
-const unsandboxed = "the merge agent on this machine runs without a sandbox"
+const unsandboxed = "your project's dev server, installs and migrations run without a sandbox"
 
-func sandboxReason() string {
-	switch runtime.GOOS {
-	case "linux":
-		return "Node 22.12"
-	case "darwin":
-		return "macOS"
-	case "windows":
-		return "Windows"
-	}
-	return runtime.GOOS
-}
+// Every test runs with CLUB_SANDBOX=off (testhome), so no club here downloads srt.
+func sandboxReason() string { return "CLUB_SANDBOX=off" }
 
-func TestSetupAndDoctorSayOnceThatTheMergeAgentIsUnsandboxedAndTheSessionStillWorks(t *testing.T) {
+func TestSetupAndDoctorSayOnceThatTheDevServerIsUnsandboxedAndTheSessionStillWorks(t *testing.T) {
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
 	repo := newRepo(t, map[string]string{"index.js": "console.log(1)\n"})
@@ -75,21 +65,18 @@ func TestDoctorSaysSoWhenClubSandboxIsOff(t *testing.T) {
 	}
 }
 
-func TestAScriptedShareInstallsNothingWithoutOptInAndOffChangesNothing(t *testing.T) {
+func TestAShareWithTheSandboxOffInstallsNothing(t *testing.T) {
 	cp := fakecontrol.Start(t)
-	plain, off := newMachine(t, cp, "plain"), newMachine(t, cp, "off")
-	off.env = append(off.env, "CLUB_SANDBOX=off")
-	for _, m := range []*machine{plain, off} {
-		repo := newRepo(t, map[string]string{"index.js": "console.log(1)\n"})
-		_, d := share(t, m, repo)
-		waitFor(t, m.name+"'s setup screen", time.Minute, func() bool {
-			return strings.Contains(d.output(), unsandboxed)
-		})
-		if _, err := os.Stat(filepath.Join(m.home, "tools")); !os.IsNotExist(err) {
-			t.Fatalf("%s: a scripted share wrote club's tools folder (err=%v):\n%s", m.name, err, d.output())
-		}
-		if strings.Contains(d.output(), "Installing Anthropic's sandbox") {
-			t.Fatalf("%s: a scripted share announced an install:\n%s", m.name, d.output())
-		}
+	m := newMachine(t, cp, "off")
+	repo := newRepo(t, map[string]string{"index.js": "console.log(1)\n"})
+	_, d := share(t, m, repo)
+	waitFor(t, "the setup screen", time.Minute, func() bool {
+		return strings.Contains(d.output(), unsandboxed)
+	})
+	if _, err := os.Stat(filepath.Join(m.home, "tools")); !os.IsNotExist(err) {
+		t.Fatalf("a share with CLUB_SANDBOX=off wrote club's tools folder (err=%v):\n%s", err, d.output())
+	}
+	if strings.Contains(d.output(), "Installing Anthropic's sandbox") {
+		t.Fatalf("a share with CLUB_SANDBOX=off announced an install:\n%s", d.output())
 	}
 }

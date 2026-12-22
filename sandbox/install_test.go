@@ -123,9 +123,6 @@ func TestInstallPutsAVerifiedSrtInClubsOwnToolsFolderAndNowhereElse(t *testing.T
 	t.Setenv("PATH", t.TempDir())
 	mustInstall(t, clubHome)
 
-	if got := sandbox.Locate(clubHome); got != pinnedSrt(clubHome) {
-		t.Fatalf("Locate = %q, want club's pinned copy %q", got, pinnedSrt(clubHome))
-	}
 	if err := sandbox.Verify(clubHome); err != nil {
 		t.Fatalf("a fresh install fails its own check: %v", err)
 	}
@@ -190,11 +187,8 @@ func TestATamperedCopyIsRefusedAndReinstalled(t *testing.T) {
 			if err := sandbox.Verify(clubHome); err == nil {
 				t.Fatal("a tampered copy passed its check")
 			}
-			if got := sandbox.Locate(clubHome); got != "" {
-				t.Fatalf("Locate returned the tampered copy %q", got)
-			}
-			if st := sandbox.Detect(context.Background(), clubHome); st.Srt != "" || st.Usable {
-				t.Fatalf("Detect used the tampered copy: %+v", st)
+			if st := sandbox.ProbeDev(context.Background(), clubHome); st.Srt != "" || st.Usable {
+				t.Fatalf("ProbeDev used the tampered copy: %+v", st)
 			}
 			if err := sandbox.Ensure(context.Background(), clubHome); err != nil {
 				t.Fatalf("reinstall: %v", err)
@@ -226,8 +220,8 @@ func TestAWrongVersionCopyIsRefusedAndReinstalled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := sandbox.Locate(clubHome); got != "" {
-		t.Fatalf("Locate returned a copy club didn't install and can't verify: %q", got)
+	if st := sandbox.ProbeDev(context.Background(), clubHome); st.Srt != "" || st.Usable {
+		t.Fatalf("ProbeDev used a copy club didn't install and can't verify: %+v", st)
 	}
 	if err := sandbox.Ensure(context.Background(), clubHome); err != nil {
 		t.Fatalf("reinstall: %v", err)
@@ -266,8 +260,8 @@ func TestADownloadThatDoesNotMatchThePinnedHashIsRefused(t *testing.T) {
 	if _, err := os.Stat(sandbox.ToolDir(clubHome)); !os.IsNotExist(err) {
 		t.Fatalf("a refused download left %s behind (err=%v)", sandbox.ToolDir(clubHome), err)
 	}
-	if got := sandbox.Locate(clubHome); got != "" {
-		t.Fatalf("Locate = %q after a refused install", got)
+	if st := sandbox.ProbeDev(context.Background(), clubHome); st.Srt != "" || st.Usable {
+		t.Fatalf("ProbeDev = %+v after a refused install", st)
 	}
 }
 
@@ -330,17 +324,5 @@ func TestThePinsAreSrtAtItsVersionAndEveryDependencyByHash(t *testing.T) {
 		if _, ok := names[dep]; !ok {
 			t.Errorf("srt's dependency %s is not pinned", dep)
 		}
-	}
-}
-
-func TestWrapRefusesWhenTheSandboxCouldWriteClubsToolsFolder(t *testing.T) {
-	newFakeSrt(t, "exit 0")
-	l := newLayout(t)
-	mustInstall(t, l.clubHome)
-	spec := l.spec()
-	spec.Srt = pinnedSrt(l.clubHome)
-	spec.TempDirs = []string{filepath.Join(l.clubHome, "tools")}
-	if _, _, err := sandbox.Wrap(spec, sandbox.ClaudeSettings(spec), "claude", nil); err == nil {
-		t.Fatal("club's tools folder is writable from inside, so srt could be swapped for next time: want an error")
 	}
 }

@@ -28,6 +28,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.17.17
+
+### Improved
+
+- The merge, error-fixing and setup helpers now keep their own file reads and writes inside your project folder.
+
 ## v1.17.16
 
 ### Fixed

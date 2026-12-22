@@ -479,8 +479,10 @@ func exists(dir, name string) bool {
 }
 
 func runCmd(ctx context.Context, dir string, cmd []string) error {
-	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
+	args, env, _ := devserver.InSandbox(ctx, dir, cmd, os.Environ())
+	c := exec.CommandContext(ctx, args[0], args[1:]...)
 	c.Dir = dir
+	c.Env = env
 	out, err := c.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%v: %w\n%s", cmd, err, out)

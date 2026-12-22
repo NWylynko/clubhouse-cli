@@ -22,8 +22,8 @@ type Case string
 const (
 	Sandboxed        Case = "sandboxed"
 	TurnedOff        Case = "off"
+	Container        Case = "container"
 	Windows          Case = "windows"
-	MacOS            Case = "macos"
 	OtherOS          Case = "unsupported-os"
 	NoNode           Case = "node"
 	MissingTools     Case = "tools"
@@ -41,11 +41,18 @@ type Report struct {
 
 func (r Report) Sandboxed() bool { return r.Case == Sandboxed }
 
+func (r Report) Quiet() bool { return r.Case == Container || r.Case == TurnedOff }
+
+const (
+	sandboxedLine   = "your project's dev server, installs and migrations run inside srt"
+	unsandboxedLine = "your project's dev server, installs and migrations run without a sandbox"
+)
+
 func (r Report) Summary() string {
 	if r.Sandboxed() {
-		return "the merge agent on this machine runs inside srt (" + r.Srt + ")"
+		return sandboxedLine + " " + SrtVersion + ", so they can't read your private files"
 	}
-	s := "the merge agent on this machine runs without a sandbox: " + r.Problem
+	s := unsandboxedLine + ": " + r.Problem
 	if r.Fix != "" {
 		s += "\nfix: " + r.Fix
 	}
@@ -80,9 +87,13 @@ func Here(clubHome string) Machine {
 			cmd.WaitDelay = probeWaitDelay
 			return cmd.CombinedOutput()
 		},
-		Detect: Detect,
+		Detect: DetectDev,
 	}
 }
+
+var devGOOS = runtime.GOOS
+
+func goos() string { return devGOOS }
 
 const (
 	minNodeMajor = 22
@@ -91,7 +102,6 @@ const (
 
 var linuxTools = []struct{ bin, pkg string }{
 	{"bwrap", "bubblewrap"},
-	{"socat", "socat"},
 	{"rg", "ripgrep"},
 }
 
@@ -99,19 +109,21 @@ func Diagnose(ctx context.Context, m Machine) Report {
 	if r, ok := precheck(ctx, m); !ok {
 		return r
 	}
-	var missing []string
-	for _, t := range linuxTools {
-		if _, err := m.LookPath(t.bin); err != nil {
-			missing = append(missing, t.pkg)
+	if m.GOOS == "linux" {
+		var missing []string
+		for _, t := range linuxTools {
+			if _, err := m.LookPath(t.bin); err != nil {
+				missing = append(missing, t.pkg)
+			}
 		}
-	}
-	if len(missing) > 0 {
-		return Report{Case: MissingTools,
-			Problem: "srt needs " + join(missing) + ", and this machine doesn't have " + them(missing) + ".",
-			Fix:     installCommand(m, missing) + ", then run club again."}
-	}
-	if out, err := m.Run(ctx, "bwrap", "--unshare-user", "--dev-bind", "/", "/", "true"); err != nil {
-		return userNamespaces(m, lastLines(string(out), 2), err)
+		if len(missing) > 0 {
+			return Report{Case: MissingTools,
+				Problem: "srt needs " + join(missing) + ", and this machine doesn't have " + them(missing) + ".",
+				Fix:     installCommand(m, missing) + ", then run club again."}
+		}
+		if out, err := m.Run(ctx, "bwrap", "--unshare-user", "--dev-bind", "/", "/", "true"); err != nil {
+			return userNamespaces(m, lastLines(string(out), 2), err)
+		}
 	}
 	st := m.Detect(ctx, m.ClubHome)
 	if st.Srt == "" {
@@ -125,31 +137,51 @@ func Diagnose(ctx context.Context, m Machine) Report {
 	}
 	if !st.Usable {
 		return Report{Case: SrtFailed, Srt: st.Srt,
-			Problem: "srt at " + st.Srt + " can't sandbox here: " + st.Reason,
+			Problem: "srt can't sandbox here: " + st.Reason,
 			Fix:     "what srt said above is what it is missing; `club doctor` checks again."}
 	}
 	return Report{Case: Sandboxed, Srt: st.Srt}
 }
 
-const InstallHint = "run `club doctor --sandbox install` to install srt " + SrtVersion + " (or start club with CLUB_SANDBOX=install); club remembers the choice for this machine."
+const InstallHint = "club installs srt " + SrtVersion + " by itself when it starts; `club doctor` installs it now."
 
 func precheck(ctx context.Context, m Machine) (Report, bool) {
-	if strings.EqualFold(strings.TrimSpace(m.Getenv(EnvVar)), "off") {
-		return Report{Case: TurnedOff, Problem: EnvVar + "=off is set.", Fix: "unset " + EnvVar + " to let club sandbox it."}, false
+	env, _ := ParseChoice(m.Getenv(EnvVar))
+	if env == ChoseOff {
+		return Report{Case: TurnedOff, Problem: EnvVar + "=off is set.", Fix: "unset " + EnvVar + " to turn it back on."}, false
+	}
+	if env != ChoseInstall && Remembered(m.ClubHome) == ChoseOff {
+		return Report{Case: TurnedOff, Problem: "it's turned off on this machine (--sandbox off).",
+			Fix: "`club doctor --sandbox install` turns it back on."}, false
+	}
+	if inContainer(m) {
+		return Report{Case: Container, Problem: "club is running in a container, so srt isn't installed here."}, false
 	}
 	switch m.GOOS {
-	case "linux":
+	case "linux", "darwin":
 	case "windows":
-		return Report{Case: Windows, Problem: "club doesn't sandbox it on Windows.",
-			Fix: "let a teammate on Linux run it: `club hand-off conductor` on this machine."}, false
-	case "darwin":
-		return Report{Case: MacOS, Problem: "srt isn't verified on macOS yet, so club runs it unsandboxed there for now.",
-			Fix: "nothing to do here: a later club release sandboxes it on macOS."}, false
+		return Report{Case: Windows, Problem: "club doesn't sandbox them on Windows."}, false
 	default:
-		return Report{Case: OtherOS, Problem: "club only sandboxes it on Linux, and this is " + m.GOOS + ".",
-			Fix: "let a teammate on Linux run it: `club hand-off conductor` on this machine."}, false
+		return Report{Case: OtherOS, Problem: "club only sandboxes them on Linux and macOS, and this is " + m.GOOS + "."}, false
 	}
 	return nodeProblem(ctx, m)
+}
+
+var checkContainer = true
+
+func inContainer(m Machine) bool {
+	if !checkContainer {
+		return false
+	}
+	if m.Getenv("container") != "" || m.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+		return true
+	}
+	for _, f := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := m.ReadFile(f); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func nodeProblem(ctx context.Context, m Machine) (Report, bool) {

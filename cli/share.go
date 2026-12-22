@@ -128,7 +128,6 @@ func runShare(cmd *cobra.Command, _ []string) error {
 			return nil
 		}
 		ans = reply.Answers
-		askSandboxBeforeStarting(ctx, cmd, out)
 	}
 	if ans.Host == share.HostBox && sit.BoxesOff != "" {
 		return fmt.Errorf("hosted boxes are unavailable right now: %s — rerun with --host=laptop", sit.BoxesOff)

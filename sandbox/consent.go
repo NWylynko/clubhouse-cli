@@ -20,12 +20,11 @@ type Decision int
 
 const (
 	Skip Decision = iota
-	Ask
 	InstallNow
 )
 
 func (d Decision) String() string {
-	return [...]string{"skip", "ask", "install"}[d]
+	return [...]string{"skip", "install"}[d]
 }
 
 func ParseChoice(v string) (Choice, bool) {
@@ -40,7 +39,7 @@ func ParseChoice(v string) (Choice, bool) {
 	return NoChoice, false
 }
 
-func Decide(env, flag string, remembered Choice, interactive bool) Decision {
+func Decide(env, flag string, remembered Choice) Decision {
 	e, _ := ParseChoice(env)
 	f, _ := ParseChoice(flag)
 	switch {
@@ -48,14 +47,14 @@ func Decide(env, flag string, remembered Choice, interactive bool) Decision {
 		return Skip
 	case e == ChoseInstall, f == ChoseInstall:
 		return InstallNow
-	case remembered == ChoseInstall:
-		return InstallNow
 	case remembered == ChoseOff:
 		return Skip
-	case interactive:
-		return Ask
 	}
-	return Skip
+	return InstallNow
+}
+
+func WantsInstall(m Machine) bool {
+	return Decide(m.Getenv(EnvVar), "", Remembered(m.ClubHome)) == InstallNow
 }
 
 func choiceFile(clubHome string) string {
@@ -91,19 +90,4 @@ func Offer(ctx context.Context, m Machine) (bool, Report) {
 		return false, r
 	}
 	return true, Report{}
-}
-
-func Backstop(ctx context.Context, clubHome, goos string) (bool, error) {
-	if goos != "linux" || Decide(os.Getenv(EnvVar), "", Remembered(clubHome), false) != InstallNow {
-		return false, nil
-	}
-	installMu.Lock()
-	defer installMu.Unlock()
-	if Verify(clubHome) == nil {
-		return false, nil
-	}
-	if err := install(ctx, clubHome); err != nil {
-		return false, err
-	}
-	return true, nil
 }
