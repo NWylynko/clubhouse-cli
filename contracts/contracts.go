@@ -86,7 +86,7 @@ session. Read it before you touch anything.
 		writes = writes[:1]
 	}
 	for _, w := range writes {
-		rel, body := linkTarget(workDir, w[0]), w[1]
+		rel, body := w[0], w[1]
 		existing, err := projectfs.ReadFile(workDir, rel)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -105,22 +105,6 @@ func OneFile(workDir string) bool {
 	}
 	c, err := os.Stat(filepath.Join(workDir, Files[1]))
 	return err == nil && os.SameFile(a, c)
-}
-
-func linkTarget(workDir, rel string) string {
-	root, err := filepath.EvalSymlinks(workDir)
-	if err != nil {
-		return rel
-	}
-	real, err := filepath.EvalSymlinks(filepath.Join(root, rel))
-	if err != nil {
-		return rel
-	}
-	inside, err := filepath.Rel(root, real)
-	if err != nil || !filepath.IsLocal(inside) {
-		return rel
-	}
-	return filepath.ToSlash(inside)
 }
 
 const (
