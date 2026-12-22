@@ -14,15 +14,27 @@ import (
 	"github.com/nwylynko/clubhouse-cli/harness"
 )
 
+func realAgent(t *testing.T) (string, *harness.Client) {
+	t.Helper()
+	name := os.Getenv("CLUB_REAL_AGENT")
+	if name == "" {
+		name = "claude"
+	}
+	brain := harness.Lookup(name, "")
+	if brain == nil {
+		t.Skipf("%s is not installed", name)
+	}
+	if l := harness.CheckLogin(context.Background(), harness.Name(name)); l.State != harness.LoggedIn {
+		t.Skipf("%s is not signed in (%s)", name, l.Fix())
+	}
+	return name, brain
+}
+
 func TestRealHarnessResolvesConflict(t *testing.T) {
 	if os.Getenv("CLUB_REAL_HARNESS") == "" {
 		t.Skip("set CLUB_REAL_HARNESS=1 to run against the installed harness CLI (makes a real model call)")
 	}
-	name := "claude"
-	brain := harness.Lookup(name, "")
-	if brain == nil {
-		t.Skipf("harness %q not found on PATH", name)
-	}
+	name, brain := realAgent(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -89,11 +101,7 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 	if os.Getenv("CLUB_REAL_HARNESS") == "" {
 		t.Skip("set CLUB_REAL_HARNESS=1 to run against the installed harness CLI (makes a real model call)")
 	}
-	name := "claude"
-	brain := harness.Lookup(name, "")
-	if brain == nil {
-		t.Skipf("harness %q not found on PATH", name)
-	}
+	name, brain := realAgent(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
@@ -165,9 +173,17 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 		t.Fatalf("harness %q scaffolded nothing: %v", name, files)
 	}
 	t.Logf("harness %q scaffolded %d file(s): %v", name, project, files)
+	for _, want := range strings.Fields(os.Getenv("CLUB_REAL_EXPECT")) {
+		if !has(files, want) {
+			t.Fatalf("harness %q did not land %s: %v", name, want, files)
+		}
+	}
+	if has(files, ".grok/sandbox.toml") {
+		t.Fatalf("club's grok profile was committed: %v", files)
+	}
 	if os.Getenv("CLUB_REAL_SANDBOX") != "" {
 		for _, l := range lines() {
-			if strings.HasPrefix(l, "warn setup:") && strings.Contains(l, "without") {
+			if strings.HasPrefix(l, "warn setup:") && strings.Contains(l, "sandbox") {
 				t.Fatalf("setup ran without its sandbox: %s", l)
 			}
 		}
