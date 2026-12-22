@@ -18,12 +18,6 @@ func SetProbeTimeoutsForTest(tool, srt time.Duration) (restore func()) {
 	return func() { toolProbeTimeout, probeTimeout = prevTool, prevSrt }
 }
 
-func SetDetectRetryForTest(d time.Duration) (restore func()) {
-	prev := detectRetry
-	detectRetry = d
-	return func() { detectRetry = prev }
-}
-
 func SweepAfterForTest(d time.Duration) (restore func()) {
 	prev := staleInstallAge
 	staleInstallAge = d

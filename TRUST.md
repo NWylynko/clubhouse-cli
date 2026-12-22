@@ -90,10 +90,21 @@ Two things run on your machine that you did not type:
   `--sandbox off` or `CLUB_SANDBOX=off` turns the sandbox off; where srt can't
   run, club says so once and runs them as before.
 - **The conductor** runs the harness CLI you picked (Claude Code, Codex,
-  Cursor) with its permission prompts turned off — Claude Code is invoked with
-  `--dangerously-skip-permissions`
-  ([`harness/harness.go`](./harness/harness.go)) — so it can merge branches
-  and fix breakage without a human clicking through. It runs on whichever
+  Grok) without a human clicking through
+  ([`harness/harness.go`](./harness/harness.go),
+  [`harness/sandbox.go`](./harness/sandbox.go)). Merging and error fixing
+  are text in, text out, in an empty folder: Claude Code runs with no
+  tools, Codex runs in its read-only sandbox, and Grok runs with no tools
+  and in its read-only sandbox when that can start (on Linux without
+  bubblewrap or user namespaces it runs with no tools only); club writes
+  the result itself. Project setup runs commands (generators, installs) inside
+  the agent's own sandbox, with internet access, write access to the
+  project, and credential folders such as `~/.ssh`, `~/.aws` and
+  `~/.config/gh` hidden from it. If that sandbox can't start on your
+  machine (an older agent CLI, or on Linux no bubblewrap or no user
+  namespaces), club checks this before setup begins, says so once and how
+  to fix it, and runs setup without a sandbox; if the sandbox breaks partway
+  through, setup stops instead. `club doctor` shows which applies. It runs on whichever
   member holds the conductor lease: on a managed box that is the box; without
   one, it is a teammate's laptop with a logged-in harness.
   Intelligence is always your own harness subscription; Clubhouse never holds a

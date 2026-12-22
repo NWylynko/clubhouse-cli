@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,17 +13,30 @@ import (
 	"github.com/nwylynko/clubhouse-cli/conductor"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/harness"
+	"github.com/nwylynko/clubhouse-cli/logx"
 )
+
+func realAgent(t *testing.T) (string, *harness.Client) {
+	t.Helper()
+	name := os.Getenv("CLUB_REAL_AGENT")
+	if name == "" {
+		name = "claude"
+	}
+	brain := harness.Lookup(name, "")
+	if brain == nil {
+		t.Skipf("%s is not installed", name)
+	}
+	if l := harness.CheckLogin(context.Background(), harness.Name(name)); l.State != harness.LoggedIn {
+		t.Skipf("%s is not signed in (%s)", name, l.Fix())
+	}
+	return name, brain
+}
 
 func TestRealHarnessResolvesConflict(t *testing.T) {
 	if os.Getenv("CLUB_REAL_HARNESS") == "" {
 		t.Skip("set CLUB_REAL_HARNESS=1 to run against the installed harness CLI (makes a real model call)")
 	}
-	name := "claude"
-	brain := harness.Lookup(name, "")
-	if brain == nil {
-		t.Skipf("harness %q not found on PATH", name)
-	}
+	name, brain := realAgent(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -89,11 +103,7 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 	if os.Getenv("CLUB_REAL_HARNESS") == "" {
 		t.Skip("set CLUB_REAL_HARNESS=1 to run against the installed harness CLI (makes a real model call)")
 	}
-	name := "claude"
-	brain := harness.Lookup(name, "")
-	if brain == nil {
-		t.Skipf("harness %q not found on PATH", name)
-	}
+	name, brain := realAgent(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
@@ -104,14 +114,19 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 	}
 	defer host.Close(ctx)
 	brief := "a single-page static website with an index.html and a style.css, no build step"
+	if b := os.Getenv("CLUB_REAL_BRIEF"); b != "" {
+		brief = b
+	}
 	if err := conductor.WriteBrief(ctx, host, sbGit.SessionIdentity("host", pin), brief); err != nil {
 		t.Fatal(err)
 	}
 
+	lines := logLines(t)
+	early := agentOutputBeforeExit(t)
 	board := &conductor.StateBoard{}
 	setup := &conductor.Setup{
 		Host: host, ID: sbGit.SessionIdentity("conductor", pin),
-		Agent: conductor.HarnessScaffolder(brain), Harness: name, States: board,
+		Agent: early.wrap(conductor.HarnessScaffolder(brain)), Harness: name, States: board,
 	}
 	sampled := make(chan []string, 1)
 	stop := make(chan struct{})
@@ -138,11 +153,19 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 	if err != nil {
 		t.Fatalf("real %s scaffold: %v", name, err)
 	}
-	if len(activities) < 2 {
-		t.Fatalf("harness %q reported no progress while it worked (%d activities: %v) — "+
-			"the argv is asking for a format that buffers until exit", name, len(activities), activities)
+	if name == string(harness.Codex) {
+		n := early.count()
+		if n == 0 {
+			t.Fatalf("harness %q printed nothing until it exited — the argv is asking for a format that buffers until exit", name)
+		}
+		t.Logf("harness %q printed %d line(s) while it was still running", name, n)
+	} else {
+		if len(activities) < 2 {
+			t.Fatalf("harness %q reported no progress while it worked (%d activities: %v) — "+
+				"the argv is asking for a format that buffers until exit", name, len(activities), activities)
+		}
+		t.Logf("harness %q reported %d activities: %v", name, len(activities), activities)
 	}
-	t.Logf("harness %q reported %d activities: %v", name, len(activities), activities)
 
 	files := mainFiles(t, host)
 	if !has(files, ".club/setup.done") {
@@ -161,6 +184,70 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 		t.Fatalf("harness %q scaffolded nothing: %v", name, files)
 	}
 	t.Logf("harness %q scaffolded %d file(s): %v", name, project, files)
+	for _, want := range strings.Fields(os.Getenv("CLUB_REAL_EXPECT")) {
+		if !has(files, want) {
+			t.Fatalf("harness %q did not land %s: %v", name, want, files)
+		}
+	}
+	if has(files, ".grok/sandbox.toml") {
+		t.Fatalf("club's grok profile was committed: %v", files)
+	}
+	if os.Getenv("CLUB_REAL_SANDBOX") != "" {
+		for _, l := range lines() {
+			if strings.HasPrefix(l, "warn setup:") && strings.Contains(l, "sandbox") {
+				t.Fatalf("setup ran without its sandbox: %s", l)
+			}
+		}
+		t.Logf("setup ran in %s's own sandbox", name)
+	}
+}
+
+type earlyOutput struct {
+	mu      sync.Mutex
+	start   time.Time
+	seen    []time.Time
+	counted int
+}
+
+func agentOutputBeforeExit(t *testing.T) *earlyOutput {
+	t.Helper()
+	e := &earlyOutput{}
+	t.Cleanup(logx.AddSink(func(ts time.Time, level, component, _ string) {
+		if level != "info" || component != "setup" {
+			return
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if !e.start.IsZero() {
+			e.seen = append(e.seen, ts)
+		}
+	}))
+	return e
+}
+
+func (e *earlyOutput) wrap(agent conductor.Scaffolder) conductor.Scaffolder {
+	return func(ctx context.Context, dir, prompt string, onActivity func(string)) error {
+		e.mu.Lock()
+		e.start, e.seen = time.Now(), nil
+		e.mu.Unlock()
+		err := agent(ctx, dir, prompt, onActivity)
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		exit := time.Now()
+		for _, ts := range e.seen {
+			if exit.Sub(ts) >= time.Second {
+				e.counted++
+			}
+		}
+		e.start, e.seen = time.Time{}, nil
+		return err
+	}
+}
+
+func (e *earlyOutput) count() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.counted
 }
 
 func writeCommitPush(t *testing.T, ctx context.Context, c *sbGit.Cmd, dir, rel, body, msg, branch string) {

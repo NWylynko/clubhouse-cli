@@ -15,20 +15,28 @@ func TestCodexSetupScaffoldsWithExplicitPermissions(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "codex")
 	const script = `#!/bin/sh
 set -eu
+case "$1" in
+  --version) echo "codex-cli 0.179.0"; exit 0 ;;
+  sandbox) exit 0 ;;
+esac
 [ "$1" = exec ]
 shift
-sandbox= approvals= prompt=
+profile= approvals= prompt=
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --sandbox) sandbox="$2"; shift 2 ;;
-    -c|--config) approvals="$2"; shift 2 ;;
+    -c|--config)
+      case "$2" in
+        'default_permissions="club_setup"') profile=1 ;;
+        'approval_policy="never"') approvals=1 ;;
+      esac
+      shift 2 ;;
     --skip-git-repo-check) shift ;;
     --*) echo "error: unexpected argument '$1' found" >&2; exit 2 ;;
     *) prompt="$1"; shift ;;
   esac
 done
-[ "$sandbox" = workspace-write ]
-[ "$approvals" = 'approval_policy="never"' ]
+[ "$profile" = 1 ]
+[ "$approvals" = 1 ]
 case "$prompt" in *"vite react app"*) ;; *) exit 3 ;; esac
 echo '{"scripts":{"dev":"vite --host 0.0.0.0 --port 3000"}}' > package.json
 echo '<div id="root"></div>' > index.html

@@ -27,9 +27,7 @@ func HarnessResolver(c *harness.Client) ConflictResolver {
 	if c == nil {
 		return nil
 	}
-	c = sandboxed(c, false)
 	return func(ctx context.Context, workDir, branch, intent string, conflicted []string) (map[string]string, error) {
-		c := withDir(c, workDir)
 		docs := readDocs(workDir)
 		out := make(map[string]string, len(conflicted))
 		for _, path := range conflicted {
@@ -45,7 +43,7 @@ func HarnessResolver(c *harness.Client) ConflictResolver {
 			if err != nil {
 				return nil, err
 			}
-			out[path] = stripFences(resolved)
+			out[path] = withEnding(stripFences(resolved), string(body))
 		}
 		return out, nil
 	}
@@ -60,7 +58,6 @@ func HarnessFixer(c *harness.Client) Fixer {
 	if c == nil {
 		return nil
 	}
-	c = sandboxed(c, false)
 	return func(ctx context.Context, errLog string, files map[string]string) (string, string, error) {
 		user := fmt.Sprintf("Runtime error from the dev server logs:\n%s\n\nCurrent source files:\n%s", errLog, renderTree(files))
 		raw, err := c.Complete(ctx, fixSystem, user)
@@ -85,7 +82,7 @@ func HarnessScaffolder(c *harness.Client) Scaffolder {
 	if c == nil {
 		return nil
 	}
-	c = sandboxed(c, true)
+	c = setupAgent(c)
 	return func(ctx context.Context, dir, prompt string, onActivity func(string)) error {
 		run := *c
 		if onActivity != nil {
@@ -123,13 +120,9 @@ func (w *logWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func withDir(c *harness.Client, dir string) *harness.Client {
-	if c == nil || dir == "" {
-		return c
-	}
-	cp := *c
-	cp.Dir = dir
-	return &cp
+func withEnding(resolved, original string) string {
+	body := strings.TrimRight(resolved, "\r\n")
+	return body + original[len(strings.TrimRight(original, "\r\n")):]
 }
 
 func readDocs(workDir string) string {

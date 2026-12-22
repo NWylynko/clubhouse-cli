@@ -47,6 +47,7 @@ func TestAgentStreamsWhileItRuns(t *testing.T) {
 	w := &gateWriter{gate: gate}
 
 	bin := agentScript(t, "echo scaffolding...; until [ -f gate ]; do :; done; echo done")
+	defer harness.StubCodexSandbox("")()
 	c := &harness.Client{Name: harness.Codex, Bin: bin}
 	if err := c.Agent(context.Background(), dir, "go", w); err != nil {
 		t.Fatalf("agent run: %v (output %q)", err, w.String())
@@ -63,6 +64,7 @@ func TestAgentRunsInTheGivenDirectory(t *testing.T) {
 	}
 	w := &gateWriter{gate: filepath.Join(t.TempDir(), "unused")}
 	bin := agentScript(t, "cat marker.txt")
+	defer harness.StubCodexSandbox("")()
 	c := &harness.Client{Name: harness.Codex, Bin: bin}
 	if err := c.Agent(context.Background(), dir, "go", w); err != nil {
 		t.Fatalf("agent run: %v", err)

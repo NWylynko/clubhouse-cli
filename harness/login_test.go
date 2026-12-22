@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,6 +108,11 @@ func TestGrokLoginIsReadFromWhoami(t *testing.T) {
 	}
 	if !strings.Contains(l.Fix(), "grok login") {
 		t.Fatalf("fix %q does not name `grok login`", l.Fix())
+	}
+
+	fakeBin(t, dir, "grok", `[ "$1" = "whoami" ] && { echo "Not signed in"; exit 1; }; exit 2`)
+	if l := harness.CheckLogin(context.Background(), harness.Grok); l.State != harness.LoggedOut {
+		t.Fatalf("grok 1.x signed out: state = %v, want LoggedOut", l.State)
 	}
 
 	fakeBin(t, dir, "grok", `[ "$1" = "whoami" ] && { echo "✓ Logged in as a@b.c"; exit 0; }; exit 2`)
@@ -216,7 +222,7 @@ exit 0
 	data, _ := os.ReadFile(filepath.Join(dir, "env.seen"))
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := "HOME=" + home + " CFG=" + cfg
-	if len(lines) != 2 || lines[0] != want || lines[1] != want {
+	if len(lines) < 2 || slices.ContainsFunc(lines, func(l string) bool { return l != want }) {
 		t.Fatalf("login check and agent saw different environments, want both %q:\n%s", want, data)
 	}
 }
