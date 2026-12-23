@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/durability"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/internal/gittest"
@@ -136,5 +137,44 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTheMirrorFastForwardsAndNeverOverwritesCommits(t *testing.T) {
+	ctx := context.Background()
+	dripHome(t)
+	bare := hostBareWithMain(t)
+	remote := filepath.Join(t.TempDir(), "backup.git")
+	must(t, sbGit.Run(ctx, "", "init", "--bare", remote))
+	m := &durability.Mirror{Bare: bare, Config: durability.Config{RemoteURL: remote}}
+	head := func(repo string) string {
+		out, err := sbGit.Output(ctx, repo, "rev-parse", "main")
+		must(t, err)
+		return strings.TrimSpace(out)
+	}
+	commit := func(repo, name string) {
+		dir := t.TempDir()
+		must(t, sbGit.Run(ctx, "", "clone", "-q", "-b", "main", repo, dir))
+		c := &sbGit.Cmd{Dir: dir, Env: sbGit.SessionIdentity("host", "mirr04").EnvVars()}
+		must(t, c.Run(ctx, "commit", "-q", "--allow-empty", "-m", name))
+		must(t, c.Run(ctx, "push", "-q", "origin", "main"))
+	}
+
+	must(t, m.PushNow(ctx))
+	commit(bare, "session work")
+	must(t, m.PushNow(ctx))
+	if got, want := head(remote), head(bare); got != want {
+		t.Fatalf("the mirror did not fast-forward: %s, want %s", got, want)
+	}
+
+	commit(remote, "someone else's work")
+	commit(bare, "more session work")
+	theirs := head(remote)
+	err := m.PushNow(ctx)
+	if durability.Classify(err) != controlplane.MirrorRejected {
+		t.Fatalf("err = %v, want a rejected push", err)
+	}
+	if got := head(remote); got != theirs {
+		t.Fatalf("the mirror overwrote someone else's commit: main is %s, want %s", got, theirs)
 	}
 }

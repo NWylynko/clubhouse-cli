@@ -18,6 +18,17 @@ import (
 
 var log = logx.New("mirror")
 
+// SourceRequested marks a mirror endpoint someone asked for. v1.18.1 and older
+// record a repo's origin unasked, as "starter" or "host".
+const SourceRequested = "requested"
+
+func RequestedURL(ep controlplane.Endpoint) string {
+	if ep.Source != SourceRequested {
+		return ""
+	}
+	return ep.URL
+}
+
 type Config struct {
 	RemoteURL string
 	Token     string
@@ -275,7 +286,7 @@ func (m *Mirror) PushNow(ctx context.Context) error {
 		return err
 	}
 
-	args, env := withToken(m.Config.Token, "push", "--force", remote, "main:main")
+	args, env := withToken(m.Config.Token, "push", remote, "main:main")
 	c := &sbGit.Cmd{Dir: m.Bare, Env: env}
 	if err := c.Run(ctx, args...); err != nil {
 		m.lastErr = err

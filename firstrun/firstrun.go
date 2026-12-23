@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/nwylynko/clubhouse-cli/devserver"
-	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/session"
 	"github.com/nwylynko/clubhouse-cli/starter"
@@ -88,18 +87,7 @@ func Detect(seedDir string) Plan {
 		}
 	}
 	p.Seeded = seedDir != ""
-	if seedDir != "" {
-		p.MirrorURL = originOf(seedDir)
-	}
 	return p
-}
-
-func originOf(dir string) string {
-	out, err := sbGit.Output(context.Background(), dir, "remote", "get-url", "origin")
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(out)
 }
 
 func Ask(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remembered Remembered) (Plan, error) {

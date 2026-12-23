@@ -301,7 +301,10 @@ func (j *Joined) startDurableMirror(ctx context.Context) {
 	url := ""
 	if sess, err := j.Control.Session(ctx, j.Session.PIN); err == nil {
 		// raw endpoint ok: the GitHub mirror is an HTTPS URL pushed to, never a session endpoint dialled.
-		url = sess.Endpoints[controlplane.EndpointMirror].URL
+		ep := sess.Endpoints[controlplane.EndpointMirror]
+		if url = durability.RequestedURL(ep); url == "" && ep.URL != "" {
+			j.log.Warnf("not backing up to %s: an older club recorded it without asking — start a session with --mirror to use it", ep.URL)
+		}
 	}
 	cfg := durability.LoadConfig(url)
 	if cfg.RemoteURL == "" {

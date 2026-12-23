@@ -18,6 +18,7 @@ type HTTPSRemote struct {
 	URL   string
 	Bare  string
 	Token string
+	Cert  []byte
 
 	authedPushes atomic.Int32
 	authedFetch  atomic.Int32
@@ -72,7 +73,8 @@ func StartHTTPSRemote(t *testing.T, token string) *HTTPSRemote {
 		backend.ServeHTTP(w, req)
 	}))
 	t.Cleanup(srv.Close)
-	trustInTheBundledGit(t, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
+	r.Cert = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	trustInTheBundledGit(t, r.Cert)
 	r.URL = srv.URL + "/org/repo.git"
 	return r
 }
