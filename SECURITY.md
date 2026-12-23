@@ -73,9 +73,10 @@ holds the first four mechanically.
   label records that a person reviewed the diff; it doesn't prove it.
 - **Repo settings are not in this repo.** The rules above assume settings
   only a repo admin can apply: a ruleset on `main` that requires a PR and the
-  `pr` checks, `v*` tags that only the maintainer can create, secret scanning
-  with push protection, and Actions set to require SHA-pinned actions. A
-  workflow can't enforce these for itself.
+  `pr` checks, `v*` tags that only a repo admin's account can create (a coding
+  agent may push one with it, under the rules in [`AGENTS.md`](./AGENTS.md)),
+  secret scanning with push protection, and Actions set to require SHA-pinned
+  actions. A workflow can't enforce these for itself.
 
 ### Findings from 2026-12-19
 
