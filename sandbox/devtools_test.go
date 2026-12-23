@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/nwylynko/clubhouse-cli/sandbox"
@@ -71,11 +72,29 @@ func TestDockerInTheSandboxKeepsItsContextAndPluginsButNotTheRegistryLogins(t *t
 	}
 }
 
-func TestWithoutADockerConfigThereIsNothingToHide(t *testing.T) {
-	t.Setenv("DOCKER_CONFIG", "")
-	dir, err := sandbox.DevDocker(t.TempDir(), t.TempDir())
-	if dir != "" || err != nil {
-		t.Fatalf("DevDocker = %q, %v, want nothing", dir, err)
+func TestWithoutADockerConfigDockerGetsClubsOwnEmptyOne(t *testing.T) {
+	for _, folder := range []bool{false, true} {
+		t.Setenv("DOCKER_CONFIG", "")
+		home := t.TempDir()
+		real := filepath.Join(home, ".docker")
+		if folder {
+			if err := os.MkdirAll(filepath.Join(real, "contexts"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dir, err := sandbox.DevDocker(home, t.TempDir())
+		if err != nil || dir == "" {
+			t.Fatalf("~/.docker exists: %v: DevDocker = %q, %v, want a folder docker can write its build state to", folder, dir, err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "config.json")); err != nil || strings.TrimSpace(string(b)) != "{}" {
+			t.Errorf("config.json = %q, %v, want an empty one", b, err)
+		}
+		if _, err := os.Readlink(filepath.Join(dir, "contexts")); (err == nil) != folder {
+			t.Errorf("~/.docker exists: %v: the member's contexts are linked: %v", folder, err == nil)
+		}
+		if _, err := os.Stat(real); !folder && err == nil {
+			t.Error("club made ~/.docker in the member's home")
+		}
 	}
 }
 

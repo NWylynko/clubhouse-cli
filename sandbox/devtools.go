@@ -24,16 +24,13 @@ func dockerConfigDir(home string) string {
 }
 
 // DevDocker gives the sandbox a Docker config folder without the member's
-// registry logins: config.json minus its logins, and the real folder's other
-// entries (contexts, plugins, Docker Desktop's socket) linked in. It returns
-// "" when there is no config.json to hide.
+// registry logins: config.json minus its logins (empty when the member has
+// none), and the real folder's other entries (contexts, plugins, Docker
+// Desktop's socket) linked in. Docker also keeps its build state there.
 func DevDocker(home, clubHome string) (string, error) {
 	real := dockerConfigDir(home)
 	b, err := os.ReadFile(filepath.Join(real, "config.json"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
 	cfg := map[string]json.RawMessage{}
@@ -55,7 +52,7 @@ func DevDocker(home, clubHome string) (string, error) {
 
 func linkEntries(real, dir string, skip func(name string) bool) error {
 	entries, err := os.ReadDir(real)
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	for _, e := range entries {

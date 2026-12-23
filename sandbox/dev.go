@@ -47,8 +47,8 @@ var devCachePaths = []string{
 }
 
 var devMadeCachePaths = map[string][]string{
-	"linux":  {".npm", ".cache"},
-	"darwin": {".npm"},
+	"linux":  {".npm", ".cache", ".local/share/pnpm"},
+	"darwin": {".npm", "Library/pnpm"},
 }
 
 const expoHomeEnv = "__UNSAFE_EXPO_HOME_DIRECTORY"
