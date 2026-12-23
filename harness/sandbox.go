@@ -25,7 +25,7 @@ import (
 var credentialPaths = []string{
 	".ssh", ".aws", ".azure", ".config/gcloud", ".config/gh", ".config/hub", ".kube", ".docker",
 	".gnupg", ".password-store", ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".yarnrc.yml",
-	".vault-token", ".terraform.d", ".cargo/credentials.toml", ".gem/credentials", ".config/op",
+	".vault-token", ".terraform.d", ".config/op",
 	"Library/Keychains", ".codex",
 }
 
@@ -36,7 +36,7 @@ func (c *Client) denyRead(project string) []string {
 		for _, rel := range credentialPaths {
 			paths = append(paths, filepath.Join(home, filepath.FromSlash(rel)))
 		}
-		paths = append(paths, sandbox.WranglerLogins(hostGOOS, home)...)
+		paths = append(paths, sandbox.ToolLogins(hostGOOS, home)...)
 	}
 	paths = append(paths, c.agentDeny(home)...)
 	paths = append(paths, c.DenyRead...)
@@ -98,6 +98,7 @@ func cacheEnv(cache string) []string {
 		"GOMODCACHE=" + filepath.Join(cache, "go", "mod"),
 		"GOCACHE=" + filepath.Join(cache, "go", "build"),
 		"XDG_CACHE_HOME=" + filepath.Join(cache, "xdg"),
+		"POETRY_CONFIG_DIR=" + filepath.Join(cache, "poetry"),
 	}
 }
 

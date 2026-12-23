@@ -12,7 +12,8 @@ import (
 
 func noToolHomes(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "COMPOSER_HOME", "CARGO_HOME"} {
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "COMPOSER_HOME", "CARGO_HOME",
+		"BUNDLE_CONFIG", "BUNDLE_USER_CONFIG", "BUNDLE_USER_HOME", "POETRY_CONFIG_DIR", "UV_CREDENTIALS_DIR"} {
 		t.Setenv(k, "")
 	}
 }
@@ -27,7 +28,7 @@ func put(t *testing.T, path string) {
 	}
 }
 
-func TestGemComposerAndCargoLoginsAreHiddenAndTheirCachesStayWritable(t *testing.T) {
+func TestPackageManagersLoginsAreHiddenAndTheirCachesStayWritable(t *testing.T) {
 	for _, goos := range []string{"linux", "darwin"} {
 		t.Run(goos, func(t *testing.T) {
 			noToolHomes(t)
@@ -37,6 +38,12 @@ func TestGemComposerAndCargoLoginsAreHiddenAndTheirCachesStayWritable(t *testing
 			t.Setenv("XDG_CONFIG_HOME", config)
 			t.Setenv("COMPOSER_HOME", composer)
 			t.Setenv("CARGO_HOME", cargo)
+			bundle, poetry, uv := t.TempDir(), t.TempDir(), t.TempDir()
+			t.Setenv("BUNDLE_CONFIG", filepath.Join(bundle, "one"))
+			t.Setenv("BUNDLE_USER_CONFIG", filepath.Join(bundle, "two"))
+			t.Setenv("BUNDLE_USER_HOME", bundle)
+			t.Setenv("POETRY_CONFIG_DIR", poetry)
+			t.Setenv("UV_CREDENTIALS_DIR", uv)
 			logins := []string{
 				filepath.Join(home, ".gem/credentials"),
 				filepath.Join(home, ".local/share/gem/credentials"),
@@ -49,11 +56,26 @@ func TestGemComposerAndCargoLoginsAreHiddenAndTheirCachesStayWritable(t *testing
 				filepath.Join(home, ".cargo/credentials"),
 				filepath.Join(cargo, "credentials.toml"),
 				filepath.Join(cargo, "credentials"),
+				filepath.Join(home, ".bundle/config"),
+				filepath.Join(bundle, "one"),
+				filepath.Join(bundle, "two"),
+				filepath.Join(bundle, "config"),
+				filepath.Join(home, ".config/pypoetry/auth.toml"),
+				filepath.Join(config, "pypoetry/auth.toml"),
+				filepath.Join(poetry, "auth.toml"),
+				filepath.Join(home, ".local/share/uv/credentials/credentials.toml"),
+				filepath.Join(data, "uv/credentials/credentials.toml"),
+				filepath.Join(uv, "credentials.toml"),
+			}
+			if goos == "darwin" {
+				logins = append(logins,
+					filepath.Join(home, "Library/Application Support/pypoetry/auth.toml"),
+					filepath.Join(home, "Library/Application Support/uv/credentials/credentials.toml"))
 			}
 			for _, f := range logins {
 				put(t, f)
 			}
-			caches := []string{".gem", ".composer", ".cargo/registry", ".cargo/git"}
+			caches := []string{".gem", ".bundle", ".composer", ".cargo/registry", ".cargo/git"}
 			for _, d := range caches {
 				if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
 					t.Fatal(err)
@@ -66,6 +88,11 @@ func TestGemComposerAndCargoLoginsAreHiddenAndTheirCachesStayWritable(t *testing
 				}
 				if !slices.Contains(paths(fs.DenyWrite), f) {
 					t.Errorf("%s is writable", f)
+				}
+			}
+			for _, f := range []string{".cargo/config.toml", ".config/pip/pip.conf", ".pip/pip.conf", ".config/pypoetry/config.toml", ".config/uv/uv.toml"} {
+				if slices.Contains(paths(fs.DenyRead), filepath.Join(home, f)) {
+					t.Errorf("~/%s holds settings installs need, and is hidden", f)
 				}
 			}
 			for _, d := range caches {
@@ -101,6 +128,13 @@ func TestTheLoginHintAppearsOnlyWhenTheToolsHiddenLoginExistsAndNoVariableReplac
 		{"a registry token set", ".cargo/credentials.toml", []string{"cargo", "fetch"}, []string{"CARGO_REGISTRIES_ACME_TOKEN=x"}, nil},
 		{"crates.io's token doesn't open a private registry", ".cargo/credentials.toml", []string{"cargo", "fetch"}, []string{"CARGO_REGISTRY_TOKEN=x"}, []string{"CARGO_REGISTRIES_<NAME>_TOKEN"}},
 		{"gem's login is only for gem push", ".gem/credentials", []string{"bundle", "install"}, nil, nil},
+		{"bundler", ".bundle/config", []string{"bundle", "install"}, nil, []string{"~/.bundle/config", "BUNDLE_GEMS__EXAMPLE__COM"}},
+		{"bundler with a setting that isn't a login", ".bundle/config", []string{"bundle", "install"}, []string{"BUNDLE_PATH=vendor"}, []string{"BUNDLE_GEMS__EXAMPLE__COM"}},
+		{"a gem server's login set", ".bundle/config", []string{"bundle", "install"}, []string{"BUNDLE_GEMS__ACME__TEST=u:p"}, nil},
+		{"poetry", ".config/pypoetry/auth.toml", []string{"poetry", "install"}, nil, []string{"POETRY_HTTP_BASIC_<NAME>_USERNAME", "_PASSWORD"}},
+		{"a poetry login set", ".config/pypoetry/auth.toml", []string{"poetry", "install"}, []string{"POETRY_HTTP_BASIC_ACME_PASSWORD=x"}, nil},
+		{"uv", ".local/share/uv/credentials/credentials.toml", []string{"uv", "sync"}, nil, []string{"UV_INDEX_<NAME>_USERNAME", "_PASSWORD"}},
+		{"a uv login set", ".local/share/uv/credentials/credentials.toml", []string{"uv", "sync"}, []string{"UV_INDEX_ACME_PASSWORD=x"}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -168,6 +202,36 @@ func TestWithARegistryTokenSetCargoGetsAHomeWithoutTheHiddenLoginOnLinux(t *test
 		home, club := setup(t, c.login)
 		if dir, err := sandbox.DevCargo(c.goos, home, club, c.env); dir != "" || err != nil {
 			t.Errorf("%s: DevCargo = %q, %v, want the member's own cargo home", c.name, dir, err)
+		}
+	}
+}
+
+func TestPoetryGetsItsSettingsWithoutItsHiddenLogin(t *testing.T) {
+	for goos, rel := range map[string]string{"linux": ".config/pypoetry", "darwin": "Library/Application Support/pypoetry"} {
+		noToolHomes(t)
+		home, club := t.TempDir(), t.TempDir()
+		real := filepath.Join(home, rel)
+		put(t, filepath.Join(real, "config.toml"))
+		if dir, err := sandbox.DevPoetry(goos, home, club); dir != "" || err != nil {
+			t.Errorf("%s with no login: DevPoetry = %q, %v, want the member's own folder", goos, dir, err)
+		}
+		put(t, filepath.Join(real, "auth.toml"))
+		dir, err := sandbox.DevPoetry(goos, home, club)
+		if err != nil || dir == "" {
+			t.Fatalf("%s: DevPoetry = %q, %v", goos, dir, err)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "auth.toml")); err == nil {
+			t.Errorf("%s: the login is in Poetry's folder in the sandbox", goos)
+		}
+		if got, _ := os.Readlink(filepath.Join(dir, "config.toml")); got != filepath.Join(real, "config.toml") {
+			t.Errorf("%s: Poetry's settings link to %q", goos, got)
+		}
+		fs := sandbox.DevPolicy(sandbox.DevSpec{GOOS: goos, Home: home, ClubHome: club, WorkDir: filepath.Join(club, "work"), Poetry: dir})
+		if !slices.Contains(paths(fs.AllowRead), dir) {
+			t.Errorf("%s: Poetry can't read %s", goos, dir)
+		}
+		if slices.Contains(paths(fs.AllowWrite), dir) || slices.Contains(paths(fs.AllowWrite), real) {
+			t.Errorf("%s: Poetry's settings became writable", goos)
 		}
 	}
 }
