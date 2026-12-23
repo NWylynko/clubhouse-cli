@@ -30,14 +30,31 @@ Maintenance release: nothing you'll notice changed.
 
 ## The sequence
 
-Consume, then commit, then tag — in that order, so the tag points at a tree
-whose CHANGELOG.md already says what shipped and whose ledgers are empty.
+A tag publishes at once and can't be undone, so it goes last, on the release PR's
+merge commit. Push only the tag, never main.
+
+1. Open the release PR from a branch off the latest main:
 
 ```sh
 make next-version-consume
 git add -A && git commit -m "release v0.1.1"
-git tag -a v0.1.1 -m "v0.1.1"
-git push origin main --follow-tags
+```
+
+2. Run the private services repo's full suite against the PR's head. It must be green.
+3. The manager bot squash-merges the PR.
+4. Check that the merge commit's tree is the tested one (this prints nothing):
+
+```sh
+git fetch origin
+git diff --exit-code <tested-commit> <merge-commit>
+```
+
+5. Wait for the manager bot's go-ahead.
+6. Tag the merge commit and push the tag:
+
+```sh
+git tag -a v0.1.1 -m "v0.1.1" <merge-commit>
+git push origin v0.1.1
 ```
 
 The number is derived, not decided: a `type: new` note or an additive or breaking
