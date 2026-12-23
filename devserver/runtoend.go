@@ -8,8 +8,9 @@ import (
 
 const leftoverGrace = time.Second
 
-// RunToEnd runs c, which must come from exec.CommandContext, and returns once
-// nothing it started is left: on its own exit, on cancel, or when club dies.
+// RunToEnd runs c, which must come from exec.CommandContext, and stops what it
+// started. On cancel that is the whole process tree. When c exits by itself, or
+// club dies, it is c's process group: a child that left the group can survive.
 func RunToEnd(c *exec.Cmd) error {
 	if c.Err != nil {
 		return c.Err

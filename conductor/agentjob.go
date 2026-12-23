@@ -192,9 +192,9 @@ func (j *job) mergeHistory(ctx context.Context, mainSHA, tip string) string {
 	for _, side := range []struct{ name, sha string }{{"main", mainSHA}, {"the branch", tip}} {
 		log, _ := j.git.Output(ctx, "log", "--oneline", "--no-decorate", "-20", base+".."+side.sha)
 		stat, _ := j.git.Output(ctx, "diff", "--stat=100", base, side.sha)
-		fmt.Fprintf(&b, "\n== %s ==\n%s%s", side.name, orNone(log), stat)
+		fmt.Fprintf(&b, "\n== %s ==\n%s", side.name, clip(orNone(log)+stat, 3000))
 	}
-	return clip(b.String(), 6000)
+	return b.String()
 }
 
 func (j *job) recentHistory(ctx context.Context) string {

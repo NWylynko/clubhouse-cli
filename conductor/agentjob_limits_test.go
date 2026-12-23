@@ -300,3 +300,37 @@ func TestTheSandboxCheckRunsOnceAndDoesNotHoldUpTheStart(t *testing.T) {
 		t.Fatalf("the check ran %d times, want 1", strings.Count(string(b), "x"))
 	}
 }
+
+func TestALongMainSideDoesNotPushTheBranchOutOfThePrompt(t *testing.T) {
+	pin := "lim008"
+	f := newConflictFixture(t, pin)
+	for i := 0; i < 120; i++ {
+		name := "main-side-" + strings.Repeat("x", 60) + strconv.Itoa(i) + ".txt"
+		if err := os.WriteFile(filepath.Join(f.seed, name), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.sc.Run(f.ctx, "add", "-A"); err != nil {
+		t.Fatal(err)
+	}
+	writeCommitPush(t, f.ctx, f.sc, f.seed, "last.txt", "x\n", "MAIN-SIDE-COMMIT", "main")
+	writeCommitPush(t, f.ctx, f.ac, f.alice, "alice-only.txt", "x\n", "BRANCH-SIDE-COMMIT", "client/alice")
+	agent := &editingAgent{edit: func(dir string) error { return resolveMarkers(dir, "app.txt") }}
+	m := jobMerger(f, pin, noText(t))
+	m.Agent = agent.run
+	if err := m.Tick(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if agent.calls != 1 {
+		t.Fatalf("the agent ran %d times, want 1", agent.calls)
+	}
+	prompt := agent.prompts[0]
+	if !strings.Contains(prompt, "…") {
+		t.Fatal("fixture: main's side was not long enough to be clipped")
+	}
+	for _, want := range []string{"MAIN-SIDE-COMMIT", "BRANCH-SIDE-COMMIT", "alice-only.txt"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the prompt lacks %s", want)
+		}
+	}
+}
