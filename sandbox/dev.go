@@ -47,8 +47,8 @@ var devCachePaths = []string{
 }
 
 var devMadeCachePaths = map[string][]string{
-	"linux":  {".npm", ".cache"},
-	"darwin": {".npm"},
+	"linux":  {".npm", ".cache", ".local/share/pnpm"},
+	"darwin": {".npm", "Library/pnpm"},
 }
 
 const expoHomeEnv = "__UNSAFE_EXPO_HOME_DIRECTORY"
@@ -75,6 +75,10 @@ type DevSpec struct {
 	// Expo is the Expo CLI's home inside the sandbox, so it never needs the
 	// member's ~/.expo/state.json, which holds their Expo login.
 	Expo string
+	// Cargo is a cargo home without the member's registry logins (DevCargo).
+	Cargo string
+	// Poetry is a Poetry config folder without the member's logins (DevPoetry).
+	Poetry string
 }
 
 func DevPolicy(spec DevSpec) Filesystem {
@@ -88,7 +92,7 @@ func DevPolicy(spec DevSpec) Filesystem {
 	deny = append(deny, filepath.Join(dockerConfigDir(spec.Home), "config.json"))
 	deny = append(deny, ClaudeConfigDir(spec.Home), spec.ClubHome)
 	fs.DenyRead = bothSpellings(deny)
-	fs.AllowRead = bothSpellings([]string{spec.WorkDir, spec.Srt, spec.Docker, spec.Expo})
+	fs.AllowRead = bothSpellings([]string{spec.WorkDir, spec.Srt, spec.Docker, spec.Expo, spec.Cargo, spec.Poetry})
 
 	for _, rel := range devMadeCachePaths[spec.GOOS] {
 		_ = os.MkdirAll(filepath.Join(spec.Home, rel), 0o755)
@@ -97,7 +101,7 @@ func DevPolicy(spec DevSpec) Filesystem {
 	if usesPackage(spec.WorkDir, "wrangler") || hasAny(spec.WorkDir, wranglerFiles) {
 		_ = os.MkdirAll(wranglerHome, 0o755)
 	}
-	write := append([]string{spec.WorkDir, spec.Docker, spec.Expo}, TempDirs()...)
+	write := append([]string{spec.WorkDir, spec.Docker, spec.Expo, spec.Cargo}, TempDirs()...)
 	var homes []string
 	for _, rel := range slices.Concat(devCachePaths, devShims) {
 		homes = append(homes, filepath.Join(spec.Home, filepath.FromSlash(rel)))
@@ -125,7 +129,12 @@ func devSecrets(spec DevSpec) []string {
 	for _, rel := range devSecretPaths {
 		out = append(out, filepath.Join(spec.Home, filepath.FromSlash(rel)))
 	}
-	_, homes := wranglerHomes(spec.GOOS, spec.Home)
+	return append(out, ToolLogins(spec.GOOS, spec.Home)...)
+}
+
+func wranglerLoginFiles(goos, home string) []string {
+	var out []string
+	_, homes := wranglerHomes(goos, home)
 	for _, h := range homes {
 		for _, name := range wranglerLogins {
 			out = append(out, filepath.Join(h, name))
@@ -500,6 +509,14 @@ func DevCommand(ctx context.Context, clubHome, workDir string, argv, env []strin
 	if docker, err := DevDocker(home, clubHome); err == nil && docker != "" {
 		spec.Docker = docker
 		env = append(withoutEnv(env, []string{"DOCKER_CONFIG"}), "DOCKER_CONFIG="+docker)
+	}
+	if cargo, err := DevCargo(spec.GOOS, home, clubHome, env); err == nil && cargo != "" {
+		spec.Cargo = cargo
+		env = append(withoutEnv(env, []string{"CARGO_HOME"}), "CARGO_HOME="+cargo)
+	}
+	if poetry, err := DevPoetry(spec.GOOS, home, clubHome); err == nil && poetry != "" {
+		spec.Poetry = poetry
+		env = append(withoutEnv(env, []string{"POETRY_CONFIG_DIR"}), "POETRY_CONFIG_DIR="+poetry)
 	}
 	wrapped, err := devArgv(spec, argv)
 	if err != nil {

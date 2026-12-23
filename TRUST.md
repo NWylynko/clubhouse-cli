@@ -79,10 +79,13 @@ Two things run on your machine that you did not type:
   code, and the packages it pulls in. On Linux and macOS club runs all of it
   inside Anthropic's sandbox (srt), which it installs by itself
   ([`sandbox/dev.go`](./sandbox/dev.go)): it can't read your SSH keys, your
-  cloud, GitHub, Docker registry, Cloudflare and Expo logins, your Keychain,
-  your Claude login or club's own files. It can write only the project, temp
-  folders, package caches, and the folders where the project's Python or Ruby
-  installs packages, including pip's user folders such as `~/.local/bin` (so a
+  cloud, GitHub, Docker registry, npm, RubyGems, Bundler, Composer, cargo,
+  Poetry, uv, Cloudflare and Expo logins, your Keychain, your Claude login or
+  club's own files. It can read cargo's `config.toml` and pip's `pip.conf`,
+  because installs need the settings in them, so a login written there can be
+  read too. Keep cargo's in `credentials.toml`, which is hidden.
+  It can write only the project, temp folders, package caches, and the
+  folders where the project's Python or Ruby installs packages, including pip's user folders such as `~/.local/bin` (so a
   package installed there also runs when you use that Python or Ruby
   yourself). It keeps full internet access, local sockets, and
   the app API keys in your environment (`OPENAI_API_KEY`, say). On macOS it
@@ -124,15 +127,17 @@ can start on your machine.
   one of them. Grok can also write its own `~/.grok`.
 - **Read:** the copy, and **any other file your account can read, except the
   hidden ones below**. The sandbox isn't limited to the project, so a private
-  file somewhere else on your machine is readable.
+  file somewhere else on your machine is readable. That includes cargo's
+  `config.toml` and pip's `pip.conf`, so a login written there can be read.
 - **Hidden:** `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.azure`, `~/.kube`,
   `~/.docker`, `~/.config/gcloud`, `~/.config/gh`, your macOS Keychains folder,
-  the login files of git, npm, Yarn, PyPI, Cargo, RubyGems, Terraform, Vault,
-  1Password's CLI and `pass`, and club's own folder. The other agent CLIs'
+  the login files of git, npm, Yarn, PyPI, Cargo, RubyGems, Bundler,
+  Composer, Poetry, uv, Cloudflare's wrangler, Terraform, Vault, 1Password's CLI and `pass`, and club's own folder. The other agent CLIs'
   folders are hidden too. Claude Code can't read its own login file, nor Codex
   its own folder; Grok's commands can read `~/.grok`. The full list is
   `credentialPaths` and `agentDeny` in
-  [`harness/sandbox.go`](./harness/sandbox.go). Common tokens
+  [`harness/sandbox.go`](./harness/sandbox.go), and `ToolLogins` in
+  [`sandbox/logins.go`](./sandbox/logins.go). Common tokens
   (`GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`, `NPM_TOKEN` and others in
   [`harness/env.go`](./harness/env.go)) are removed from its environment;
   other variables are not.

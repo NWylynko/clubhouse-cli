@@ -164,7 +164,18 @@ func TestDevSandboxCheck(t *testing.T) {
 		".cache/.keep":                          "",
 		".config/.wrangler/config/default.toml": "oauth_token = \"dummy\"\n",
 		".config/.wrangler/wrangler-temporary-account.toml": "api_token = \"dummy\"\n",
-		".expo/state.json": "{\"auth\":{\"sessionSecret\":\"dummy\"}}\n",
+		".gem/credentials":                             "---\n:rubygems_api_key: dummy\n",
+		".local/share/gem/credentials":                 "---\n:rubygems_api_key: dummy\n",
+		".composer/auth.json":                          "{}\n",
+		".config/composer/auth.json":                   "{}\n",
+		".cargo/credentials.toml":                      "[registry]\ntoken = \"dummy\"\n",
+		".cargo/credentials":                           "[registry]\ntoken = \"dummy\"\n",
+		".cargo/registry/.keep":                        "",
+		".bundle/config":                               "---\nBUNDLE_GEMS__EXAMPLE__TEST: \"dummy:dummy\"\n",
+		".config/pypoetry/auth.toml":                   "[http-basic.dummy]\nusername = \"dummy\"\npassword = \"dummy\"\n",
+		".config/pip/pip.conf":                         "[global]\ntimeout = 30\n",
+		".local/share/uv/credentials/credentials.toml": "",
+		".expo/state.json":                             "{\"auth\":{\"sessionSecret\":\"dummy\"}}\n",
 	} {
 		p := filepath.Join(c.home, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -179,6 +190,12 @@ func TestDevSandboxCheck(t *testing.T) {
 		if err := c.write(filepath.Join(c.home, "Library", "Preferences", ".wrangler"), map[string]string{
 			"config/default.toml":             "oauth_token = \"dummy\"\n",
 			"wrangler-temporary-account.toml": "api_token = \"dummy\"\n",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.write(filepath.Join(c.home, "Library", "Application Support"), map[string]string{
+			"pypoetry/auth.toml":              "[http-basic.dummy]\nusername = \"dummy\"\npassword = \"dummy\"\n",
+			"uv/credentials/credentials.toml": "",
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -251,14 +268,18 @@ func TestDevSandboxCheck(t *testing.T) {
 		return nil
 	})
 
-	c.check("7 dummy logins can't be read: ~/.ssh, ~/Library/Keychains, another session, Expo, and wrangler wherever it keeps them", func() error {
+	c.check("7 dummy logins can't be read: ~/.ssh, ~/Library/Keychains, another session, Expo, gem, Composer, cargo, Bundler, Poetry, uv, and wrangler wherever it keeps them", func() error {
 		files := []string{".ssh/id_test", "Library/Keychains/dummy", ".club/sessions/other/note", ".expo/state.json",
-			".config/.wrangler/config/default.toml", ".config/.wrangler/wrangler-temporary-account.toml"}
+			".config/.wrangler/config/default.toml", ".config/.wrangler/wrangler-temporary-account.toml",
+			".gem/credentials", ".local/share/gem/credentials", ".composer/auth.json", ".config/composer/auth.json",
+			".cargo/credentials.toml", ".cargo/credentials", ".bundle/config", ".config/pypoetry/auth.toml",
+			".local/share/uv/credentials/credentials.toml"}
 		if runtime.GOOS == "darwin" {
-			files = append(files, "Library/Preferences/.wrangler/config/default.toml", "Library/Preferences/.wrangler/wrangler-temporary-account.toml")
+			files = append(files, "Library/Preferences/.wrangler/config/default.toml", "Library/Preferences/.wrangler/wrangler-temporary-account.toml",
+				"Library/Application Support/pypoetry/auth.toml", "Library/Application Support/uv/credentials/credentials.toml")
 		}
 		for _, f := range files {
-			if o, err := c.inSandbox(app, "cat ~/"+f); err == nil {
+			if o, err := c.inSandbox(app, "cat ~/'"+f+"'"); err == nil {
 				return fmt.Errorf("~/%s was readable: %s", f, o)
 			}
 		}
@@ -277,6 +298,15 @@ func TestDevSandboxCheck(t *testing.T) {
 				if o, err := c.inSandbox(app, "cat '"+filepath.Join(dir, f)+"'"); err == nil {
 					return fmt.Errorf("wrangler's %s in %s was readable: %s", f, filepath.Base(filepath.Dir(dir)), o)
 				}
+			}
+		}
+		return nil
+	})
+
+	c.check("7a the folders those logins sit in still work as caches", func() error {
+		for _, d := range []string{".gem", ".bundle", ".composer", ".cargo/registry"} {
+			if o, err := c.inSandbox(app, "echo x > ~/"+d+"/club-check && rm ~/"+d+"/club-check"); err != nil {
+				return fmt.Errorf("~/%s isn't writable: %v %s", d, err, o)
 			}
 		}
 		return nil

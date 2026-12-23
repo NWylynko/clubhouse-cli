@@ -71,6 +71,21 @@ func TestTheDevSandboxWritesOnlyTheProjectTempAndExistingCaches(t *testing.T) {
 	}
 }
 
+func TestAFirstPnpmInstallCanMakeItsStore(t *testing.T) {
+	for goos, store := range map[string]string{"linux": ".local/share/pnpm", "darwin": "Library/pnpm"} {
+		home, club := t.TempDir(), t.TempDir()
+		fs := sandbox.DevPolicy(sandbox.DevSpec{GOOS: goos, Home: home, ClubHome: club, WorkDir: filepath.Join(club, "work")})
+		if !slices.Contains(paths(fs.AllowWrite), filepath.Join(home, store)) {
+			t.Errorf("%s: pnpm can't write ~/%s: %q", goos, store, paths(fs.AllowWrite))
+		}
+		for _, parent := range []string{"", ".local", ".local/share", "Library"} {
+			if slices.Contains(paths(fs.AllowWrite), filepath.Join(home, parent)) {
+				t.Errorf("%s: all of ~/%s became writable", goos, parent)
+			}
+		}
+	}
+}
+
 func TestTheDevSandboxDropsClubsAndLoginSecretsButKeepsAppKeys(t *testing.T) {
 	in := []string{
 		"PATH=/usr/bin", "CLUB_MEMBER_SECRET=s", "CLUB_MIRROR_TOKEN=m", "CLUB_TELEMETRY_KEY=k",
