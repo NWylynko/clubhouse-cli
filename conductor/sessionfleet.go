@@ -71,7 +71,7 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 	mergerBrain := brainFor(RoleMerger)
 	mechanical(RoleMerger, mergerBrain)
 	merger := &Merger{
-		Host: spec.Host, ID: spec.ID, Resolve: HarnessResolver(mergerBrain),
+		Host: spec.Host, ID: spec.ID, Resolve: HarnessResolver(mergerBrain), Agent: HarnessJobAgent(ctx, mergerBrain),
 		Harness: HarnessNameOf(mergerBrain), Control: spec.Control, PIN: spec.PIN,
 		States: built.States,
 	}
@@ -104,7 +104,7 @@ func BuildSessionFleet(ctx context.Context, spec SessionFleetSpec) SessionFleet 
 		built.Logs = logs
 		watcher := &ErrorWatcher{
 			Host: spec.Host, Logs: logs,
-			ID: spec.ID, Fix: HarnessFixer(watchBrain), Harness: HarnessNameOf(watchBrain),
+			ID: spec.ID, Fix: HarnessFixer(watchBrain), Agent: HarnessJobAgent(ctx, watchBrain), Harness: HarnessNameOf(watchBrain),
 			Control: spec.Control, PIN: spec.PIN,
 			Health: HTTPHealthDynamic(func(ctx context.Context) string {
 				if devURL == "" {

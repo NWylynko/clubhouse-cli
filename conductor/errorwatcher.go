@@ -15,6 +15,7 @@ import (
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/projectfs"
+	"github.com/nwylynko/clubhouse-cli/syncengine"
 )
 
 var watcherLog = logx.New("watcher")
@@ -26,6 +27,7 @@ type ErrorWatcher struct {
 	Logs    LogSource
 	ID      sbGit.Identity
 	Fix     Fixer
+	Agent   JobAgent
 	Harness string
 	States  *StateBoard
 	Control *controlplane.Client
@@ -167,7 +169,30 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 	writePath := "clubhouse-fix.log"
 	writeBody := fmt.Sprintf("auto-fix for log error:\n%s\n", errLine)
 	commitMsg := "error-watcher: auto-fix"
-	if e.Fix != nil {
+	var expected []string
+	if e.Agent != nil {
+		watcherLog.Infof("dev-server error detected — %s looking for a fix: %s", e.harnessName(), errLine)
+		e.States.Working(RoleErrorWatcher, e.harnessName()+" fixing: "+errLine)
+		defer e.States.Idle(RoleErrorWatcher)
+		summary, aerr := runJobAgent(ctx, e.Agent, j.Dir, fixPrompt(chunk, j.recentHistory(ctx), checkHint(j.Dir)), func(a string) {
+			e.States.Working(RoleErrorWatcher, fmt.Sprintf("%s: %s", e.harnessName(), oneLine(a)))
+		})
+		if errors.Is(aerr, errAgentUnavailable) {
+			e.Agent = nil
+			watcherLog.Warnf("%v — fixes use text-only mode from now on", aerr)
+			return nil
+		}
+		if aerr != nil {
+			e.bank(now, fp, fromHealth)
+			watcherLog.Warnf("%s could not produce a fix: %v", e.harnessName(), aerr)
+			return nil
+		}
+		writePath = ""
+		commitMsg = "error-watcher: fix"
+		if summary != "" {
+			commitMsg = "error-watcher: " + summary
+		}
+	} else if e.Fix != nil {
 		watcherLog.Infof("dev-server error detected — %s generating a fix: %s", e.harnessName(), errLine)
 		e.States.Working(RoleErrorWatcher, e.harnessName()+" fixing: "+errLine)
 		defer e.States.Idle(RoleErrorWatcher)
@@ -183,28 +208,31 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 		watcherLog.Infof("dev-server error detected — no harness, writing marker file: %s", errLine)
 	}
 
-	if err := projectfs.WriteFile(j.Dir, writePath, []byte(writeBody)); err != nil {
-		e.bank(now, fp, fromHealth)
-		watcherLog.Warnf("%s's fix was not applied: %v", e.harnessName(), err)
-		return err
+	if writePath != "" {
+		if err := projectfs.WriteFile(j.Dir, writePath, []byte(writeBody)); err != nil {
+			e.bank(now, fp, fromHealth)
+			watcherLog.Warnf("%s's fix was not applied: %v", e.harnessName(), err)
+			return err
+		}
+		expected = []string{writePath}
 	}
-	if _, err := j.stage(ctx, []string{writePath}); err != nil {
+	if _, err := j.stage(ctx, expected); err != nil {
 		e.bank(now, fp, fromHealth)
 		watcherLog.Warnf("%s's fix was not applied: %v", e.harnessName(), err)
 		return nil
 	}
-	if err := guardStaged(ctx, j.Dir); err != nil {
+	if err := syncengine.GuardStagedWith(ctx, j.git); err != nil {
 		e.bank(now, fp, fromHealth)
 		watcherLog.Warnf("%s's fix was not applied: %v", e.harnessName(), err)
 		return nil
 	}
 	if !j.changed(ctx) {
-		watcherLog.Infof("%s produced no change to %s — nothing to push", e.harnessName(), writePath)
+		watcherLog.Infof("%s produced no change — nothing to push", e.harnessName())
 		e.bank(now, fp, fromHealth)
 		return nil
 	}
-	if e.Fix != nil {
-		watcherLog.Infof("%s wrote a fix for %s — pushing to main", e.harnessName(), writePath)
+	if e.Fix != nil || e.Agent != nil {
+		watcherLog.Infof("%s wrote a fix — pushing to main: %s", e.harnessName(), commitMsg)
 	}
 	if err := j.commitAndPush(ctx, commitMsg); err != nil {
 		if errors.Is(err, errMainMoved) {

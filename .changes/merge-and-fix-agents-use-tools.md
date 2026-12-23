@@ -1,0 +1,3 @@
+type: improved
+
+The merge and error-fix agents now work in a temporary copy of your project with their usual tools, inside your agent CLI's own sandbox, like the setup agent. In v1.18.0 they had no tools (Codex could only read) and just sent text back; now they can look around the project, change several files for one fix, and run the project's checks before they finish. Where that sandbox can't start on your machine, they still work text-only, as in v1.18.0; `club doctor` says which applies. If the merge agent runs out of time, club tries that merge once more text-only before asking you to resolve it.

@@ -112,8 +112,8 @@ func (e *NoSandboxError) Is(target error) bool { return target == ErrNoSandbox }
 func (c *Client) SandboxProblem(ctx context.Context, dir string) string {
 	switch c.Name {
 	case Claude, Codex:
-		if w := OutdatedWarning(ctx, c.Name, c.Bin); w != "" {
-			return w
+		if old, fix := outdated(ctx, c.Name, c.Bin); old != "" {
+			return old + ". For your security, update it: `" + fix + "`"
 		}
 	}
 	switch c.Name {
@@ -433,22 +433,34 @@ func versionBefore(v, min string) bool {
 	return false
 }
 
-func OutdatedWarning(ctx context.Context, n Name, bin string) string {
+func outdated(ctx context.Context, n Name, bin string) (old, fix string) {
 	v := toolVersion(ctx, bin)
 	if v == "" {
-		return ""
+		return "", ""
 	}
 	switch n {
 	case Claude:
 		if versionBefore(v, MinSandboxedClaude) {
-			return fmt.Sprintf("Claude Code %s is too old for club's sandbox, so club's setup agent runs without one. For your security, update it: `claude update`", v)
+			return fmt.Sprintf("Claude Code %s is too old for club's sandbox", v), "claude update"
 		}
 	case Codex:
 		if versionBefore(v, MinProfiledCodex) {
-			return fmt.Sprintf("Codex %s is too old for club's sandbox settings, so club's setup agent runs in Codex's older sandbox, which doesn't hide your credential folders such as ~/.ssh. For your security, update it: `%s`", v, codexUpdateCommand(v, bin))
+			return fmt.Sprintf("Codex %s is too old for club's sandbox settings", v), codexUpdateCommand(v, bin)
 		}
 	}
-	return ""
+	return "", ""
+}
+
+func OutdatedWarning(ctx context.Context, n Name, bin string) string {
+	old, fix := outdated(ctx, n, bin)
+	if old == "" {
+		return ""
+	}
+	so := "so club's setup agent runs without one"
+	if n == Codex {
+		so = "so club's setup agent runs in Codex's older sandbox, which doesn't hide your credential folders such as ~/.ssh"
+	}
+	return old + ", " + so + ". For your security, update it: `" + fix + "`"
 }
 
 const minSelfUpdatingCodex = "0.128.0"
@@ -644,28 +656,29 @@ func SetupSandbox(ctx context.Context, n Name, goos string, lookPath func(string
 	if c == nil {
 		return ""
 	}
+	const textOnly = "\nthe merge and fix agents work text-only, without tools, until then"
 	switch n {
 	case Claude:
 		if w := OutdatedWarning(ctx, Claude, c.Bin); w != "" {
-			return w
+			return w + textOnly
 		}
 		if why, fix := hostSandbox(ctx, Claude, goos, lookPath); why != "" {
-			return "the setup agent runs without a sandbox: Claude's sandbox can't start here: " + why + ".\nfix: " + fix
+			return "the setup agent runs without a sandbox and the merge and fix agents work text-only: Claude's sandbox can't start here: " + why + ".\nfix: " + fix
 		}
-		return "the setup agent runs in Claude Code's own sandbox; the merge and fix agents run with no tools"
+		return "the setup, merge and fix agents run in Claude Code's own sandbox, with its tools"
 	case Codex:
 		if w := OutdatedWarning(ctx, Codex, c.Bin); w != "" {
-			return w
+			return w + textOnly
 		}
 		if why := checkCodexSandbox(ctx, n, c.Bin, os.TempDir(), codexProfile(c.denyRead(os.TempDir()))); why != "" {
-			return "the setup agent runs without a sandbox: Codex's sandbox can't start here.\nCodex says: " + why
+			return "the setup agent runs without a sandbox and the merge and fix agents work text-only: Codex's sandbox can't start here.\nCodex says: " + why
 		}
-		return "the setup agent runs in Codex's own sandbox; the merge and fix agents run read-only"
+		return "the setup, merge and fix agents run in Codex's own sandbox, with its tools"
 	case Grok:
 		if why, fix := hostSandbox(ctx, Grok, goos, lookPath); why != "" {
-			return "the setup agent runs without a sandbox: Grok's sandbox can't start here: " + why + ".\nfix: " + fix
+			return "the setup agent runs without a sandbox and the merge and fix agents work text-only: Grok's sandbox can't start here: " + why + ".\nfix: " + fix
 		}
-		return "the setup agent runs in Grok's own sandbox; the merge and fix agents run read-only"
+		return "the setup, merge and fix agents run in Grok's own sandbox, with its tools"
 	}
 	return ""
 }

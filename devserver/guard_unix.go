@@ -66,7 +66,7 @@ func runGuard(args []string) int {
 		}
 	}
 	child := exec.Command(args[0], args[1:]...)
-	child.Stdout, child.Stderr = os.Stdout, os.Stderr
+	child.Stdin, child.Stdout, child.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := child.Start(); err != nil {
 		_, _ = io.WriteString(os.Stderr, err.Error()+"\n")
 		return 127

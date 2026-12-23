@@ -127,6 +127,7 @@ type Merger struct {
 	Host         *canonical.Host
 	ID           sbGit.Identity
 	Resolve      ConflictResolver
+	Agent        JobAgent
 	Harness      string
 	Mirror       *durability.Mirror
 	HarnessCalls atomic.Int64
@@ -138,6 +139,21 @@ type Merger struct {
 	refused     map[string]string
 	markersSeen string
 	demoHeld    map[string]string
+	textNext    map[string]string
+}
+
+func (m *Merger) agentFor(branch, sha string, files []string) JobAgent {
+	if m.textNext[branch] == sha || (oneFileConflictsUseText && len(files) == 1) {
+		return nil
+	}
+	return m.Agent
+}
+
+func (m *Merger) useTextNext(branch, sha string) {
+	if m.textNext == nil {
+		m.textNext = map[string]string{}
+	}
+	m.textNext[branch] = sha
 }
 
 func (m *Merger) harnessName() string {
@@ -214,19 +230,30 @@ func (m *Merger) mergeBranch(ctx context.Context, branch string) error {
 		branch, m.harnessName(), len(conflicted), strings.Join(conflicted, ", "))
 	m.States.Working(RoleMerger, fmt.Sprintf("%s resolving %d conflict(s) on %s",
 		m.harnessName(), len(conflicted), branch))
-	pushed, err := m.resolveInJob(ctx, branch, intent, strings.TrimSpace(mainSHA), strings.TrimSpace(tip))
+	tip = strings.TrimSpace(tip)
+	pushed, err := m.resolveInJob(ctx, branch, intent, strings.TrimSpace(mainSHA), tip)
 	var why *refusal
 	switch {
 	case errors.Is(err, errMainMoved):
 		mergerLog.Infof("main moved while %s was being resolved and the result no longer merges cleanly — trying again on the next tick", branch)
 		return nil
+	case errors.Is(err, errAgentUnavailable):
+		m.Agent = nil
+		mergerLog.Warnf("%v — merges use text-only mode from now on; trying %s again on the next tick", err, branch)
+		return nil
+	case errors.Is(err, errAgentTimedOut):
+		m.useTextNext(branch, tip)
+		mergerLog.Warnf("%v — trying %s once more on the next tick, in text-only mode", err, branch)
+		return nil
 	case errors.As(err, &why):
+		delete(m.textNext, branch)
 		mergerLog.Warnf("%s could not resolve %s: %v", m.harnessName(), branch, err)
 		m.refuse(ctx, branch, controlplane.RefusedAgentFailed, conflicted)
 		return nil
 	case err != nil:
 		return err
 	}
+	delete(m.textNext, branch)
 	m.publishApplied(ctx, branch, intent, pushed, len(conflicted))
 	m.afterMainAdvanced()
 	return nil
@@ -244,14 +271,25 @@ func (m *Merger) resolveInJob(ctx context.Context, branch, intent, mainSHA, tip 
 	if j.git.Run(ctx, "-c", "merge.conflictStyle=zdiff3", "merge", "--no-commit", tip) == nil {
 		return "", fmt.Errorf("%s merged cleanly in a fresh checkout but not in the conductor's own", branch)
 	}
-	conflicted := listConflicted(ctx, j.Dir)
+	conflicted := j.conflicted(ctx)
 	m.HarnessCalls.Add(1)
-	files, rerr := m.Resolve(ctx, j.Dir, branch, intent, conflicted)
-	if rerr != nil {
-		return "", refused("%v", rerr)
-	}
-	if err := writeAll(j.Dir, files); err != nil {
-		return "", err
+	var summary string
+	if agent := m.agentFor(branch, tip, conflicted); agent != nil {
+		prompt := conflictPrompt(branch, intent, conflicted, j.mergeHistory(ctx, mainSHA, tip), checkHint(j.Dir))
+		summary, err = runJobAgent(ctx, agent, j.Dir, prompt, func(a string) {
+			m.States.Working(RoleMerger, fmt.Sprintf("%s: %s", m.harnessName(), oneLine(a)))
+		})
+		if err != nil {
+			return "", err
+		}
+	} else {
+		files, rerr := m.Resolve(ctx, j.Dir, branch, intent, conflicted)
+		if rerr != nil {
+			return "", refused("%v", rerr)
+		}
+		if err := writeAll(j.Dir, files); err != nil {
+			return "", err
+		}
 	}
 	extra, err := j.stage(ctx, conflicted)
 	if err != nil {
@@ -259,6 +297,9 @@ func (m *Merger) resolveInJob(ctx context.Context, branch, intent, mainSHA, tip 
 	}
 	mergerLog.Infof("%s resolved %d file(s) on %s — committing to main", m.harnessName(), len(conflicted), branch)
 	msg := fmt.Sprintf("merge %s into main", branch)
+	if summary != "" {
+		msg += "\n\n" + summary
+	}
 	if len(extra) > 0 {
 		msg += "\n\nAlso changed: " + strings.Join(extra, ", ")
 		mergerLog.Infof("%s also changed %s", m.harnessName(), strings.Join(extra, ", "))
@@ -327,18 +368,29 @@ func (m *Merger) sweepMainMarkers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	err = m.healInJob(ctx, strings.TrimSpace(head), marked)
+	head = strings.TrimSpace(head)
+	err = m.healInJob(ctx, head, marked)
 	var why *refusal
 	switch {
 	case errors.Is(err, errMainMoved):
 		return nil
+	case errors.Is(err, errAgentUnavailable):
+		m.Agent = nil
+		mergerLog.Warnf("%v — merges use text-only mode from now on", err)
+		return nil
+	case errors.Is(err, errAgentTimedOut):
+		m.useTextNext("main", head)
+		mergerLog.Warnf("%v — trying the markers on main once more on the next tick, in text-only mode", err)
+		return nil
 	case errors.As(err, &why):
+		delete(m.textNext, "main")
 		mergerLog.Warnf("%s could not heal markers: %v", m.harnessName(), err)
 		m.reportMarkers(ctx, marked)
 		return nil
 	case err != nil:
 		return err
 	}
+	delete(m.textNext, "main")
 	mergerLog.Infof("healed conflict markers on main (%d file(s))", len(marked))
 	m.afterMainAdvanced()
 	return nil
@@ -354,12 +406,21 @@ func (m *Merger) healInJob(ctx context.Context, mainSHA string, marked []string)
 		return err
 	}
 	m.HarnessCalls.Add(1)
-	files, rerr := m.Resolve(ctx, j.Dir, "main (committed conflict markers)", "", marked)
-	if rerr != nil {
-		return refused("%v", rerr)
-	}
-	if err := writeAll(j.Dir, files); err != nil {
-		return err
+	if agent := m.agentFor("main", mainSHA, marked); agent != nil {
+		prompt := conflictPrompt("main", "(none: these markers were committed to main by mistake)", marked, j.recentHistory(ctx), checkHint(j.Dir))
+		if _, err := runJobAgent(ctx, agent, j.Dir, prompt, func(a string) {
+			m.States.Working(RoleMerger, fmt.Sprintf("%s: %s", m.harnessName(), oneLine(a)))
+		}); err != nil {
+			return err
+		}
+	} else {
+		files, rerr := m.Resolve(ctx, j.Dir, "main (committed conflict markers)", "", marked)
+		if rerr != nil {
+			return refused("%v", rerr)
+		}
+		if err := writeAll(j.Dir, files); err != nil {
+			return err
+		}
 	}
 	if _, err := j.stage(ctx, marked); err != nil {
 		return err

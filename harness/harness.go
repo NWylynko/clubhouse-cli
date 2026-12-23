@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/nwylynko/clubhouse-cli/devserver"
 )
 
 type Name string
@@ -322,7 +324,7 @@ func defaultRunAgent(ctx context.Context, n Name, bin string, args []string, dir
 	cmd.Env = append(AgentEnv(n, os.Environ()), cacheEnv(agentCache())...)
 	cmd.Stdout = out
 	cmd.Stderr = out
-	if err := cmd.Run(); err != nil {
+	if err := devserver.RunToEnd(cmd); err != nil {
 		return fmt.Errorf("harness %s: %w", bin, err)
 	}
 	return nil
@@ -338,7 +340,7 @@ func defaultRun(ctx context.Context, n Name, bin string, args []string, dir, std
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := devserver.RunToEnd(cmd); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()

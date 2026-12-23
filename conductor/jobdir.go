@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,12 +61,38 @@ func newJob(ctx context.Context, host *canonical.Host, id sbGit.Identity, log *l
 		return nil, err
 	}
 	j := &job{root: root, Dir: filepath.Join(root, "work"), gitDir: filepath.Join(jobs, filepath.Base(root)+".git"), push: strings.TrimSpace(push), log: log}
-	j.git = &sbGit.Cmd{Dir: j.Dir, Env: id.EnvVars()}
+	j.git = &sbGit.Cmd{Dir: j.Dir, Env: append(id.EnvVars(), "GIT_DIR="+j.gitDir, "GIT_WORK_TREE="+j.Dir)}
 	if err := sbGit.Run(ctx, "", "clone", "--quiet", "--no-checkout", "--separate-git-dir="+j.gitDir, host.Work, j.Dir); err != nil {
 		j.Close()
 		return nil, err
 	}
+	if err := os.Remove(filepath.Join(j.Dir, ".git")); err != nil {
+		j.Close()
+		return nil, err
+	}
 	return j, nil
+}
+
+func (j *job) conflicted(ctx context.Context) []string {
+	return j.lines(ctx, "diff", "--name-only", "--diff-filter=U", "-z")
+}
+
+func (j *job) strayGit() ([]string, error) {
+	var found []string
+	err := filepath.WalkDir(j.Dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.EqualFold(d.Name(), ".git") {
+			rel, _ := filepath.Rel(j.Dir, p)
+			found = append(found, filepath.ToSlash(rel))
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+		}
+		return nil
+	})
+	return found, err
 }
 
 func removeStaleJobs(jobs string, before time.Time) {
@@ -121,6 +148,13 @@ func protected(p string) bool {
 }
 
 func (j *job) stage(ctx context.Context, expected []string) (extra []string, err error) {
+	stray, err := j.strayGit()
+	if err != nil {
+		return nil, refused("club could not look through the checkout: %v", err)
+	}
+	if len(stray) > 0 {
+		return nil, refused("it left a .git in the checkout (%s); club does all the git", strings.Join(stray, ", "))
+	}
 	changed := j.lines(ctx, "diff", "--name-only", "-z")
 	untracked := j.lines(ctx, "ls-files", "--others", "--exclude-standard", "-z")
 	deleted := j.lines(ctx, "diff", "--name-only", "--diff-filter=D", "-z")
@@ -170,7 +204,7 @@ func (j *job) stage(ctx context.Context, expected []string) (extra []string, err
 	}
 	staged := j.lines(ctx, "diff", "--cached", "--name-only", "-z", "HEAD")
 	var marked []string
-	for _, p := range conflictMarkerFiles(ctx, j.Dir) {
+	for _, p := range markerFilesIn(ctx, j.git) {
 		if slices.Contains(staged, p) || slices.Contains(expected, p) {
 			marked = append(marked, p)
 		}

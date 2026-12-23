@@ -10,6 +10,7 @@ import (
 
 	"github.com/nwylynko/clubhouse-cli/contracts"
 	"github.com/nwylynko/clubhouse-cli/harness"
+	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/projectfs"
 )
 
@@ -97,7 +98,7 @@ func HarnessScaffolder(c *harness.Client) Scaffolder {
 				}
 			}
 		}
-		return run.Agent(ctx, dir, prompt, &logWriter{})
+		return run.Agent(ctx, dir, prompt, &logWriter{log: setupLog})
 	}
 }
 
@@ -108,7 +109,10 @@ func HarnessLogin(c *harness.Client) func(context.Context) harness.Login {
 	return c.CheckLogin
 }
 
-type logWriter struct{ partial string }
+type logWriter struct {
+	log     *logx.Logger
+	partial string
+}
 
 func (w *logWriter) Write(p []byte) (int, error) {
 	w.partial += string(p)
@@ -118,7 +122,7 @@ func (w *logWriter) Write(p []byte) (int, error) {
 			break
 		}
 		if line := strings.TrimSpace(w.partial[:nl]); line != "" {
-			setupLog.Infof("%s", line)
+			w.log.Infof("%s", line)
 		}
 		w.partial = w.partial[nl+1:]
 	}
@@ -132,8 +136,10 @@ func withEnding(resolved, original string) string {
 
 func readDocs(workDir string) string {
 	var b strings.Builder
+	seen := map[string]bool{}
 	for _, name := range docFiles {
-		if data, err := projectfs.ReadFile(workDir, filepath.FromSlash(name)); err == nil {
+		if data, err := projectfs.ReadFile(workDir, filepath.FromSlash(name)); err == nil && !seen[string(data)] {
+			seen[string(data)] = true
 			fmt.Fprintf(&b, "== %s ==\n%s\n", name, string(data))
 		}
 	}
