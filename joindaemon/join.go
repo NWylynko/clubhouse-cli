@@ -323,7 +323,8 @@ func (j *Joined) mirrorLoop() (sessionEnded bool) {
 				continue
 			}
 			for _, e := range u.Events {
-				if e.Kind == "main.advanced" || e.Kind == "host.cutover" || e.Kind == controlplane.EventSyncPushed {
+				switch e.Kind {
+				case "main.advanced", "host.cutover", controlplane.EventSyncPushed, controlplane.EventMergeApplied:
 					fetchNow = true
 				}
 				if e.Kind == controlplane.EventSessionEnded {
