@@ -45,6 +45,38 @@ func TestAnEmptyLedgerDerivesAPatchAndSaysWhy(t *testing.T) {
 	assertGolden(t, "empty-print.txt", out.String())
 }
 
+func TestTheSequenceTagsTheMergeCommitAndPushesOnlyTheTag(t *testing.T) {
+	var out bytes.Buffer
+	if err := nextversion.RenderNextVersion(&out, loadFixture(t, "ledger-mixed", "v0.1.0")); err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	_, rest, ok := strings.Cut(out.String(), "## The sequence\n")
+	if !ok {
+		t.Fatalf("the page has no sequence:\n%s", out.String())
+	}
+	for _, forbidden := range []string{"--follow-tags", "--tags", "push origin main"} {
+		if strings.Contains(rest, forbidden) {
+			t.Errorf("the sequence says %q: it must push only the tag", forbidden)
+		}
+	}
+	for _, step := range []string{
+		"release PR",
+		"make next-version-consume",
+		"full suite against the PR's head",
+		"squash-merges the PR",
+		"git diff --exit-code <tested-commit> <merge-commit>",
+		"manager bot's go-ahead",
+		"git tag -a v0.2.0 -m \"v0.2.0\" <merge-commit>\n",
+		"git push origin v0.2.0\n",
+	} {
+		_, after, ok := strings.Cut(rest, step)
+		if !ok {
+			t.Fatalf("the sequence has no %q after the step before it:\n%s", step, out.String())
+		}
+		rest = after
+	}
+}
+
 func TestTheWireAloneBumpsTheMinorOrThePatchAndNeverTheMajor(t *testing.T) {
 	breaking := wirechanges.Entry{File: ".wire-changes/b.md", Slug: "b", Class: wirechanges.ClassBreaking, Floor: "v1.4.0", Sentence: "An old client is refused."}
 	additive := wirechanges.Entry{File: ".wire-changes/a.md", Slug: "a", Class: wirechanges.ClassAdditive, Sentence: "An old client keeps working."}
@@ -303,7 +335,7 @@ func TestTheDerivationRunsNoWritingGitCommand(t *testing.T) {
 		src := string(body)
 		for _, forbidden := range []string{"git.Run(", "cmd.Run(", ".Run(ctx"} {
 			if strings.Contains(src, forbidden) {
-				t.Errorf("%s runs a git command through %s — this tool reads one tag and prints; tagging and pushing are Nick's", name, forbidden)
+				t.Errorf("%s runs a git command through %s — this tool reads one tag and prints; tagging and pushing are separate steps, after the manager bot's go-ahead", name, forbidden)
 			}
 		}
 	}

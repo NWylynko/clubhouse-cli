@@ -150,9 +150,11 @@ fetch gets `checksum mismatch: SECURITY ERROR` that nobody can clear.
 So a failed validation on a tagged commit burns the number forever: the
 changelog grows a hole and a `retract` lives in `go.mod` for good.
 
-**The order is: private `make test` green on this commit → the manager bot's
-go-ahead → then tag.** Not the other way round, and never on a red or unfinished
-check. `make test` here runs the CLI's own tests and the flows against
+**The order is: release PR → private `make test` green against its head → the
+manager bot squash-merges it → check the merge commit's tree is the tested one →
+the manager bot's go-ahead → tag the merge commit → `git push origin vX.Y.Z`.**
+Push only the tag, never `main`, and never on a red or unfinished check.
+`make test` here runs the CLI's own tests and the flows against
 the fake control plane. It catches most CLI regressions on the PR, but it never
 touches the real server, so it is not the gate.
 

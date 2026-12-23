@@ -45,7 +45,7 @@ Releases before this file existed are in `git tag` only.
 - club now reads and writes project files that are links written as a full path (like `/Users/me/app/docs/notes.md`) to another file in the same project, instead of refusing them. Relative links already worked, and links that leave the project are still refused.
 - Stopping club while it installs your project's dependencies, or runs its migrations, now stops everything they started, instead of leaving downloads or package scripts running in the background. An install that asks for input, like a password for a private package, now fails right away with that tool's own message instead of waiting with nothing on screen.
 - When a project's CLAUDE.md is a link to its AGENTS.md (or the other way round), club now writes the session instructions into that one file instead of sometimes replacing them with a short pointer, which left agents without the steps to share their work. A project already hit by this gets the instructions back the next time club writes them.
-- When a member's work was merged into the session, the feed in `club console` could show the same merge two or three times, the extra ones saying "clean, no AI needed" even when an AI had resolved a conflict. Each merge now shows once.
+- When a member's work was merged into the session, the feed in the live session console could show the same merge two or three times, the extra ones saying "clean, no AI needed" even when an AI had resolved a conflict. Each merge now shows once.
 
 ## v1.17.17
 
