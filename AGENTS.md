@@ -114,7 +114,9 @@ have their source here.
   then the wire sentences, verbatim. The release PR's reviewer reads the notes
   there. `make next-version-consume` writes that section into `CHANGELOG.md`
   and empties both folders; with no notes the section says "Maintenance
-  release: nothing you'll notice changed." The tool prints — Nick tags.
+  release: nothing you'll notice changed." The tool only prints. A coding agent
+  may push the `v*` tag, but only once the manager bot (clubhouse-dev) gives the
+  go-ahead and the release checks are green. Read "A tag is permanent" below first.
 - **The GitHub release text** is that section's notes (without the wire
   sentences), the install line and a compare link, written by
   `clubnextversion -notes <tag>` in `release-cli.yml`.
@@ -148,15 +150,17 @@ fetch gets `checksum mismatch: SECURITY ERROR` that nobody can clear.
 So a failed validation on a tagged commit burns the number forever: the
 changelog grows a hole and a `retract` lives in `go.mod` for good.
 
-**The order is: private `make test` green on this commit → then tag.** Not the
-other way round. `make test` here runs the CLI's own tests and the flows against
+**The order is: private `make test` green on this commit → the manager bot's
+go-ahead → then tag.** Not the other way round, and never on a red or unfinished
+check. `make test` here runs the CLI's own tests and the flows against
 the fake control plane. It catches most CLI regressions on the PR, but it never
 touches the real server, so it is not the gate.
 
 The same tag fires both workflows, so the CLI release and the box image are one
 release rather than two things that can drift. **Publishing is not gated** — the
 release approval gate (`environment: release`) was removed on 2026-12-08, so a tag
-publishes the binaries and the image without waiting for a human. To bring it back,
+publishes the GitHub release, the npm package and the box image straight away, with
+no approval step. To bring it back,
 re-add `environment: release` to both `publish` jobs and flip
 `TestNoWorkflowWaitsOnTheReleaseApprovalGate`.
 
