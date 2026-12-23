@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -261,7 +260,7 @@ func (l *holderListener) DirectAddr() string {
 }
 
 func (l *holderListener) serveDirect(ctx context.Context) {
-	srv := &http.Server{Handler: relayHTTPHandler(nil, func(c net.Conn) { l.handleDirect(ctx, c) })}
+	srv := newRelayHTTPServer(nil, func(c net.Conn, leaveWaiting func()) { l.handleDirect(ctx, c, leaveWaiting) })
 	go func() { _ = srv.Serve(l.cfg.DirectListener) }()
 	go func() {
 		select {
@@ -273,10 +272,9 @@ func (l *holderListener) serveDirect(ctx context.Context) {
 	logx.New("sessionnet").Infof("%s: %s also reachable directly at %s", l.cfg.PIN, l.cfg.Service, l.DirectAddr())
 }
 
-func (l *holderListener) handleDirect(ctx context.Context, c net.Conn) {
+func (l *holderListener) handleDirect(ctx context.Context, c net.Conn, leaveWaiting func()) {
 	_ = c.SetReadDeadline(time.Now().Add(30 * time.Second))
-	br := bufio.NewReader(c)
-	line, err := br.ReadString('\n')
+	line, br, err := readGreeting(c)
 	if err != nil {
 		_ = c.Close()
 		return
@@ -308,6 +306,7 @@ func (l *holderListener) handleDirect(ctx context.Context, c net.Conn) {
 		_ = c.Close()
 		return
 	}
+	leaveWaiting()
 	select {
 	case l.conns <- sec:
 	case <-ctx.Done():

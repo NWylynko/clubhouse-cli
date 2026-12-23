@@ -254,7 +254,7 @@ func acceptRelayConn(w http.ResponseWriter, r *http.Request, hops int) (net.Conn
 	return newRelayConn(websocket.NetConn(context.Background(), c, websocket.MessageBinary), c, src), nil
 }
 
-func relayHTTPHandler(rel *Relay, onConn func(net.Conn)) http.Handler {
+func relayHTTPHandler(rel *Relay, onConn func(c net.Conn, leaveWaiting func())) http.Handler {
 	hops := 0
 	if rel != nil {
 		hops = rel.ProxyHops
@@ -265,7 +265,11 @@ func relayHTTPHandler(rel *Relay, onConn func(net.Conn)) http.Handler {
 		if err != nil {
 			return
 		}
-		go onConn(c)
+		leaveWaiting := r.Context().Value(leaveWaitingKey{}).(func())
+		go func() {
+			defer leaveWaiting()
+			onConn(c, leaveWaiting)
+		}()
 	})
 	mux.HandleFunc(RelayPath, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "a relay dial must name the session: "+RelayPath+"/<pin>/<service>\n", http.StatusNotFound)
