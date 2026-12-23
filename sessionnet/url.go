@@ -145,8 +145,7 @@ func dialLocal(ctx context.Context, pin, service string) (net.Conn, bool, error)
 	if addr == "" {
 		return nil, true, fmt.Errorf("sessionnet: %s's %s runs on this machine but has no port yet", pin, service)
 	}
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "tcp", addr)
+	c, err := DialLocalhostAware(ctx, "tcp", addr)
 	if err != nil {
 		return nil, true, err
 	}

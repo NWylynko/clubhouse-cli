@@ -9,12 +9,15 @@ import (
 	"net"
 	"os/exec"
 	"sync"
+	"time"
 
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/sessionnet"
 )
 
 const Service = "exec"
+
+const hangupWait = 10 * time.Second
 
 type HolderOptions struct {
 	Relay      string
@@ -127,19 +130,25 @@ func (h *Holder) run(ctx context.Context, conn net.Conn, argv []string) error {
 		return writeMsg(conn, typ, body)
 	}
 
-	stdinReader, stdinWriter := io.Pipe()
-
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	cmd.Dir = h.opt.WorkDir
-	cmd.Stdin = stdinReader
 	cmd.Stdout = &msgWriter{write: write, typ: msgStdout}
 	cmd.Stderr = &msgWriter{write: write, typ: msgStderr}
-	if err := cmd.Start(); err != nil {
+	stdin, err := cmd.StdinPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
 		_ = write(msgError, appendString(nil, err.Error()))
+		waitForHangup(conn, nil)
 		return err
 	}
 
-	go h.pumpStdin(conn, stdinWriter, cancel, func() {})
+	pumped := make(chan struct{})
+	go func() {
+		defer close(pumped)
+		pumpStdin(conn, stdin, cancel)
+	}()
 
 	code := 0
 	if err := cmd.Wait(); err != nil {
@@ -151,14 +160,24 @@ func (h *Holder) run(ctx context.Context, conn net.Conn, argv []string) error {
 			code = 1
 		}
 	}
-	_ = stdinWriter.Close()
-	_ = stdinReader.Close()
 	if code < 0 {
 		code = 1
 	}
 	var body [4]byte
 	binary.BigEndian.PutUint32(body[:], uint32(code))
-	return write(msgExit, body[:])
+	if err := write(msgExit, body[:]); err != nil {
+		return err
+	}
+	waitForHangup(conn, pumped)
+	return nil
+}
+
+func waitForHangup(conn net.Conn, pumped <-chan struct{}) {
+	_ = conn.SetReadDeadline(time.Now().Add(hangupWait))
+	if pumped != nil {
+		<-pumped
+	}
+	_, _ = io.Copy(io.Discard, conn)
 }
 
 type msgWriter struct {
@@ -176,8 +195,9 @@ func (m *msgWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (h *Holder) pumpStdin(conn net.Conn, stdin *io.PipeWriter, cancel context.CancelFunc, _ func()) {
+func pumpStdin(conn net.Conn, stdin io.WriteCloser, cancel context.CancelFunc) {
 	defer stdin.Close() //nolint:errcheck // closing our end of a pipe on the way out
+	reading := true
 	for {
 		typ, body, err := readMsg(conn)
 		if err != nil {
@@ -186,9 +206,9 @@ func (h *Holder) pumpStdin(conn net.Conn, stdin *io.PipeWriter, cancel context.C
 		}
 		switch typ {
 		case msgStdin:
-			if _, err := stdin.Write(body); err != nil {
-				cancel()
-				return
+			if reading {
+				_, err := stdin.Write(body)
+				reading = err == nil
 			}
 		case msgStdinEOF:
 			return

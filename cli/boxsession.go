@@ -113,6 +113,10 @@ func runSessionBoxRun(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	_, err = execClient.Run(ctx, argv, os.Stdin, cmd.OutOrStdout(), cmd.ErrOrStderr())
+	var remote *boxexec.ExitError
+	if errors.As(err, &remote) {
+		return exitCode{code: remote.Code, msg: remote.Error()}
+	}
 	return err
 }
 

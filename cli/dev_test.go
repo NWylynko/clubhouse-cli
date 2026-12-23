@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nwylynko/clubhouse-cli/devserver"
 	"github.com/nwylynko/clubhouse-cli/sandbox"
 	"github.com/nwylynko/clubhouse-cli/session"
 )
@@ -184,4 +188,51 @@ func TestClubDevInstallsOnlyWhenTheDependenciesChanged(t *testing.T) {
 	start(3, "node_modules deleted")
 	write("package-lock.json", `{"lockfileVersion":3,"pulled":true}`)
 	start(4, "a lockfile changed by a pull")
+}
+
+func TestClubDevSkipsAPortThatIsBusyOnlyOnIPv6(t *testing.T) {
+	t.Setenv("CLUB_HOME", t.TempDir())
+	probe, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback on this machine: %v", err)
+	}
+	_ = probe.Close()
+	if ln, err := net.Listen("tcp", "[::1]:"+strconv.Itoa(devserver.DefaultPort)); err == nil { // devport:onpurpose
+		defer ln.Close()
+	}
+	port, release, err := claimDevPort(context.Background(), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if port == devserver.DefaultPort {
+		t.Fatalf("club dev took port %d while another server has it on [::1]", port)
+	}
+}
+
+func TestClubDevSaysSoOnceWhenNoPortTurnsUpAndKeepsRunning(t *testing.T) {
+	old := noPortNotice
+	noPortNotice = 300 * time.Millisecond
+	t.Cleanup(func() { noPortNotice = old })
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	port, err := devserver.PickSessionPort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	sup := &devserver.Supervisor{WorkDir: t.TempDir(), Command: []string{"sleep", "30"}, FixedPort: port}
+	if err := sup.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if err := watchDev(ctx, &out, sup, port); err != nil {
+		t.Fatalf("club dev stopped with %v:\n%s", err, &out)
+	}
+	if ran := time.Since(started); ran < 1900*time.Millisecond {
+		t.Errorf("club dev stopped after %s instead of waiting for Ctrl+C:\n%s", ran, &out)
+	}
+	if n := strings.Count(out.String(), "no port"); n != 1 || strings.Count(out.String(), "\n") != 1 {
+		t.Errorf("want one line saying no port was found:\n%s", &out)
+	}
 }

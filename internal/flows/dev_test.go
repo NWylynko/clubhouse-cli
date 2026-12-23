@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,9 +24,18 @@ import (
 
 const devServeEnv = "CLUB_FLOWS_DEV_SERVE"
 
+const devServeIPv6Env = "CLUB_FLOWS_DEV_SERVE_IPV6"
+
 func serveDev() {
 	addr := "127.0.0.1:" + os.Getenv("PORT")
-	fmt.Println("dev server listening on http://" + addr)
+	said := addr
+	if port := os.Getenv(devServeIPv6Env); port != "" {
+		if port == "PORT" {
+			port = os.Getenv("PORT")
+		}
+		addr, said = "[::1]:"+port, "localhost:"+port
+	}
+	fmt.Println("dev server listening on http://" + said)
 	err := http.ListenAndServe(addr, http.FileServer(http.Dir(".")))
 	fmt.Fprintln(os.Stderr, err)
 	os.Exit(1)
@@ -155,6 +165,59 @@ func TestClubDevServesYourUnsyncedChangesAndLeavesTheSessionAlone(t *testing.T) 
 		_, e1 := http.Get(url)
 		_, e2 := http.Get(url2)
 		return e1 != nil && e2 != nil
+	})
+}
+
+func ipv6LoopbackPort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback on this machine: %v", err)
+	}
+	defer ln.Close() //nolint:errcheck
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func TestADevServerOnIPv6LocalhostOnlyIsServedAndShown(t *testing.T) {
+	t.Parallel()
+	ignored := ipv6LoopbackPort(t)
+	cp := fakecontrol.Start(t)
+	cp.UseRelay()
+	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
+	withShell(host)
+	withShell(ana)
+	runFile := func(port string) string {
+		b, _ := json.Marshal(map[string]string{
+			"dev": devServeEnv + "=1 " + devServeIPv6Env + "=" + port + " '" + os.Args[0] + "'",
+		})
+		return string(b)
+	}
+	pin, _ := share(t, host, newRepo(t, map[string]string{"index.html": "main page\n", ".club/run.json": runFile("PORT")}))
+	join(t, cp, host, ana, pin)
+
+	writeFile(t, filepath.Join(ana.work(pin), "index.html"), "ana's unsynced change\n")
+	writeFile(t, filepath.Join(ana.work(pin), ".club", "run.json"), runFile(strconv.Itoa(ignored)))
+	dev := ana.start(ana.work(pin), "dev")
+	url := devURL(t, dev)
+	if want := "http://localhost:" + strconv.Itoa(ignored); url != want {
+		t.Errorf("club dev printed %s, want %s", url, want)
+	}
+	if !strings.Contains(dev.output(), "ignored PORT=") {
+		t.Errorf("club dev should say the server ignored PORT:\n%s", dev.output())
+	}
+	if got := body(url); !strings.Contains(got, "ana's unsynced change") {
+		t.Errorf("club dev at %s serves %q", url, got)
+	}
+
+	var site, got string
+	waitFor(t, "ana to open the session's site", time.Minute, func() bool {
+		out, err := ana.club(ana.home, "site", "--plain", "--pin", pin)
+		site = strings.TrimSpace(out)
+		if err != nil || !strings.HasPrefix(site, "http") {
+			return false
+		}
+		got = body(site)
+		return strings.Contains(got, "main page")
 	})
 }
 

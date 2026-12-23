@@ -1,12 +1,14 @@
 package devserver
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 )
 
 const DefaultPort = 3000
@@ -41,16 +43,30 @@ func PickSessionPort() (int, error) {
 		if portAnswers(port) {
 			continue
 		}
-		ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-		if err != nil {
+		if err := bindable(port); err != nil {
 			lastErr = err
 			continue
 		}
-		_ = ln.Close()
 		return port, nil
 	}
 	return 0, fmt.Errorf("no free port for the session's dev server in %d–%d after %d tries: %v",
 		SessionPortMin, SessionPortMax, pickAttempts, lastErr)
+}
+
+func bindable(port int) error {
+	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return err
+	}
+	_ = ln.Close()
+	ln, err = net.Listen("tcp", net.JoinHostPort("::1", strconv.Itoa(port)))
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return err
+	}
+	if err == nil {
+		_ = ln.Close()
+	}
+	return nil
 }
 
 func WithPortEnv(base []string, port int) []string {
