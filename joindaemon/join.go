@@ -359,14 +359,19 @@ func (j *Joined) mirrorLoop() (sessionEnded bool) {
 				retrying := refreshFailed
 				fetchNow, refreshFailed = false, false
 				if !j.ServesGit() {
-					if err := syncengine.RefreshMirror(ctx, j.Paths.Main); err != nil && !j.stopping() {
+					url, _, err := j.Control.GitURL(ctx, j.Session.PIN)
+					if err == nil {
+						err = syncengine.RefreshMirrorFrom(ctx, j.Paths.Main, url)
+					}
+					if err != nil && !j.stopping() {
 						fetchNow, refreshFailed = true, true
-						if url, _, gerr := j.Control.GitURL(ctx, j.Session.PIN); retrying {
+						switch {
+						case retrying:
 							j.log.Debugf("refresh main, still trying: %v", err)
-						} else if gerr == nil && url != "" {
-							j.log.Warnf("refresh main: %v", err)
-						} else {
+						case url == "":
 							j.log.Debugf("refresh main (nobody serves git yet): %v", err)
+						default:
+							j.log.Warnf("refresh main: %v", err)
 						}
 					}
 				}

@@ -138,7 +138,13 @@ func CatchUp(ctx context.Context, fromURL, toURL string) error {
 const clientRefspec = "+refs/heads/client/*:refs/heads/client/*"
 
 func RefreshMirror(ctx context.Context, mirror string) error {
-	return sbGit.Run(ctx, mirror, "fetch", "--quiet", "origin", "+refs/heads/main:refs/heads/main", clientRefspec)
+	return RefreshMirrorFrom(ctx, mirror, "origin")
+}
+
+// RefreshMirrorFrom does not depend on the mirror's origin, which every club
+// process on this machine points at a port of its own.
+func RefreshMirrorFrom(ctx context.Context, mirror, from string) error {
+	return sbGit.Run(ctx, mirror, "fetch", "--quiet", from, "+refs/heads/main:refs/heads/main", clientRefspec)
 }
 
 func OfferBranch(ctx context.Context, work, branch string) (pushed bool, err error) {
