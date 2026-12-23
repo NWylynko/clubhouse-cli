@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/harness"
+	"github.com/nwylynko/clubhouse-cli/projectfs"
 	"github.com/nwylynko/clubhouse-cli/runfile"
 	"github.com/nwylynko/clubhouse-cli/session"
 )
@@ -19,31 +22,74 @@ var agentTimeout = 5 * time.Minute
 const (
 	summaryFile = ".club-summary.txt"
 
+	maxSummaryBytes = 4 << 10
+
 	oneFileConflictsUseText = false
 )
 
-var errAgentUnavailable = errors.New("the agent's sandbox did not start")
+var (
+	errAgentUnavailable = errors.New("the agent's sandbox did not start")
+	errAgentTimedOut    = errors.New("the agent ran out of time")
+)
 
 type JobAgent func(ctx context.Context, dir, prompt string, onActivity func(string)) error
 
 var jobNotes = &noteSet{}
 
+type sandboxCheck struct {
+	done chan struct{}
+	why  string
+}
+
+var sandboxChecks = struct {
+	sync.Mutex
+	running map[string]*sandboxCheck
+}{running: map[string]*sandboxCheck{}}
+
+func startSandboxCheck(ctx context.Context, c *harness.Client) *sandboxCheck {
+	key := string(c.Name) + "\x00" + c.Bin
+	sandboxChecks.Lock()
+	defer sandboxChecks.Unlock()
+	if check := sandboxChecks.running[key]; check != nil {
+		return check
+	}
+	check := &sandboxCheck{done: make(chan struct{})}
+	sandboxChecks.running[key] = check
+	go func() {
+		defer close(check.done)
+		check.why = c.SandboxProblem(context.WithoutCancel(ctx), os.TempDir())
+		if check.why == "" {
+			if jobNotes.first(string(c.Name)) {
+				fleetLog.Infof("the merge and fix agents work in a checkout with %s's tools, inside its own sandbox", c.Name)
+			}
+			return
+		}
+		sandboxChecks.Lock()
+		delete(sandboxChecks.running, key)
+		sandboxChecks.Unlock()
+		if jobNotes.first(string(c.Name) + check.why) {
+			fleetLog.Warnf("the merge and fix agents work text-only, without tools, because %s's own sandbox can't start here: %s", c.Name, check.why)
+		}
+	}()
+	return check
+}
+
 func HarnessJobAgent(ctx context.Context, c *harness.Client) JobAgent {
-	if c == nil {
+	if c == nil || !slices.Contains(harness.All, c.Name) {
 		return nil
 	}
 	cp := *c
-	cp.DenyRead = append(cp.DenyRead, session.Home())
-	if why := cp.SandboxProblem(ctx, os.TempDir()); why != "" {
-		if jobNotes.first(string(c.Name) + why) {
-			fleetLog.Warnf("the merge and fix agents work text-only, without tools, because %s's own sandbox can't start here: %s", c.Name, why)
-		}
-		return nil
-	}
-	if jobNotes.first(string(c.Name)) {
-		fleetLog.Infof("the merge and fix agents work in a checkout with %s's tools, inside its own sandbox", c.Name)
-	}
+	cp.DenyRead = append(slices.Clone(cp.DenyRead), session.Home())
+	check := startSandboxCheck(ctx, &cp)
 	return func(ctx context.Context, dir, prompt string, onActivity func(string)) error {
+		select {
+		case <-check.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if check.why != "" {
+			return &harness.NoSandboxError{Harness: cp.Name, Why: check.why}
+		}
 		run := cp
 		if onActivity != nil {
 			run.OnEvent = func(e harness.Event) {
@@ -65,7 +111,7 @@ func runJobAgent(ctx context.Context, agent JobAgent, dir, prompt string, onActi
 	case errors.Is(err, harness.ErrNoSandbox):
 		return "", fmt.Errorf("%w: %v", errAgentUnavailable, err)
 	case actx.Err() != nil && ctx.Err() == nil:
-		return "", refused("it did not finish within %s", agentTimeout)
+		return "", fmt.Errorf("%w: it did not finish within %s", errAgentTimedOut, agentTimeout)
 	case err != nil:
 		return "", refused("%v", err)
 	}
@@ -74,8 +120,12 @@ func runJobAgent(ctx context.Context, agent JobAgent, dir, prompt string, onActi
 
 func readSummary(dir string) string {
 	path := filepath.Join(dir, summaryFile)
-	data, err := os.ReadFile(path)
-	_ = os.Remove(path)
+	defer os.RemoveAll(path) //nolint:errcheck // a summary left behind is only one more changed file
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > maxSummaryBytes {
+		return ""
+	}
+	data, err := projectfs.ReadFile(dir, summaryFile)
 	if err != nil {
 		return ""
 	}
@@ -93,6 +143,10 @@ func checkHint(dir string) string {
 	}
 	return "To run a check, install dependencies first with " + install +
 		" (the package cache is shared, so it is usually quick), then run the project's own typecheck, lint, build or tests: whatever its package.json scripts, Makefile or equivalent offer that finishes on its own."
+}
+
+func timeLimit(what string) string {
+	return fmt.Sprintf("You have %g minutes in total, then club stops you and throws the work away. Finish %s first; only then install dependencies or run checks, and only if there is time left.", agentTimeout.Minutes(), what)
 }
 
 const jobRules = `Rules:
@@ -114,7 +168,7 @@ func conflictPrompt(branch, intent string, conflicted []string, history, checks 
 	} else {
 		b.WriteString("The conflict spans several files: once they are resolved, run a project check if there is one. " + checks + "\n")
 	}
-	b.WriteString("\n" + jobRules + "\n\nWhat happened on each side since they split (from git):\n" + history)
+	b.WriteString("\n" + timeLimit("the resolution") + "\n\n" + jobRules + "\n\nWhat happened on each side since they split (from git):\n" + history)
 	return b.String()
 }
 
@@ -123,7 +177,7 @@ func fixPrompt(errLog, history, checks string) string {
 	b.WriteString("You are club's error-watcher, one of the agents that keep a shared project runnable while several people's AI agents work on it.\n\n")
 	b.WriteString("The project's dev server logged this error:\n\n" + errLog + "\n\n")
 	b.WriteString("Find the cause and make the smallest fix, in as many files as it needs. Don't refactor or tidy anything else. " + checks + "\n\n")
-	b.WriteString(jobRules + "\n\nThe latest changes on main (from git), newest first; the error is often in one of them:\n" + history)
+	b.WriteString(timeLimit("the fix") + "\n\n" + jobRules + "\n\nThe latest changes on main (from git), newest first; the error is often in one of them:\n" + history)
 	return b.String()
 }
 

@@ -2,6 +2,7 @@ package conductor_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,13 @@ func conflictIn(t *testing.T, f *conflictFixture, files ...string) {
 	for _, rel := range files {
 		writeCommitPush(t, f.ctx, f.ac, f.alice, rel, "alice "+rel+"\n", "alice "+rel, "client/alice")
 		writeCommitPush(t, f.ctx, f.sc, f.seed, rel, "main "+rel+"\n", "main "+rel, "main")
+	}
+}
+
+func noText(t *testing.T) conductor.ConflictResolver {
+	return func(context.Context, string, string, string, []string) (map[string]string, error) {
+		t.Error("the text-only resolver was used")
+		return nil, errors.New("no text mode in this test")
 	}
 }
 
@@ -57,8 +65,8 @@ func TestTheAgentResolvesAConflictAcrossThreeFilesInOneMergeCommit(t *testing.T)
 	agent := &editingAgent{}
 	agent.edit = func(dir string) error {
 		during = states.Snapshot()[conductor.RoleMerger]
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
-			return err
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); !os.IsNotExist(err) {
+			t.Errorf("the checkout the agent works in has a .git: %v", err)
 		}
 		if err := os.WriteFile(filepath.Join(dir, conductor.SummaryFile), []byte("kept both sides in all three files\n"), 0o644); err != nil {
 			return err
@@ -109,32 +117,14 @@ func TestAnAgentThatLeavesMarkersIsRefused(t *testing.T) {
 	f := newConflictFixture(t, pin)
 	client, events := eventRecordingControl(t)
 	before := f.mainSHA(t)
-	m := jobMerger(f, pin, nil)
-	m.Control, m.PIN = client, pin
-	m.Agent = (&editingAgent{edit: func(string) error { return nil }}).run
+	agent := &editingAgent{edit: func(string) error { return nil }}
+	m := jobMerger(f, pin, noText(t))
+	m.Control, m.PIN, m.Agent = client, pin, agent.run
 	if err := m.Tick(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if f.mainSHA(t) != before || len(events.of(controlplane.EventMergeRefused)) != 1 {
-		t.Fatalf("main moved or the branch was not refused")
-	}
-}
-
-func TestAnAgentThatRunsOutOfTimeIsRefusedAndMainIsUnchanged(t *testing.T) {
-	defer conductor.SetAgentTimeout(200 * time.Millisecond)()
-	pin := "agt003"
-	f := newConflictFixture(t, pin)
-	client, events := eventRecordingControl(t)
-	before := f.mainSHA(t)
-	m := jobMerger(f, pin, nil)
-	m.Control, m.PIN = client, pin
-	m.Agent = func(ctx context.Context, dir, _ string, _ func(string)) error {
-		_ = resolveMarkers(dir, "app.txt")
-		<-ctx.Done()
-		return ctx.Err()
-	}
-	if err := m.Tick(f.ctx); err != nil {
-		t.Fatal(err)
+	if agent.calls != 1 {
+		t.Fatalf("the agent ran %d times, want 1", agent.calls)
 	}
 	if f.mainSHA(t) != before || len(events.of(controlplane.EventMergeRefused)) != 1 {
 		t.Fatalf("main moved or the branch was not refused")

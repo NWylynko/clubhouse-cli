@@ -15,6 +15,7 @@ import (
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/projectfs"
+	"github.com/nwylynko/clubhouse-cli/syncengine"
 )
 
 var watcherLog = logx.New("watcher")
@@ -220,7 +221,7 @@ func (e *ErrorWatcher) Tick(ctx context.Context) error {
 		watcherLog.Warnf("%s's fix was not applied: %v", e.harnessName(), err)
 		return nil
 	}
-	if err := guardStaged(ctx, j.Dir); err != nil {
+	if err := syncengine.GuardStagedWith(ctx, j.git); err != nil {
 		e.bank(now, fp, fromHealth)
 		watcherLog.Warnf("%s's fix was not applied: %v", e.harnessName(), err)
 		return nil

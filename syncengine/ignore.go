@@ -176,7 +176,12 @@ func (e *TooBigError) Refusal() string {
 }
 
 func GuardStaged(ctx context.Context, dir string) error {
-	paths, err := stagedAdditions(ctx, dir)
+	return GuardStagedWith(ctx, &sbGit.Cmd{Dir: dir})
+}
+
+func GuardStagedWith(ctx context.Context, git *sbGit.Cmd) error {
+	dir := git.Dir
+	paths, err := stagedAdditions(ctx, git)
 	if err != nil {
 		return err
 	}
@@ -224,14 +229,14 @@ func GuardStaged(ctx context.Context, dir string) error {
 	return &TooBigError{Files: files, Bytes: bytes, Biggest: biggest, Paths: paths}
 }
 
-func stagedAdditions(ctx context.Context, dir string) ([]string, error) {
-	hasHead := sbGit.Run(ctx, dir, "rev-parse", "-q", "--verify", "HEAD") == nil
+func stagedAdditions(ctx context.Context, git *sbGit.Cmd) ([]string, error) {
+	hasHead := git.Run(ctx, "rev-parse", "-q", "--verify", "HEAD") == nil
 	list := func(against string) (map[string]bool, []string, error) {
 		args := []string{"diff", "--cached", "--no-renames", "--diff-filter=d", "--name-only", "-z"}
 		if against != "" {
 			args = append(args, against)
 		}
-		out, err := sbGit.Output(ctx, dir, args...)
+		out, err := git.Output(ctx, args...)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -246,7 +251,7 @@ func stagedAdditions(ctx context.Context, dir string) ([]string, error) {
 		return set, order, nil
 	}
 	if !hasHead {
-		out, err := sbGit.Output(ctx, dir, "ls-files", "-z", "--cached")
+		out, err := git.Output(ctx, "ls-files", "-z", "--cached")
 		if err != nil {
 			return nil, err
 		}
@@ -262,7 +267,7 @@ func stagedAdditions(ctx context.Context, dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if sbGit.Run(ctx, dir, "rev-parse", "-q", "--verify", "MERGE_HEAD") != nil {
+	if git.Run(ctx, "rev-parse", "-q", "--verify", "MERGE_HEAD") != nil {
 		return ours, nil
 	}
 	theirs, _, err := list("MERGE_HEAD")

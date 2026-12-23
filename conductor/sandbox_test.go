@@ -36,7 +36,8 @@ func logLines(t *testing.T) func() []string {
 
 const fakeAgent = `#!/bin/sh
 case "$1" in
---version) echo "${FAKE_VERSION:-2.1.352} (Claude Code)"; exit 0 ;;
+--version) if [ -n "$FAKE_SLOW_VERSION" ]; then echo x >> "$FAKE_LOG/versions"; sleep "$FAKE_SLOW_VERSION"; fi
+	echo "${FAKE_VERSION:-2.1.352} (Claude Code)"; exit 0 ;;
 auth|whoami|login) echo '{"loggedIn": true}'; exit 0 ;;
 sandbox) echo "$*" >> "$FAKE_LOG/precheck"
 	if [ -n "$FAKE_NO_SANDBOX" ]; then
@@ -68,6 +69,7 @@ if [ -n "$FAKE_REFUSE" ]; then
 fi ;;
 esac
 if [ -n "$FAKE_FAIL" ]; then exit 3; fi
+if [ -n "$FAKE_SPAWN" ]; then sleep 60 & echo $! > "$FAKE_LOG/child"; wait; fi
 if [ -n "$FAKE_DELAY" ]; then sleep "$FAKE_DELAY"; fi
 printf '%s\n' "${FAKE_REPLY:-ok}"
 `

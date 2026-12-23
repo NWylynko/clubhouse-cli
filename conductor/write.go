@@ -13,7 +13,11 @@ func writeFileOS(root, rel, body string) error {
 }
 
 func conflictMarkerFiles(ctx context.Context, dir string) []string {
-	out, _ := sbGit.Output(ctx, dir, "grep", "-lI", "--no-color", "-e", "^<<<<<<< ", "-e", "^>>>>>>> ")
+	return markerFilesIn(ctx, &sbGit.Cmd{Dir: dir})
+}
+
+func markerFilesIn(ctx context.Context, git *sbGit.Cmd) []string {
+	out, _ := git.Output(ctx, "grep", "-lI", "--no-color", "-e", "^<<<<<<< ", "-e", "^>>>>>>> ")
 	seen := map[string]bool{}
 	var files []string
 	for _, line := range strings.Split(out, "\n") {
