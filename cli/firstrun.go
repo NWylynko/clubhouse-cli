@@ -168,7 +168,10 @@ func repoOffer(cmd *cobra.Command) firstrun.RepoOffer {
 	if !plain || err != nil || pinFromCwd() != "" {
 		return firstrun.RepoOffer{}
 	}
-	ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
+	if _, err := sbGit.Bin(); err != nil {
+		return firstrun.RepoOffer{}
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Second)
 	defer cancel()
 	repo, ok := share.Shareable(ctx, wd)
 	if !ok {
