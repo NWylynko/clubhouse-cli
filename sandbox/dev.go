@@ -77,6 +77,8 @@ type DevSpec struct {
 	Expo string
 	// Cargo is a cargo home without the member's registry logins (DevCargo).
 	Cargo string
+	// Poetry is a Poetry config folder without the member's logins (DevPoetry).
+	Poetry string
 }
 
 func DevPolicy(spec DevSpec) Filesystem {
@@ -90,7 +92,7 @@ func DevPolicy(spec DevSpec) Filesystem {
 	deny = append(deny, filepath.Join(dockerConfigDir(spec.Home), "config.json"))
 	deny = append(deny, ClaudeConfigDir(spec.Home), spec.ClubHome)
 	fs.DenyRead = bothSpellings(deny)
-	fs.AllowRead = bothSpellings([]string{spec.WorkDir, spec.Srt, spec.Docker, spec.Expo, spec.Cargo})
+	fs.AllowRead = bothSpellings([]string{spec.WorkDir, spec.Srt, spec.Docker, spec.Expo, spec.Cargo, spec.Poetry})
 
 	for _, rel := range devMadeCachePaths[spec.GOOS] {
 		_ = os.MkdirAll(filepath.Join(spec.Home, rel), 0o755)
@@ -127,14 +129,10 @@ func devSecrets(spec DevSpec) []string {
 	for _, rel := range devSecretPaths {
 		out = append(out, filepath.Join(spec.Home, filepath.FromSlash(rel)))
 	}
-	for _, l := range toolLogins(spec.Home) {
-		out = append(out, l.files...)
-	}
-	return append(out, WranglerLogins(spec.GOOS, spec.Home)...)
+	return append(out, ToolLogins(spec.GOOS, spec.Home)...)
 }
 
-// WranglerLogins lists every place wrangler can keep a Cloudflare login.
-func WranglerLogins(goos, home string) []string {
+func wranglerLoginFiles(goos, home string) []string {
 	var out []string
 	_, homes := wranglerHomes(goos, home)
 	for _, h := range homes {
@@ -515,6 +513,10 @@ func DevCommand(ctx context.Context, clubHome, workDir string, argv, env []strin
 	if cargo, err := DevCargo(spec.GOOS, home, clubHome, env); err == nil && cargo != "" {
 		spec.Cargo = cargo
 		env = append(withoutEnv(env, []string{"CARGO_HOME"}), "CARGO_HOME="+cargo)
+	}
+	if poetry, err := DevPoetry(spec.GOOS, home, clubHome); err == nil && poetry != "" {
+		spec.Poetry = poetry
+		env = append(withoutEnv(env, []string{"POETRY_CONFIG_DIR"}), "POETRY_CONFIG_DIR="+poetry)
 	}
 	wrapped, err := devArgv(spec, argv)
 	if err != nil {

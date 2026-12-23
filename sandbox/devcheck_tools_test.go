@@ -1,7 +1,11 @@
 package sandbox_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/md5"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -100,6 +104,73 @@ func main() {
 	}
 }
 `
+
+func (c *checker) needsLogin(dir string, install []string, hint string, vars map[string]string) error {
+	if err := c.install(dir, install); err == nil || !strings.Contains(err.Error(), hint) {
+		return fmt.Errorf("without the variable: want a failure naming %s, got %v", hint, err)
+	}
+	for k, v := range vars {
+		defer c.setenv(k, v)()
+	}
+	if err := c.install(dir, install); err != nil {
+		return fmt.Errorf("with the variable: %v", err)
+	}
+	return nil
+}
+
+func withLogin(serve http.HandlerFunc) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if user, pass, _ := r.BasicAuth(); user != "user" || pass != "good" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="dummy"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		serve(w, r)
+	}))
+}
+
+// privateGems is a gem server with a login that knows one gem, foo.
+func privateGems() *httptest.Server {
+	info := fmt.Sprintf("---\n1.0.0 |checksum:%064d\n", 0)
+	return withLogin(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/versions":
+			fmt.Fprintf(w, "created_at: 2026-01-01T00:00:00Z\n---\nfoo 1.0.0 %x\n", md5.Sum([]byte(info)))
+		case "/info/foo":
+			_, _ = io.WriteString(w, info)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// privatePython is a Python package index with a login that has one wheel, foo.
+func privatePython() *httptest.Server {
+	const name = "foo-1.0-py3-none-any.whl"
+	var wheel bytes.Buffer
+	z := zip.NewWriter(&wheel)
+	for _, f := range [][2]string{
+		{"foo.py", ""},
+		{"foo-1.0.dist-info/METADATA", "Metadata-Version: 2.1\nName: foo\nVersion: 1.0\n"},
+		{"foo-1.0.dist-info/WHEEL", "Wheel-Version: 1.0\nGenerator: club\nRoot-Is-Purelib: true\nTag: py3-none-any\n"},
+		{"foo-1.0.dist-info/RECORD", "foo.py,,\nfoo-1.0.dist-info/METADATA,,\nfoo-1.0.dist-info/WHEEL,,\nfoo-1.0.dist-info/RECORD,,\n"},
+	} {
+		w, _ := z.Create(f[0])
+		_, _ = io.WriteString(w, f[1])
+	}
+	_ = z.Close()
+	return withLogin(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/simple/foo/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprintf(w, `<!DOCTYPE html><a href="/%s#sha256=%x">%s</a>`, name, sha256.Sum256(wheel.Bytes()), name)
+		case "/" + name:
+			_, _ = w.Write(wheel.Bytes())
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
 
 // privateRegistry is a cargo registry that answers only the token "good".
 func privateRegistry() *httptest.Server {
@@ -288,7 +359,7 @@ func (c *checker) moreChecks(realHome string) {
 		return nil
 	})
 
-	c.check("16 bundle install with a hidden gem login", func() error {
+	c.check("16 Bundler with a hidden login: a public gem, then a private server fails with the fix line and works with its variable", func() error {
 		if _, err := exec.LookPath("bundle"); err != nil {
 			return skip("bundler isn't installed")
 		}
@@ -296,7 +367,62 @@ func (c *checker) moreChecks(realHome string) {
 		if err := c.write(dir, map[string]string{"Gemfile": "source 'https://rubygems.org'\ngem 'rainbow'\n"}); err != nil {
 			return err
 		}
-		return c.install(dir, []string{"sh", "-c", "BUNDLE_PATH=vendor/bundle bundle install"})
+		if err := c.install(dir, []string{"sh", "-c", "BUNDLE_PATH=vendor/bundle bundle install"}); err != nil {
+			return err
+		}
+		srv := privateGems()
+		defer srv.Close()
+		private := c.project("bundler-private")
+		if err := c.write(private, map[string]string{"Gemfile": "source '" + srv.URL + "'\ngem 'foo'\n"}); err != nil {
+			return err
+		}
+		return c.needsLogin(private, []string{"bundle", "lock"}, "BUNDLE_GEMS__EXAMPLE__COM", map[string]string{"BUNDLE_127__0__0__1": "user:good"})
+	})
+
+	pypi := privatePython()
+	defer pypi.Close()
+
+	c.check("17 Poetry with a hidden login: a public package, then a private index fails with the fix line and works with its variables", func() error {
+		if _, err := exec.LookPath("poetry"); err != nil {
+			return skip("poetry isn't installed")
+		}
+		project := func(name, dep, source string) string {
+			dir := c.project(name)
+			_ = c.write(dir, map[string]string{"pyproject.toml": "[tool.poetry]\npackage-mode = false\n[tool.poetry.dependencies]\npython = \">=3.9\"\n" + dep + "\n" + source})
+			return dir
+		}
+		install := []string{"poetry", "install", "--no-interaction"}
+		if err := c.install(project("poetry", `bottle = "*"`, ""), install); err != nil {
+			return err
+		}
+		private := project("poetry-private", `foo = { version = "*", source = "acme" }`, "[[tool.poetry.source]]\nname = \"acme\"\nurl = \""+pypi.URL+"/simple/\"\npriority = \"explicit\"\n")
+		return c.needsLogin(private, install, "POETRY_HTTP_BASIC_<NAME>_USERNAME", map[string]string{"POETRY_HTTP_BASIC_ACME_USERNAME": "user", "POETRY_HTTP_BASIC_ACME_PASSWORD": "good"})
+	})
+
+	c.check("18 uv with a hidden login: a public package, then a private index fails with the fix line and works with its variables", func() error {
+		if _, err := exec.LookPath("uv"); err != nil {
+			return skip("uv isn't installed")
+		}
+		project := func(name, dep, extra string) string {
+			dir := c.project(name)
+			_ = c.write(dir, map[string]string{"pyproject.toml": "[project]\nname = \"p\"\nversion = \"0.1.0\"\nrequires-python = \">=3.9\"\ndependencies = [\"" + dep + "\"]\n" + extra})
+			return dir
+		}
+		if err := c.install(project("uv", "bottle", ""), []string{"uv", "sync"}); err != nil {
+			return err
+		}
+		private := project("uv-private", "foo", "[[tool.uv.index]]\nname = \"acme\"\nurl = \""+pypi.URL+"/simple/\"\nexplicit = true\n[tool.uv.sources]\nfoo = { index = \"acme\" }\n")
+		return c.needsLogin(private, []string{"uv", "sync"}, "UV_INDEX_<NAME>_USERNAME", map[string]string{"UV_INDEX_ACME_USERNAME": "user", "UV_INDEX_ACME_PASSWORD": "good"})
+	})
+
+	c.check("19 pip still reads the settings in pip.conf", func() error {
+		if _, err := exec.LookPath("python3"); err != nil {
+			return skip("python3 isn't installed")
+		}
+		if o, err := c.inSandbox(c.project("pipconf"), "python3 -m pip config list"); err != nil || !strings.Contains(o, "global.timeout='30'") {
+			return fmt.Errorf("%v\n%s", err, o)
+		}
+		return nil
 	})
 
 	c.check("12 wrangler dev", func() error {
