@@ -16,7 +16,6 @@ import (
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/session"
 	"github.com/nwylynko/clubhouse-cli/starter"
-	"github.com/nwylynko/clubhouse-cli/urllogin"
 )
 
 type Agent struct {
@@ -175,7 +174,7 @@ func Ask(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remember
 		fmt.Fprintf(out, "\n  blank is safe: `club export <path>` copies your workspace out whenever you like,\n"+
 			"  as a plain git repo with no account involved.\n")
 		p.MirrorURL = q.line(fmt.Sprintf("  github snapshot   (blank = off)%s > ", defaultHint(p.MirrorURL)), p.MirrorURL)
-		if urllogin.In(p.MirrorURL) {
+		if durability.BackupAddressHasLogin(p.MirrorURL) {
 			return p, errors.New(durability.LoginInBackup)
 		}
 		if p.MirrorURL != "" {
@@ -322,7 +321,7 @@ func Recall() Remembered {
 	if err != nil {
 		return Remembered{}
 	}
-	if urllogin.In(d.MirrorURL) {
+	if durability.BackupAddressHasLogin(d.MirrorURL) {
 		d.MirrorURL = ""
 	}
 	return Remembered{

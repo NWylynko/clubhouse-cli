@@ -182,6 +182,8 @@ func TestABackupAddressWithALoginInItIsRefused(t *testing.T) {
 		"https://fake-login@git.example.invalid/org/repo.git",
 		"https://someone:fake-login/x@git.example.invalid/org/repo.git",
 		"ssh://someone:fake-login@git.example.invalid/org/repo.git",
+		"ssh://git:fake-login@github.com/org/repo.git",
+		"ssh://git@someone:fake-login@github.com/org/repo.git",
 	} {
 		t.Run(address, func(t *testing.T) {
 			t.Parallel()
@@ -211,5 +213,30 @@ func TestTheLoginInASeedAddressIsNotPrinted(t *testing.T) {
 	}
 	if strings.Contains(out, "fake-login") {
 		t.Errorf("the output shows the login:\n%s", out)
+	}
+}
+
+func TestAGitHubSSHBackupAddressIsRecordedAsHTTPS(t *testing.T) {
+	const want = "https://github.com/org/repo.git"
+	for _, address := range []string{"ssh://git@github.com/org/repo.git", "git@github.com:org/repo.git"} {
+		t.Run(address, func(t *testing.T) {
+			t.Parallel()
+			cp := fakecontrol.Start(t)
+			host := newMachine(t, cp, "host")
+			// Without a token club pushes nothing, so the test never calls GitHub.
+			host.env = append(host.env, "GITHUB_TOKEN=", "GH_TOKEN=")
+			d := host.start(host.home, "--no-console", "--mirror", address)
+			var pin string
+			waitFor(t, "the join line", time.Minute, func() bool {
+				if m := joinLine.FindStringSubmatch(d.output()); m != nil {
+					pin = m[1]
+				}
+				return pin != ""
+			})
+			sess, _ := cp.Session(pin)
+			if got := sess.Endpoints[controlplane.EndpointMirror].URL; got != want {
+				t.Errorf("the session records the backup %q, want %q", got, want)
+			}
+		})
 	}
 }
