@@ -1050,7 +1050,7 @@ func (c *Client) doRequest(ctx context.Context, method, path, pinHint string, wi
 		if msg == "" {
 			msg = res.Status
 		}
-		return fmt.Errorf("%s: %s", path, msg)
+		return &statusError{code: res.StatusCode, text: path + ": " + msg}
 	}
 	if out == nil || res.StatusCode == 204 || len(b) == 0 {
 		return nil

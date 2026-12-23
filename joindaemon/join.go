@@ -794,7 +794,9 @@ func (j *Joined) leave() {
 		j.Placement.ReleaseAll(context.Background())
 	}
 	if j.MemberID != "" && j.Control != nil {
-		_ = j.Control.LeaveMember(context.Background(), j.Session.PIN, j.MemberID)
+		if err := j.Control.Leave(context.Background(), j.Session.PIN, j.MemberID); err != nil {
+			j.log.Warnf("could not tell session %s that you left, so the others may still see you in it: %v", j.Session.PIN, err)
+		}
 	}
 	for _, svc := range controlplane.Services {
 		_ = j.stopService(context.Background(), svc)
