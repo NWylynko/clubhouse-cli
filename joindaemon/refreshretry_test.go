@@ -109,6 +109,15 @@ func (h *followedHub) git(t *testing.T, args ...string) string {
 
 func (h *followedHub) advance(t *testing.T) string {
 	t.Helper()
+	sha := h.push(t)
+	if err := h.host.PutConvergence(context.Background(), h.member.Session.PIN, controlplane.Convergence{MainSHA: sha}); err != nil {
+		t.Fatal(err)
+	}
+	return sha
+}
+
+func (h *followedHub) push(t *testing.T) string {
+	t.Helper()
 	ctx, pin := context.Background(), h.member.Session.PIN
 	c := &sbGit.Cmd{Dir: t.TempDir(), Env: sbGit.SessionIdentity("host", pin).EnvVars()}
 	for _, args := range [][]string{
@@ -120,11 +129,7 @@ func (h *followedHub) advance(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	sha := h.git(t, "rev-parse", "refs/heads/main")
-	if err := h.host.PutConvergence(ctx, pin, controlplane.Convergence{MainSHA: sha}); err != nil {
-		t.Fatal(err)
-	}
-	return sha
+	return h.git(t, "rev-parse", "refs/heads/main")
 }
 
 func (h *followedHub) copied(ref string) string {
@@ -191,5 +196,23 @@ func TestARefreshIgnoresThePortAnotherProcessLeftInTheSharedCopy(t *testing.T) {
 	}
 	if base.SHA != next || base.Stale() {
 		t.Fatalf("a pull in that state used main at %s (%s), want %s", base.SHA, base.Report(), next)
+	}
+}
+
+func TestAMergeBringsMainEvenWhenOnlyTheMergeIsAnnounced(t *testing.T) {
+	h := followHub(t, "rfr217")
+	sha := h.push(t)
+	// What `club conductor --once` leaves behind: it reads main for its other
+	// announcement before its own copy has the merge.
+	if err := h.host.PublishEvent(context.Background(), h.member.Session.PIN, controlplane.EventMergeApplied, map[string]any{
+		"branch": "client/bo", "sha": sha,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !h.reaches(sha, 3*controlplane.MemberCycle) {
+		t.Fatalf("main never reached this machine within %s of the merge", 3*controlplane.MemberCycle)
+	}
+	if !h.member.Control.StreamLive(h.member.Session.PIN) {
+		t.Fatal("the event stream was down, so the daemon would have polled every cycle anyway")
 	}
 }
