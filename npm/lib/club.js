@@ -104,8 +104,19 @@ const SHARE_FLAGS = new Set([
   "--from", "--stack", "--prompt", "--foreground", "--control", "--sandbox",
 ]);
 
-function shareArgs(args) {
-  if (args.length === 0) return ["share"];
+// The variables that mean a coding agent or CI is running club (share/agent.go; cli/npm_wrapper_test.go checks they agree).
+const AGENT_ENV = [
+  "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_THREAD_ID",
+  "CURSOR_AGENT", "CURSOR_TRACE_ID", "GEMINI_CLI", "OPENCODE", "AIDER_MODEL", "CI",
+];
+
+function someoneAtATerminal(env = process.env, stdin = process.stdin, stdout = process.stdout) {
+  const agent = AGENT_ENV.some((name) => !["", "0", "false"].includes((env[name] || "").trim().toLowerCase()));
+  return !agent && Boolean(stdin.isTTY && stdout.isTTY);
+}
+
+function shareArgs(args, person = someoneAtATerminal()) {
+  if (args.length === 0) return person ? [] : ["share"];
   if (!args[0].startsWith("-")) return args;
   const flags = args.filter((a) => a.startsWith("-")).map((a) => a.split("=")[0]);
   return flags.every((f) => SHARE_FLAGS.has(f)) ? ["share", ...args] : args;
@@ -140,4 +151,4 @@ function run(args, { invokedAs } = {}) {
     });
 }
 
-module.exports = { asset, version, expectedSum, ensure, shareArgs, run };
+module.exports = { asset, version, expectedSum, ensure, someoneAtATerminal, shareArgs, run };

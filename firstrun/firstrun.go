@@ -45,6 +45,16 @@ type Plan struct {
 	Seeded                 bool
 	JoinPIN                string
 	BoxesOff               string
+	Repo                   RepoOffer
+	ShareRepo              bool
+	ShareBranch            string
+}
+
+type RepoOffer struct {
+	Root         string
+	Branches     []string
+	MoreBranches bool
+	Unborn       bool
 }
 
 func (p Plan) Agents() map[string]Agent {

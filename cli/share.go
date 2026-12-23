@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
+	"github.com/nwylynko/clubhouse-cli/firstrun"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/share"
 	"github.com/nwylynko/clubhouse-cli/update"
@@ -78,6 +79,9 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	if repo.Guarded && (repo.IsRepo || ans.From != share.FromNew) {
+		return fmt.Errorf("%w, or start a new blank app with `%s`", share.GuardFolder(repo.Root), update.Club("share --from=new"))
+	}
 	preview := share.PreviewShare(ctx, repo, ans.Branch)
 	hint := share.UncommittedHint(repo.Uncommitted)
 	if agent && !yes {
@@ -129,11 +133,16 @@ func runShare(cmd *cobra.Command, _ []string) error {
 		}
 		ans = reply.Answers
 	}
+	return startShare(ctx, cmd, sit, ans, agent, nil)
+}
+
+func startShare(ctx context.Context, cmd *cobra.Command, sit share.Situation, ans share.Answers, agent bool, extra []string) error {
+	out, repo := cmd.OutOrStdout(), sit.Repo
 	if ans.Host == share.HostBox && sit.BoxesOff != "" {
 		return fmt.Errorf("hosted boxes are unavailable right now: %s — rerun with --host=laptop", sit.BoxesOff)
 	}
 
-	base := []string{}
+	base := append([]string{}, extra...)
 	if controlFlag != "" {
 		base = append(base, "--control", controlFlag)
 	}
@@ -166,6 +175,7 @@ func runShare(cmd *cobra.Command, _ []string) error {
 			return plainError("a session starts from a commit, and this folder has none — rerun with --commit-first, or commit yourself first")
 		}
 		var prep share.Prepared
+		var err error
 		repo, prep, err = share.CommitFirst(ctx, repo)
 		if err != nil {
 			return err
@@ -209,6 +219,74 @@ func runShare(cmd *cobra.Command, _ []string) error {
 	}
 	return delegateRoot(ctx, cmd, append(onBox(base), "--seed", ex.Dir, "--source-folder", repo.Root, "--source-branch", ans.Branch,
 		"--source-base", strings.TrimSpace(tip), "--interactive=false"))
+}
+
+func shareFromForm(cmd *cobra.Command, plan firstrun.Plan) error {
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	out := cmd.OutOrStdout()
+	if _, err := rememberSandboxFlag(cmd); err != nil {
+		return err
+	}
+	repo, err := share.Inspect(ctx, plan.Repo.Root)
+	if err != nil {
+		return err
+	}
+	if repo.Guarded {
+		return share.GuardFolder(repo.Root)
+	}
+	if !repo.IsRepo {
+		return plainError("  " + plan.Repo.Root + " isn't a git repo any more, so nothing was started.")
+	}
+	sit := share.Situation{Repo: repo, BoxesOff: plan.BoxesOff}
+	ans := sit.Defaults()
+	if repo.HasBranch(plan.ShareBranch) {
+		ans.Branch = plan.ShareBranch
+	}
+	if plan.Box {
+		ans.Host = share.HostBox
+	}
+	if !repo.HasCommits {
+		if p := share.PreviewShare(ctx, repo, ans.Branch); p.Files > 0 || len(p.LeftOut) > 0 {
+			fmt.Fprint(out, share.CommitPrompt(p))
+			line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+			if err != nil && !errors.Is(err, io.EOF) {
+				return err
+			}
+			reply, perr := share.ParseReply(sit, ans, line)
+			if perr != nil {
+				return perr
+			}
+			if reply.Cancel || err != nil && line == "" {
+				fmt.Fprintln(out, "cancelled — nothing was started")
+				return nil
+			}
+		}
+	}
+	return startShare(ctx, cmd, sit, ans, false, shareAgentFlags(cmd, plan))
+}
+
+func shareAgentFlags(cmd *cobra.Command, plan firstrun.Plan) []string {
+	var args []string
+	for _, r := range []struct {
+		flag  string
+		agent firstrun.Agent
+	}{{"--agent-merger", plan.Merger}, {"--agent-watcher", plan.Watcher}, {"--agent-setup", plan.Setup}} {
+		if r.agent.Harness == "" {
+			continue
+		}
+		v := r.agent.Harness
+		if r.agent.Model != "" {
+			v += ":" + r.agent.Model
+		}
+		args = append(args, r.flag, v)
+	}
+	if off, _ := cmd.Flags().GetBool("no-console"); off {
+		args = append(args, "--no-console")
+	}
+	return args
 }
 
 func printShareNotes(out io.Writer, p share.Preview, hint string) {

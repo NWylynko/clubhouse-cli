@@ -28,9 +28,10 @@ type Repo struct {
 	Branches    []string
 	Uncommitted int
 	Files       int
+	Guarded     bool
 }
 
-func Inspect(ctx context.Context, dir string) (Repo, error) {
+func Identify(ctx context.Context, dir string) (Repo, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return Repo{}, err
@@ -38,8 +39,6 @@ func Inspect(ctx context.Context, dir string) (Repo, error) {
 	r := Repo{Dir: abs, Root: abs}
 	top, err := sbGit.Output(ctx, abs, "rev-parse", "--show-toplevel")
 	if err != nil {
-		files, _ := folderFiles(abs)
-		r.Files = len(files)
 		return r, nil
 	}
 	r.IsRepo, r.Root = true, filepath.Clean(strings.TrimSpace(top))
@@ -54,6 +53,23 @@ func Inspect(ctx context.Context, dir string) (Repo, error) {
 				r.Branches = append(r.Branches, b)
 			}
 		}
+	}
+	return r, nil
+}
+
+func Inspect(ctx context.Context, dir string) (Repo, error) {
+	r, err := Identify(ctx, dir)
+	if err != nil {
+		return r, err
+	}
+	if !r.HasCommits && GuardFolder(r.Root) != nil {
+		r.Guarded = true
+		return r, nil
+	}
+	if !r.IsRepo {
+		files, _ := folderFiles(r.Dir)
+		r.Files = len(files)
+		return r, nil
 	}
 	if st, err := sbGit.Output(ctx, r.Root, "status", "--porcelain=v1", "-z", "--untracked-files=normal"); err == nil {
 		for _, e := range porcelainPaths(st) {
@@ -71,6 +87,29 @@ func Inspect(ctx context.Context, dir string) (Repo, error) {
 		r.Files = len(files)
 	}
 	return r, nil
+}
+
+func Shareable(ctx context.Context, dir string) (Repo, bool) {
+	r, err := Identify(ctx, dir)
+	if err != nil || !r.IsRepo || r.HasCommits && len(r.Branches) == 0 {
+		return r, false
+	}
+	return r, GuardFolder(r.Dir) == nil && GuardFolder(r.Root) == nil
+}
+
+func (r Repo) RecentBranches(ctx context.Context, n int) []string {
+	out := []string{r.DefaultBranch()}
+	refs, err := sbGit.Output(ctx, r.Root, "for-each-ref", "--sort=-committerdate",
+		fmt.Sprintf("--count=%d", n), "--format=%(refname:short)", "refs/heads")
+	if err != nil {
+		return out
+	}
+	for _, b := range strings.Fields(refs) {
+		if len(out) < n {
+			out = appendUnique(out, b)
+		}
+	}
+	return out
 }
 
 func (r Repo) DefaultBranch() string {
@@ -280,17 +319,26 @@ func GuardFolder(dir string) error {
 		return err
 	}
 	home, _ := os.UserHomeDir()
-	if abs == filepath.Dir(abs) || (home != "" && filepath.Clean(home) == abs) {
+	if abs == filepath.Dir(abs) || (home != "" && sameFolder(home, abs)) {
 		return fmt.Errorf("%w: %s is your home folder or the disk root — cd into the project folder first", ErrNotAProjectFolder, abs)
 	}
 	return nil
 }
 
+func sameFolder(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	x, xerr := os.Stat(a)
+	y, yerr := os.Stat(b)
+	return xerr == nil && yerr == nil && os.SameFile(x, y)
+}
+
 func CommitFirst(ctx context.Context, r Repo) (Repo, Prepared, error) {
+	if err := GuardFolder(r.Root); err != nil {
+		return r, Prepared{}, err
+	}
 	if !r.IsRepo {
-		if err := GuardFolder(r.Dir); err != nil {
-			return r, Prepared{}, err
-		}
 		if err := sbGit.Run(ctx, r.Dir, "init", "-q", "-b", "main"); err != nil {
 			return r, Prepared{}, fmt.Errorf("make %s a git repo: %w", r.Dir, err)
 		}

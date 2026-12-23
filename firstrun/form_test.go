@@ -204,3 +204,55 @@ func TestParsePINAcceptsWhatPeopleActuallyPaste(t *testing.T) {
 		}
 	}
 }
+
+func inRepo(branches ...string) firstrun.Plan {
+	p := firstrun.Detect("")
+	p.Repo = firstrun.RepoOffer{Root: "/code/shop", Branches: branches}
+	return p
+}
+
+func TestInARepoSharingItIsTheFirstChoiceAndRunsOnLaptops(t *testing.T) {
+	onlyHarness(t, "claude")
+	p, out, err := fill(t, startThis, inRepo("main"), firstrun.Remembered{})
+	if err != nil {
+		t.Fatalf("Form: %v\n%s", err, out)
+	}
+	if !p.ShareRepo || p.Box || p.ShareBranch != "" || p.Merger != (firstrun.Agent{Harness: "claude", Model: "sonnet"}) {
+		t.Errorf("enter on the defaults should share on this laptop with the detected agent, got %+v", p)
+	}
+	_, first, _ := fill(t, ctrlC, inRepo("main"), firstrun.Remembered{})
+	out += first
+	for _, want := range []string{"● share this repo (shop)", "○ start a new session in a new repo", "○ join a live session", "[ share this repo ]", "env and secret files are left out"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the screen never showed %q:\n%s", want, out)
+		}
+	}
+	for _, gone := range []string{"language", "building", "github backup", "    branch"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("sharing asked for %q, which it doesn't use:\n%s", gone, out)
+		}
+	}
+}
+
+func TestSharingAsksWhichBranchModelAndPlace(t *testing.T) {
+	onlyHarness(t, "claude")
+	keys := enter + down + enter + enter + down + enter + up + startThis
+	p, out, err := fill(t, keys, inRepo("feature", "main"), firstrun.Remembered{})
+	if err != nil {
+		t.Fatalf("Form: %v\n%s", err, out)
+	}
+	if p.ShareBranch != "main" || p.Merger.Model != "opus" || !p.Box {
+		t.Errorf("want main, opus and a box, got branch %q, %+v, box %v", p.ShareBranch, p.Merger, p.Box)
+	}
+}
+
+func TestStartingANewSessionInARepoKeepsTheUsualDefaults(t *testing.T) {
+	onlyHarness(t, "claude")
+	p, out, err := fill(t, down+startThis, inRepo("feature", "main"), firstrun.Remembered{})
+	if err != nil {
+		t.Fatalf("Form: %v\n%s", err, out)
+	}
+	if p.ShareRepo || p.ShareBranch != "" || !p.Box {
+		t.Errorf("a new session defaults to a box we host and shares nothing, got %+v", p)
+	}
+}

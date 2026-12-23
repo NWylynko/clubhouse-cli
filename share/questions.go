@@ -43,7 +43,7 @@ type Question struct {
 func (s Situation) MultiBranch() bool { return s.Repo.IsRepo && len(s.Repo.Branches) > 1 }
 
 func (s Situation) DefaultFrom() string {
-	if s.Repo.Files == 0 {
+	if s.Repo.Files == 0 && !s.Repo.Guarded {
 		return FromNew
 	}
 	return FromFolder
@@ -174,6 +174,9 @@ type Preview struct {
 
 func PreviewShare(ctx context.Context, r Repo, branch string) Preview {
 	p := Preview{Branch: branch}
+	if r.Guarded {
+		return p
+	}
 	var all []string
 	if r.IsRepo && r.HasCommits && r.HasBranch(branch) {
 		ls, err := sbGit.Output(ctx, r.Root, "ls-tree", "-r", "-z", "--name-only", "refs/heads/"+branch)
@@ -338,6 +341,13 @@ func AgentJSON(s Situation, invoked string, p Preview, uncommitted string) strin
 func HumanPrompt(s Situation, p Preview, uncommitted string) string {
 	var b strings.Builder
 	switch {
+	case s.Repo.Guarded:
+		b.WriteString("Start a new blank app? [Y/n]")
+		if s.BoxesOff == "" {
+			b.WriteString(" · add b to host on a remote box")
+		}
+		b.WriteString(": ")
+		return b.String()
 	case !s.Repo.IsRepo:
 		fmt.Fprintf(&b, "This folder isn't a git repo yet.\n  %s\n", p.Summary())
 		if n := p.SecretNote(); n != "" {
@@ -376,6 +386,16 @@ func HumanPrompt(s Situation, p Preview, uncommitted string) string {
 		b.WriteString(" · host on this laptop (Enter) or a remote box (b)")
 	}
 	b.WriteString(": ")
+	return b.String()
+}
+
+func CommitPrompt(p Preview) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "This repo has no commits yet, and a session needs one.\n  will commit and share: %s\n", p.Summary())
+	if n := p.SecretNote(); n != "" {
+		b.WriteString("  " + n + "\n")
+	}
+	b.WriteString("Commit and start? [Y/n]: ")
 	return b.String()
 }
 
