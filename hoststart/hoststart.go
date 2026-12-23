@@ -1079,7 +1079,9 @@ func (r *Running) Close(ctx context.Context) error {
 		r.Placement.ReleaseAll(context.Background())
 	}
 	if r.MemberID != "" && r.Control != nil {
-		_ = r.Control.LeaveMember(context.Background(), r.PIN, r.MemberID)
+		if err := r.Control.Leave(context.Background(), r.PIN, r.MemberID); err != nil {
+			logx.New("serve").Warnf("could not tell session %s that you left, so the others may still see you in it: %v", r.PIN, err)
+		}
 	}
 	r.stopDevHolder()
 	r.stopExecHolder()
