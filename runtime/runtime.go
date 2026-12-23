@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/devserver"
@@ -195,9 +194,13 @@ func (r *Reconciler) announceDev(ctx context.Context) {
 	if err != nil || host == "" {
 		host = "127.0.0.1"
 	}
-	u := fmt.Sprintf("http://%s:%d", host, port)
+	listens := devserver.LoopbackHost(port)
+	if host == "127.0.0.1" && listens != "" {
+		host = listens
+	}
+	u := "http://" + net.JoinHostPort(host, strconv.Itoa(port))
 	supervised := r.Dev == nil || (r.Dev.Running() && !r.Dev.WaitingForPort())
-	if !supervised || !LocalPortListening(port) {
+	if !supervised || listens == "" {
 		r.diagnoseWrongBind(log, port)
 		if r.lastDev != "" {
 			_ = r.Control.ClearEndpoint(ctx, r.PIN, controlplane.EndpointDev, r.Generation)
@@ -295,15 +298,7 @@ func LocalDevPort(workDir string) (int, string) {
 }
 
 func LocalPortListening(port int) bool {
-	if port <= 0 {
-		return false
-	}
-	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 200*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	_ = c.Close()
-	return true
+	return devserver.LoopbackHost(port) != ""
 }
 
 func Reconcile(ctx context.Context, opt Options, oldHEAD, newHEAD string) (*Result, error) {

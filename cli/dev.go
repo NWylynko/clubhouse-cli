@@ -125,7 +125,8 @@ func runDev(cmd *cobra.Command, _ []string) error {
 func watchDev(ctx context.Context, out io.Writer, sup *devserver.Supervisor, port int) error {
 	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
-	ready := false
+	ready, said := false, false
+	started := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -146,6 +147,10 @@ func watchDev(ctx context.Context, out io.Writer, sup *devserver.Supervisor, por
 				fmt.Fprintf(out, "club: the dev server ignored PORT=%d and listens on %d instead. Make its dev command read PORT.\n", port, other)
 				at = other
 			} else if !runtime.LocalPortListening(port) {
+				if !said && time.Since(started) > noPortNotice {
+					said = true
+					fmt.Fprintf(out, "club: no port found after %s, neither %d nor one the dev server named. It may still be starting: club dev keeps running and prints the URL once it answers.\n", noPortNotice, port)
+				}
 				continue
 			}
 			ready = true
@@ -165,6 +170,8 @@ func stopDev(sup *devserver.Supervisor) error {
 }
 
 const devStopWait = 7 * time.Second
+
+var noPortNotice = 30 * time.Second
 
 type devInstallRecord struct {
 	Digest string `json:"digest"`
