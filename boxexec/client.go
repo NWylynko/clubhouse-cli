@@ -45,10 +45,8 @@ func (c *Client) Run(ctx context.Context, argv []string, stdin io.Reader, stdout
 		return -1, err
 	}
 
-	stdinDone := make(chan struct{})
 	if stdin != nil {
 		go func() {
-			defer close(stdinDone)
 			buf := make([]byte, 32<<10)
 			for {
 				select {
@@ -70,7 +68,6 @@ func (c *Client) Run(ctx context.Context, argv []string, stdin io.Reader, stdout
 			}
 		}()
 	} else {
-		close(stdinDone)
 		_ = w.writeMsg(msgStdinEOF, nil)
 	}
 
@@ -108,7 +105,6 @@ func (c *Client) Run(ctx context.Context, argv []string, stdin io.Reader, stdout
 			break
 		}
 	}
-	<-stdinDone
 	if runErr != nil {
 		return exitCode, runErr
 	}
