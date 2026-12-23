@@ -266,15 +266,25 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 			log.Infof("moved this machine's copy of %s's main branch to %s", pin, session.ForPin(pin).Main)
 		}
 	}
-	if opt.Takeover && pin != "" && opt.SeedURL == "" && !session.IsBareRepo(session.ForPin(pin).Main) {
-		if _, err := seedFromLiveReplica(ctx, client, pin, session.ReadMemberID(pin),
-			session.ForPin(pin), "before taking over", log); err != nil {
-			log.Errorf("could not copy main for %s: %v", pin, err)
+	claimCtx := ctx
+	if opt.Takeover && pin != "" {
+		var done func()
+		claimCtx, done, err = prepareTakeover(ctx, client, pin, opt.SeedURL, log)
+		if err != nil {
+			log.Errorf("not taking over %s: %v", pin, err)
 			return nil, err
+		}
+		defer done()
+	}
+	giveBack := func(pin string) {
+		relCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if rerr := client.ReleaseLease(relCtx, pin, controlplane.ServiceGit); rerr != nil {
+			log.Warnf("could not give %s's git back: %v", pin, rerr)
 		}
 	}
 
-	claim, err := client.Claim(ctx, controlplane.ClaimRequest{
+	claim, err := client.Claim(claimCtx, controlplane.ClaimRequest{
 		PIN: pin, HostMachine: hostname, LocalGeneration: localGen,
 		OverlayAddr: overlay,
 		Stack:       stack,
@@ -285,7 +295,20 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		ServesDev:  opt.Takeover && pin != "" && servesDevFrom(ctx, session.ForPin(pin), opt),
 	})
 	if err != nil {
+		if opt.Takeover && pin != "" {
+			// The claim may have landed with its answer lost, so the previous
+			// host is left to ask the control plane before it accepts writes.
+			giveBack(pin)
+		}
 		return nil, fmt.Errorf("control plane claim: %w", err)
+	}
+	if claim.Takeover {
+		defer func() {
+			var joinInstead *ErrJoinAsClient
+			if err != nil && !errors.As(err, &joinInstead) {
+				giveBack(claim.Session.PIN)
+			}
+		}()
 	}
 	pin = claim.Session.PIN
 	if err := controlplane.ValidatePIN(pin); err != nil {
@@ -581,6 +604,9 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		},
 	}
 	r.claimServedLeases(ctx, opt)
+	if opt.ServeOnly {
+		host.Srv.AllowPause(r.stillHoldsGit)
+	}
 
 	if len(installCmd) > 0 || len(devCmd) > 0 {
 		if err := r.StartDev(ctx, installCmd, devCmd); err != nil {
@@ -1015,6 +1041,14 @@ func ensureClientTree(ctx context.Context, host *canonical.Host, gitURL string, 
 	return nil
 }
 
+func (r *Running) stillHoldsGit(ctx context.Context) bool {
+	_, err := r.Control.RenewLease(ctx, r.PIN, controlplane.LeaseRequest{
+		Service: controlplane.ServiceGit, MemberID: r.MemberID, Machine: r.Machine,
+		TTLSeconds: controlplane.DefaultLeaseTTL,
+	})
+	return err == nil
+}
+
 func (r *Running) claimServedLeases(ctx context.Context, opt Options) {
 	services := []string{controlplane.ServiceGit}
 	if len(r.Dev.Command) > 0 {
@@ -1314,6 +1348,86 @@ func reportBoxBootFailure(ctx context.Context, client *controlplane.Client, pin,
 		cancel()
 	}
 	telemetry.StopMember()
+}
+
+// prepareTakeover copies main while the host still serves it, then has that
+// host pause writes and catches up on every ref. The claim has to finish on
+// claimCtx: after that the host may accept writes again.
+func prepareTakeover(ctx context.Context, client *controlplane.Client, pin, seedURL string, log *logx.Logger) (claimCtx context.Context, done func(), err error) {
+	nothing := func() {}
+	paths := session.ForPin(pin)
+	if !session.IsBareRepo(paths.Main) {
+		var host *canonical.Host
+		if seedURL == "" {
+			host, err = seedFromLiveReplica(ctx, client, pin, session.ReadMemberID(pin), paths, "before taking over", log)
+		} else {
+			host, err = seedFromGiven(ctx, client, pin, seedURL, paths, log)
+		}
+		if err != nil || host == nil {
+			return ctx, nothing, err
+		}
+	}
+
+	sess, err := client.Session(ctx, pin)
+	if err != nil {
+		return ctx, nothing, fmt.Errorf("read session %s: %w", pin, err)
+	}
+	holder := sess.Leases[controlplane.ServiceGit]
+	if !holder.Live(time.Now()) || holder.Owner == session.ReadMemberID(pin) {
+		return ctx, nothing, nil
+	}
+	from, err := client.EndpointURL(ctx, pin, controlplane.EndpointGit)
+	if err != nil {
+		return ctx, nothing, err
+	}
+
+	claimCtx, done = context.WithTimeout(ctx, gitserver.ClaimWithin)
+	token, err := gitserver.PauseWrites(claimCtx, from)
+	if err != nil {
+		done()
+		if seedURL == "" {
+			log.Warnf("%s could not pause writes, so work synced in the last few seconds may be missing until it is synced again: %v", holder.OwnerName, err)
+			return ctx, nothing, nil
+		}
+		return ctx, nothing, CannotPause(holder.OwnerName, err)
+	}
+	log.Infof("%s paused writes — catching up before taking over", holder.OwnerName)
+	if err := sbGit.Run(claimCtx, paths.Main, "fetch", "--quiet", "--prune", from, "+refs/*:refs/*"); err != nil {
+		done()
+		if rerr := gitserver.ResumeWrites(context.WithoutCancel(ctx), from, token); rerr != nil {
+			log.Warnf("could not tell %s to accept writes again (it does by itself within a minute): %v", holder.OwnerName, rerr)
+		}
+		return ctx, nothing, fmt.Errorf("catch up with %s before taking over: %w", holder.OwnerName, err)
+	}
+	return claimCtx, done, nil
+}
+
+func CannotPause(holder string, err error) error {
+	if errors.Is(err, gitserver.ErrCannotPause) {
+		return fmt.Errorf("%s serves this session's git and can't hand it over without risking work. If it runs an older club, run `club update` there, restart club and try again; if it is a box of your own, `club box rm` it first", holder)
+	}
+	return fmt.Errorf("ask %s to pause writes: %w", holder, err)
+}
+
+func seedFromGiven(ctx context.Context, client *controlplane.Client, pin, seedURL string, paths session.Paths, log *logx.Logger) (*canonical.Host, error) {
+	sess, err := client.Session(ctx, pin)
+	if err != nil {
+		return nil, fmt.Errorf("read session %s: %w", pin, err)
+	}
+	dial, err := client.Dialable(ctx, sess, seedURL)
+	if err != nil {
+		return nil, fmt.Errorf("reach %s: %w", seedURL, err)
+	}
+	log.Infof("copying main for %s from %s before taking over", pin, seedURL)
+	host, err := SeedFromRemote(ctx, paths, pin, dial)
+	if err != nil {
+		return nil, err
+	}
+	if err := RequireHistory(ctx, host); err != nil {
+		_ = os.RemoveAll(paths.Main)
+		return nil, err
+	}
+	return host, nil
 }
 
 const BoxSeedWait = 8 * time.Minute

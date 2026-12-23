@@ -506,7 +506,12 @@ func waitForEndpoints(ctx context.Context, r Runner, opt Options, cp *controlpla
 			lastGen = sess.Generation
 			// raw endpoint ok: compared against the baseline above, and handed
 			lastGit = strings.TrimSpace(sess.Endpoints[controlplane.EndpointGit].URL)
-			if announcedByTheBox(opt, base, lastGen, lastGit) {
+			lease := sess.Leases[controlplane.ServiceGit]
+			// The claim writes the box a longer lease than it asks for itself,
+			// which it does only once it has announced its git.
+			serves := opt.MemberID != "" && lease.Owner == opt.MemberID &&
+				lease.ExpiresAt.Sub(lease.UpdatedAt) <= (controlplane.DefaultLeaseTTL+2)*time.Second
+			if announcedByTheBox(opt, base, lastGen, lastGit, serves) {
 				b.GitURL = lastGit
 				b.Generation = lastGen
 				b.ControlURL = cp.Base
@@ -526,8 +531,8 @@ func waitForEndpoints(ctx context.Context, r Runner, opt Options, cp *controlpla
 	}
 }
 
-func announcedByTheBox(opt Options, base baseline, gen int, git string) bool {
-	if git == "" || git == base.GitURL || gen < base.Generation {
+func announcedByTheBox(opt Options, base baseline, gen int, git string, serves bool) bool {
+	if git == "" || (git == base.GitURL && !serves) || gen < base.Generation {
 		return false
 	}
 	if opt.Takeover {

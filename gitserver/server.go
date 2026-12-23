@@ -42,6 +42,10 @@ type Server struct {
 
 	pushes atomic.Int64
 
+	writes     sync.RWMutex
+	paused     *pauseState
+	stillHolds func(ctx context.Context) bool
+
 	mu            sync.Mutex
 	ln            net.Listener
 	sessionLn     net.Listener
@@ -92,6 +96,7 @@ func (s *Server) Start(name string) (string, error) {
 	mux.HandleFunc(prefix+"/info/refs", s.infoRefs)
 	mux.HandleFunc(prefix+"/git-upload-pack", s.service("upload-pack"))
 	mux.HandleFunc(prefix+"/git-receive-pack", s.service("receive-pack"))
+	mux.HandleFunc(prefix+pausePath, s.pause)
 	mux.HandleFunc("/logs", s.logs)
 	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
@@ -224,6 +229,12 @@ func (s *Server) Pushes() int64 { return s.pushes.Load() }
 func (s *Server) service(name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if name == "receive-pack" {
+			end, ok := s.BeginWrite()
+			if !ok {
+				http.Error(w, "this session's git is moving to another machine; try again in a few seconds", http.StatusServiceUnavailable)
+				return
+			}
+			defer end()
 			s.pushes.Add(1)
 		}
 		body, err := decodedRequestBody(r)

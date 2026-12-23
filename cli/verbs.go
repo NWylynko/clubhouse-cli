@@ -25,6 +25,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/devserver"
 	"github.com/nwylynko/clubhouse-cli/firstrun"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
+	"github.com/nwylynko/clubhouse-cli/gitserver"
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/hoststart"
 	"github.com/nwylynko/clubhouse-cli/joindaemon"
@@ -123,6 +124,38 @@ func addForceFlag(cmd *cobra.Command) {
 func syncOptions(cmd *cobra.Command) []syncengine.Option {
 	force, _ := cmd.Flags().GetBool("force")
 	return []syncengine.Option{syncengine.Force(force)}
+}
+
+func throughMove(s session.Session, p session.Paths, id sbGit.Identity) syncengine.Option {
+	return syncengine.WhileServed(func(ctx context.Context) bool {
+		sess, err := controlClient(nil).Session(ctx, s.PIN)
+		if err != nil || !sess.Leases[controlplane.ServiceGit].Live(time.Now()) {
+			return false
+		}
+		followHost(ctx, s, p, id)
+		return true
+	})
+}
+
+// refuseUnpausableHost stops before a box starts when the machine serving git
+// is known not to be able to hand it over; the box checks again itself.
+func refuseUnpausableHost(ctx context.Context, client *controlplane.Client, pin string) error {
+	sess, err := client.Session(ctx, pin)
+	if err != nil {
+		return nil
+	}
+	holder := sess.Leases[controlplane.ServiceGit]
+	if !holder.Live(time.Now()) {
+		return nil
+	}
+	url, _, err := client.GitURL(ctx, pin)
+	if err != nil {
+		return nil
+	}
+	if err := gitserver.CanPause(ctx, url); errors.Is(err, gitserver.ErrCannotPause) {
+		return plainError(hoststart.CannotPause(holder.OwnerName, err).Error() + ". The session carries on as it is")
+	}
+	return nil
 }
 
 func tooBig(err error) error {
@@ -564,7 +597,7 @@ func syncWorkTree(cmd *cobra.Command, s session.Session, p session.Paths, intent
 	if duringDemo {
 		syncFn = syncengine.SyncDuringDemo
 	}
-	base, err := syncFn(ctx, workDir(p), branch, "origin", mirrorDir(p), intent, id, syncOptions(cmd)...)
+	base, err := syncFn(ctx, workDir(p), branch, "origin", mirrorDir(p), intent, id, append(syncOptions(cmd), throughMove(s, p, id))...)
 	if report := base.Report(); report != "" {
 		fmt.Fprintln(cmd.OutOrStdout(), "note: "+report)
 	}
@@ -597,7 +630,7 @@ func runPush(cmd *cobra.Command, _ []string) error {
 	if duringDemo {
 		pushFn = syncengine.PushDuringDemo
 	}
-	if err := pushFn(ctx, workDir(p), branch, "origin", intent, id, syncOptions(cmd)...); err != nil {
+	if err := pushFn(ctx, workDir(p), branch, "origin", intent, id, append(syncOptions(cmd), throughMove(s, p, id))...); err != nil {
 		return tooBig(err)
 	}
 	fmt.Fprintln(cmd.OutOrStdout(), "ok push")
@@ -1146,6 +1179,11 @@ func provisionAndCutover(ctx context.Context, cmd *cobra.Command, r box.Runner, 
 		}
 	}
 	seedURL := opt.SeedURL
+	if seedURL != "" {
+		if err := refuseUnpausableHost(ctx, controlClient(cmd), pin); err != nil {
+			return nil, err
+		}
+	}
 	if opt.MemberSecret == "" {
 		inv, err := controlClient(cmd).Invite(ctx, pin, controlplane.MemberJoinRequest{
 			Name: "box", Role: controlplane.RoleBox,

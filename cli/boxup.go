@@ -91,6 +91,11 @@ func moveOntoHostedBox(ctx context.Context, out io.Writer, client *controlplane.
 	}
 
 	seedURL := ResolveSeedURL(ctx, pin, "", "")
+	if seedURL != "" {
+		if err := refuseUnpausableHost(ctx, client, pin); err != nil {
+			return err
+		}
+	}
 	fmt.Fprintf(out, "asking for a hosted box for session %s…\n", pin)
 	if _, err := client.RequestBox(ctx, pin, controlplane.BoxRequest{SeedURL: seedURL, Replace: sess.Box != nil}); err != nil {
 		return fmt.Errorf("ask for a hosted box: %w", err)
