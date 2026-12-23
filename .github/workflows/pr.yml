@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   # SECURITY.md § CI and release rules.
+  # Throwaway test comment, never merged.
   workflows-reviewed:
     name: ${{ github.event_name == 'pull_request' && 'workflows-reviewed' || 'workflows-reviewed (push run, checked on the PR)' }}
     runs-on: ubuntu-latest
