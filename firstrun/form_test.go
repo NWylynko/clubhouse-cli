@@ -295,7 +295,7 @@ const gitOverSSH = "ssh://git@github.com/org/repo.git"
 
 func TestTheFormTakesABackupAddressForGitOverSSH(t *testing.T) {
 	onlyHarness(t, "claude")
-	p, out, err := fill(t, toTheEnd+up+gitOverSSH+startThis+ctrlC, firstrun.Detect(""), firstrun.Remembered{})
+	p, out, err := fill(t, toTheEnd+up+gitOverSSH+startThis, firstrun.Detect(""), firstrun.Remembered{})
 	if err != nil || p.MirrorURL != gitOverSSH {
 		t.Errorf("backup = %q, %v, want %q\n%s", p.MirrorURL, err, gitOverSSH, out)
 	}
