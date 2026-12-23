@@ -28,6 +28,25 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.18.0
+
+### New
+
+- `club dev` runs your branch's dev server, with the changes you haven't synced yet, inside the same sandbox as the session's dev server, and prints its local URL. It installs dependencies first when they're missing, and Ctrl+C stops everything it started.
+- club now installs Anthropic's sandbox (srt) by itself on macOS and Linux and runs your project's dev server, installs, migrations and seeds inside it, so your teammates' code can't read your SSH keys, credentials or other private files. Projects still reach the internet, local databases and Docker, and `pip install` and `bundle install` work as before. If the sandbox can't run on your machine, club says why and runs them without it; `club doctor` shows which applies. A project that uses Docker can still reach the rest of your machine through it. To turn it off, start club with `--sandbox off` (or set `CLUB_SANDBOX=off`).
+
+### Improved
+
+- The session's merge and fix agents can no longer change files on your machine themselves: Claude Code and Grok run with no tools, and Codex runs in its read-only sandbox. The setup agent runs inside your agent CLI's own sandbox, with your credential folders hidden from it. If that sandbox can't start on your machine, club says so once and runs setup without it. If your Claude Code or Codex is too old for this, club tells you and gives you the command to update it. Codex no longer runs your own Codex hooks during club's runs.
+- When the merger resolves a conflict, it now works in a separate copy of the project, so the app you see while it works never shows half-merged files. Fixing a dev-server error no longer holds up merges, and a resolution that still has conflict markers in it is refused instead of reaching main.
+
+### Fixed
+
+- club now reads and writes project files that are links written as a full path (like `/Users/me/app/docs/notes.md`) to another file in the same project, instead of refusing them. Relative links already worked, and links that leave the project are still refused.
+- Stopping club while it installs your project's dependencies, or runs its migrations, now stops everything they started, instead of leaving downloads or package scripts running in the background. An install that asks for input, like a password for a private package, now fails right away with that tool's own message instead of waiting with nothing on screen.
+- When a project's CLAUDE.md is a link to its AGENTS.md (or the other way round), club now writes the session instructions into that one file instead of sometimes replacing them with a short pointer, which left agents without the steps to share their work. A project already hit by this gets the instructions back the next time club writes them.
+- When a member's work was merged into the session, the feed in `club console` could show the same merge two or three times, the extra ones saying "clean, no AI needed" even when an AI had resolved a conflict. Each merge now shows once.
+
 ## v1.17.17
 
 ### Improved
