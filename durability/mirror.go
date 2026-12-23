@@ -14,6 +14,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/urllogin"
 )
 
 var log = logx.New("mirror")
@@ -337,9 +338,23 @@ func SeedFrom(ctx context.Context, remoteURL, destBare string) error {
 	return c.Run(ctx, args...)
 }
 
+// LoginInBackup is what someone is told whose backup address has a login in it.
+// It never repeats the address.
+const LoginInBackup = "a backup address can't have a user name or password in it — take that part out and set GITHUB_TOKEN instead"
+
+// BackupAddressHasLogin is the one rule for which backup addresses are refused
+// for a login. The git in ssh://git@host is a fixed user name, not a login.
+func BackupAddressHasLogin(address string) bool {
+	if rest, ok := strings.CutPrefix(strings.TrimSpace(address), "ssh://git@"); ok {
+		address = "ssh://" + rest
+	}
+	return urllogin.In(address)
+}
+
 // NormalizeRemoteURL turns the mirror a user typed into the URL that is
 // stored. An SCP-form GitHub remote (git@github.com:org/repo.git, the form the
-// wizard prints and `origin` usually holds) becomes https://github.com/org/repo.git.
+// wizard prints and `origin` usually holds) becomes https://github.com/org/repo.git,
+// and so does ssh://git@github.com/org/repo.git.
 // A URL that cannot be stored is an error, never an empty string: a mirror that
 // was asked for and not recorded must fail loudly.
 func NormalizeRemoteURL(raw string) (string, error) {
@@ -347,10 +362,17 @@ func NormalizeRemoteURL(raw string) (string, error) {
 	if u == "" {
 		return "", nil
 	}
+	if BackupAddressHasLogin(u) {
+		return "", errors.New(LoginInBackup)
+	}
 	if strings.ContainsAny(u, " \t\r\n\x00") || strings.HasPrefix(u, "-") {
 		return "", fmt.Errorf("mirror URL %q is not a valid git URL", raw)
 	}
-	if rest, ok := strings.CutPrefix(u, "git@github.com:"); ok {
+	rest, isGitHub := strings.CutPrefix(u, "git@github.com:")
+	if !isGitHub {
+		rest, isGitHub = strings.CutPrefix(u, "ssh://git@github.com/")
+	}
+	if isGitHub {
 		rest = strings.TrimPrefix(rest, "/")
 		if rest == "" || strings.Contains(rest, "..") || strings.ContainsAny(rest, "?#\\") {
 			return "", fmt.Errorf("mirror URL %q is not a valid GitHub repository", raw)

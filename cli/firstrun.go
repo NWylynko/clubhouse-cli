@@ -14,6 +14,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/console"
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/devserver"
+	"github.com/nwylynko/clubhouse-cli/durability"
 	"github.com/nwylynko/clubhouse-cli/firstrun"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/harness"
@@ -107,6 +108,9 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 		plan.Dev, asked[firstrun.QDev] = devserver.ShellCommand(v), true
 	}
 	if v, _ := cmd.Flags().GetString("mirror"); v != "" {
+		if _, err := durability.NormalizeRemoteURL(v); err != nil {
+			return plan, false, err
+		}
 		plan.MirrorURL, asked[firstrun.QMirror] = v, true
 	}
 

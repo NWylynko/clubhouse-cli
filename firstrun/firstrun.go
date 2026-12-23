@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/nwylynko/clubhouse-cli/devserver"
+	"github.com/nwylynko/clubhouse-cli/durability"
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/session"
 	"github.com/nwylynko/clubhouse-cli/starter"
@@ -172,6 +174,9 @@ func Ask(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remember
 		fmt.Fprintf(out, "\n  blank is safe: `club export <path>` copies your workspace out whenever you like,\n"+
 			"  as a plain git repo with no account involved.\n")
 		p.MirrorURL = q.line(fmt.Sprintf("  github snapshot   (blank = off)%s > ", defaultHint(p.MirrorURL)), p.MirrorURL)
+		if durability.BackupAddressHasLogin(p.MirrorURL) {
+			return p, errors.New(durability.LoginInBackup)
+		}
 		if p.MirrorURL != "" {
 			if name, tok := MirrorCredential(); tok != "" {
 				fmt.Fprintf(out, "    ✓ %s found — mirroring from this machine (the token never leaves it)\n", name)
@@ -315,6 +320,9 @@ func Recall() Remembered {
 	d, err := loadDefaults()
 	if err != nil {
 		return Remembered{}
+	}
+	if durability.BackupAddressHasLogin(d.MirrorURL) {
+		d.MirrorURL = ""
 	}
 	return Remembered{
 		Exists:  d.choseSomething(),

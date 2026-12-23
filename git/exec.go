@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/nwylynko/clubhouse-cli/urllogin"
 )
 
 var Trace func(dir string, args []string, dur time.Duration, err error)
@@ -131,7 +134,7 @@ func (c *Cmd) Run(ctx context.Context, args ...string) error {
 		if msg == "" {
 			msg = runErr.Error()
 		}
-		err := fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
+		err := errors.New(urllogin.Strip(fmt.Sprintf("git %s: %s", strings.Join(args, " "), msg)))
 		if hook, path, ok := failedHook(hookTrace); ok {
 			return &HookError{Hook: hook, Path: path, Said: strings.TrimSpace(errW.String()), Err: err}
 		}

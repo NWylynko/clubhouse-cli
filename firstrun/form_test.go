@@ -256,3 +256,78 @@ func TestStartingANewSessionInARepoKeepsTheUsualDefaults(t *testing.T) {
 		t.Errorf("a new session defaults to a box we host and shares nothing, got %+v", p)
 	}
 }
+
+func TestTheFormRefusesABackupAddressWithALogin(t *testing.T) {
+	onlyHarness(t, "claude")
+	const typed = "https://someone:fake-login@git.example.invalid/r.git"
+	// The backup field is the one above the start button.
+	toTheBackup := toTheEnd + up
+	for _, address := range []string{typed, "ssh://git:fake-login@github.com/org/repo.git"} {
+		_, out, err := fill(t, toTheBackup+address+startThis+ctrlC, firstrun.Detect(""), firstrun.Remembered{})
+		if !errors.Is(err, firstrun.ErrCancelled) {
+			t.Fatalf("%s must not start a session, got %v", address, err)
+		}
+		if !strings.Contains(out, "leave out the login and set GITHUB_TOKEN instead") {
+			t.Errorf("the refusal of %s was not explained:\n%s", address, out)
+		}
+	}
+
+	const corrected, clearField = "https://git.example.invalid/r.git", "\x15"
+	p, _, err := fill(t, toTheBackup+typed+startThis+clearField+corrected+startThis, firstrun.Detect(""), firstrun.Remembered{})
+	if err != nil || p.MirrorURL != corrected {
+		t.Errorf("backup = %q, %v, want the corrected address", p.MirrorURL, err)
+	}
+}
+
+func TestARememberedBackupAddressWithALoginIsForgotten(t *testing.T) {
+	t.Setenv("CLUB_HOME", t.TempDir())
+	if err := firstrun.SaveDefaults(firstrun.Plan{
+		Brief: "a site", MirrorURL: "https://someone:fake-login@git.example.invalid/r.git",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := firstrun.Recall(); r.Plan.Brief != "a site" || r.Plan.MirrorURL != "" {
+		t.Errorf("remembered %+v, want the brief and no backup address", r.Plan)
+	}
+}
+
+const gitOverSSH = "ssh://git@github.com/org/repo.git"
+
+func TestTheFormTakesABackupAddressForGitOverSSH(t *testing.T) {
+	onlyHarness(t, "claude")
+	p, out, err := fill(t, toTheEnd+up+gitOverSSH+startThis, firstrun.Detect(""), firstrun.Remembered{})
+	if err != nil || p.MirrorURL != gitOverSSH {
+		t.Errorf("backup = %q, %v, want %q\n%s", p.MirrorURL, err, gitOverSSH, out)
+	}
+}
+
+func TestARememberedBackupAddressForGitOverSSHIsKept(t *testing.T) {
+	t.Setenv("CLUB_HOME", t.TempDir())
+	if err := firstrun.SaveDefaults(firstrun.Plan{MirrorURL: gitOverSSH}); err != nil {
+		t.Fatal(err)
+	}
+	if got := firstrun.Recall().Plan.MirrorURL; got != gitOverSSH {
+		t.Errorf("remembered %q, want %q", got, gitOverSSH)
+	}
+}
+
+func TestTheLinePromptsTakeGitOverSSHAndRefuseALogin(t *testing.T) {
+	asked := map[string]bool{
+		firstrun.QAgents: true, firstrun.QBox: true, firstrun.QStarter: true, firstrun.QBrief: true,
+	}
+	for address, refused := range map[string]bool{
+		gitOverSSH: false,
+		"https://someone:fake-login@git.example.invalid/r.git": true,
+		"ssh://git:fake-login@github.com/org/repo.git":         true,
+		"ssh://git@someone:fake-login@github.com/org/repo.git": true,
+	} {
+		var out strings.Builder
+		p, err := firstrun.Ask(strings.NewReader(address+"\n"), &out, firstrun.Plan{}, asked, firstrun.Remembered{})
+		if refused && (err == nil || !strings.Contains(err.Error(), "GITHUB_TOKEN") || strings.Contains(err.Error(), "fake-login")) {
+			t.Errorf("%s: err %v, want a refusal that names GITHUB_TOKEN and not the login", address, err)
+		}
+		if !refused && (err != nil || p.MirrorURL != address) {
+			t.Errorf("%s: backup = %q, %v, want it taken", address, p.MirrorURL, err)
+		}
+	}
+}

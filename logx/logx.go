@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nwylynko/clubhouse-cli/urllogin"
 )
 
 type Level int
@@ -108,7 +110,7 @@ func (l *Logger) emit(lv Level, format string, args ...any) {
 		return
 	}
 	now := clock()
-	msg := fmt.Sprintf(format, args...)
+	msg := urllogin.Strip(fmt.Sprintf(format, args...))
 	fmt.Fprintf(out, "%s %-5s %-6s %s\n", now.Format("15:04:05.000"), lv.tag(), l.component, msg)
 	var observers []Sink
 	for _, s := range sinks {

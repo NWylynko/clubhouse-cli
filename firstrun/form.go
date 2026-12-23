@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
+	"github.com/nwylynko/clubhouse-cli/durability"
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/starter"
 	"github.com/nwylynko/clubhouse-cli/update"
@@ -434,6 +435,11 @@ func (f *form) submit() (tea.Model, tea.Cmd) {
 		}
 		pin.text = code
 	}
+	if m := f.get(QMirror); m != nil && f.visible(m) && durability.BackupAddressHasLogin(m.text) {
+		m.err = "leave out the login and set GITHUB_TOKEN instead"
+		f.focus = f.indexOfKey(QMirror)
+		return f, nil
+	}
 	f.done = true
 	return f, tea.Quit
 }
@@ -513,7 +519,7 @@ func (f *form) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			fl.text += string(k.Runes)
 		}
 	}
-	if fl.key == "pin" && k.Type != tea.KeyEnter {
+	if (fl.key == "pin" || fl.key == QMirror) && k.Type != tea.KeyEnter {
 		fl.err = ""
 	}
 	return f, nil

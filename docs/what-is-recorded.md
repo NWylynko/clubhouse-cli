@@ -15,10 +15,10 @@ detail for people who want it.
 1. **Credentials are recorded verbatim.** Session keys, member secrets and
    `Authorization` headers are written to the telemetry database exactly as they
    appeared on the wire, along with the full body of every request and response.
-   One value is redacted, the operator key (below), and there is no setting that
-   redacts anything else. **Read access to
-   the telemetry database is read access to every session's code.** The one
-   exception is signing in to a Clubhouse account: sign-in requests are recorded
+   Two things are taken out, the operator key and a login that is part of a URL
+   (both below), and there is no setting that takes out anything else. **Read
+   access to the telemetry database is read access to every session's code.**
+   The one exception is signing in to a Clubhouse account: sign-in requests are recorded
    without their bodies and without their `Authorization` header, and the account
    token header is left out of every recorded request (below). Those tokens last
    for months, and nothing deletes this database.
@@ -100,6 +100,24 @@ headers, but with no request body, no response body, and no `Authorization` or
 `Cookie` header. The `X-Club-Account` header, which carries an account's token,
 is left out of every recorded request on every route, not written as
 `[redacted]`: its presence is not recorded either.
+
+**A login inside a URL is removed before a record is stored.** When a URL in a
+recorded body, a log line or a record's other details has a user name or
+password in it, that part is taken out and the rest is kept:
+`https://user:password@host/org/repo.git` is stored as
+`https://host/org/repo.git`. This applies to every record on this page,
+whichever program sent it. It works on the text, so it has limits. These are
+stored as they arrived:
+
+- a login in a request header, or in any other field of a record;
+- a login without `://` before it;
+- a URL that is percent-encoded as a whole (`https%3A%2F%2F…`), or inside JSON
+  that writes `/` as `\/`;
+- a password with an unencoded `/`, `?`, `#`, space, quote or backslash in it;
+- a login split over two records, or cut off by the size limit (below).
+
+It can also remove text that is not a login, when an `@` follows `://` with none
+of those characters in between: `ssh://git@host/…` is stored as `ssh://host/…`.
 
 The route is recorded as a pattern (`/v1/sessions/{pin}/members/{id}/sync`),
 never as the substituted path. The IP address is the one the control plane sees,
@@ -331,9 +349,9 @@ quietly re-enable you.
 
 ## What we do not do
 
-- There is no redaction mode, no `LOG_BODIES` switch and no sampling. The one
-  fixed redaction, the operator key header's value, is described above. What is
-  described above is what happens.
+- There is no redaction mode, no `LOG_BODIES` switch and no sampling. The two
+  fixed redactions, the operator key header's value and a login inside a URL,
+  are described above. What is described above is what happens.
 - There is no way to read records back out of the telemetry service over HTTP.
   It accepts records and answers a health check; that is its entire interface.
 - Nothing is sold, shared or sent anywhere else. It goes to one database
