@@ -21,9 +21,11 @@ import (
 	"github.com/nwylynko/clubhouse-cli/joindaemon"
 	"github.com/nwylynko/clubhouse-cli/runfile"
 	"github.com/nwylynko/clubhouse-cli/session"
+	"github.com/nwylynko/clubhouse-cli/share"
 	"github.com/nwylynko/clubhouse-cli/starter"
 	"github.com/nwylynko/clubhouse-cli/trust"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 func interactive(cmd *cobra.Command) bool {
@@ -114,6 +116,8 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	if line := signedInLine(controlClient(cmd)); line != "" {
 		fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", line)
 	}
+	offer := make(chan firstrun.RepoOffer, 1)
+	go func() { offer <- repoOffer(cmd) }()
 	client := controlClient(cmd)
 	hctx, cancel := context.WithTimeout(cmd.Context(), 8*time.Second)
 	h, herr := client.Health(hctx)
@@ -127,6 +131,7 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	}
 	var err error
 	if isCharDevice(os.Stdin) && isCharDevice(os.Stdout) {
+		plan.Repo = <-offer
 		plan, err = firstrun.Form(os.Stdin, cmd.OutOrStdout(), plan, asked, firstrun.Recall())
 	} else {
 		plan, err = firstrun.Ask(cmd.InOrStdin(), cmd.OutOrStdout(), plan, asked, firstrun.Recall())
@@ -137,11 +142,45 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	if plan.JoinPIN != "" {
 		return plan, true, nil
 	}
+	if plan.ShareRepo {
+		_ = firstrun.SaveDefaults(plan)
+		return plan, true, nil
+	}
 	if err := starterRunsThere(cmd, plan); err != nil {
 		return plan, true, err
 	}
 	_ = firstrun.SaveDefaults(plan)
 	return withStarterBrief(plan), true, nil
+}
+
+const offeredBranches = 6
+
+func repoOffer(cmd *cobra.Command) firstrun.RepoOffer {
+	plain := cmd.Name() != "_host"
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		switch f.Name {
+		case "control", "interactive", "no-console", "sandbox":
+		default:
+			plain = false
+		}
+	})
+	wd, err := os.Getwd()
+	if !plain || err != nil || pinFromCwd() != "" {
+		return firstrun.RepoOffer{}
+	}
+	if _, err := sbGit.Bin(); err != nil {
+		return firstrun.RepoOffer{}
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Second)
+	defer cancel()
+	repo, ok := share.Shareable(ctx, wd)
+	if !ok {
+		return firstrun.RepoOffer{}
+	}
+	return firstrun.RepoOffer{
+		Root: repo.Root, Unborn: !repo.HasCommits,
+		Branches: repo.RecentBranches(ctx, offeredBranches), MoreBranches: len(repo.Branches) > offeredBranches,
+	}
 }
 
 func withStarterBrief(plan firstrun.Plan) firstrun.Plan {

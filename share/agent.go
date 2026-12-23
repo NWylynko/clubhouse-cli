@@ -15,6 +15,14 @@ var agentEnv = []struct{ name, who string }{
 	{"AIDER_MODEL", "Aider"},
 }
 
+func AgentEnvNames() []string {
+	var out []string
+	for _, e := range agentEnv {
+		out = append(out, e.name)
+	}
+	return out
+}
+
 type Getenv func(string) string
 
 type Detection struct {

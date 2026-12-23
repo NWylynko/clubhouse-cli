@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -13,6 +14,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/starter"
+	"github.com/nwylynko/clubhouse-cli/update"
 )
 
 var ErrCancelled = errors.New("setup cancelled")
@@ -23,6 +25,10 @@ const (
 
 	modeStart = "start"
 	modeJoin  = "join"
+	modeShare = "share"
+
+	shareBranch = "branch"
+	shareBox    = "share-box"
 )
 
 var (
@@ -89,7 +95,7 @@ func Form(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remembe
 	}
 	fmt.Fprint(out, f.summary())
 	p = f.result()
-	if p.MirrorURL != "" {
+	if p.MirrorURL != "" && !p.ShareRepo {
 		if name, tok := MirrorCredential(); tok != "" {
 			fmt.Fprintf(out, "  ✓ %s found — mirroring from this machine (the token never leaves it)\n", name)
 		} else {
@@ -127,13 +133,25 @@ func pinField() *field {
 func newForm(p Plan, asked map[string]bool, remembered bool) *form {
 	f := &form{plan: p, asked: asked, remembered: remembered, agentWas: p.Merger.Harness}
 
-	f.fields = append(f.fields,
-		&field{key: "mode", label: "I want to", kind: kindChoice, options: []option{
-			{value: modeStart, label: "start a new session"},
-			{value: modeJoin, label: "join a teammate's session"},
-		}, hint: "starting gives you a PIN to share · joining needs the PIN a teammate already has"},
-		pinField(),
-	)
+	mode := &field{key: "mode", label: "I want to", kind: kindChoice, options: []option{
+		{value: modeStart, label: "start a new session in a new repo"},
+		{value: modeJoin, label: "join a live session"},
+	}, hint: "starting gives you a PIN to share · joining needs the PIN a teammate already has"}
+	if p.Repo.Root != "" {
+		mode.options = append([]option{{value: modeShare, label: "share this repo (" + filepath.Base(p.Repo.Root) + ")"}}, mode.options...)
+		mode.hint = "sharing or starting gives you a PIN to share · joining needs the PIN a teammate already has"
+	}
+	f.fields = append(f.fields, mode, pinField())
+	if len(p.Repo.Branches) > 1 {
+		branch := &field{key: shareBranch, label: "branch", kind: kindChoice, hint: "the branch your team starts from"}
+		for _, b := range p.Repo.Branches {
+			branch.options = append(branch.options, option{value: b, label: b})
+		}
+		if p.Repo.MoreBranches {
+			branch.hint += " · for one that isn't listed: " + update.Club("share --branch <name>")
+		}
+		f.fields = append(f.fields, branch)
+	}
 
 	if !asked[QAgents] {
 		avail := harness.Available()
@@ -183,6 +201,14 @@ func newForm(p Plan, asked map[string]bool, remembered bool) *form {
 			box.sel = 1
 		}
 		f.fields = append(f.fields, box)
+		if p.Repo.Root != "" {
+			where := *box
+			where.key, where.options = shareBox, append([]option{}, box.options...)
+			if !remembered {
+				where.sel = 1
+			}
+			f.fields = append(f.fields, &where)
+		}
 	}
 
 	switch {
@@ -345,6 +371,11 @@ func (f *form) joining() bool {
 	return m == nil || m.options[m.sel].value == modeJoin
 }
 
+func (f *form) sharing() bool {
+	m := f.get("mode")
+	return m != nil && m.options[m.sel].value == modeShare
+}
+
 func (f *form) visible(fl *field) bool {
 	switch fl.key {
 	case "mode", "start":
@@ -356,7 +387,14 @@ func (f *form) visible(fl *field) bool {
 		return false
 	}
 	switch fl.key {
+	case shareBranch, shareBox:
+		return f.sharing()
+	case QBox, "language", QBrief, QMirror:
+		return !f.sharing()
 	case QStarter:
+		if f.sharing() {
+			return false
+		}
 		return len(fl.options) > 0
 	case "model":
 		return len(fl.options) > 0
@@ -530,6 +568,19 @@ func (f *form) View() string {
 	if f.joining() {
 		c.text("  Clubhouse lets you, your teammates and all of your agents build one shared\n" +
 			"  project at once. to join, you need the PIN from whoever started the session.\n")
+	} else if f.sharing() {
+		c.text("  Clubhouse lets you, your teammates and all of your agents build one shared\n" +
+			"  project at once. here's the whole setup for sharing this repo — change\n" +
+			"  anything you like, then share. you'll get a PIN to share with your team.")
+		if f.plan.Repo.Unborn {
+			c.text("  nothing is committed yet, so club asks before it commits what's here.")
+		} else {
+			c.text("  only what's committed is shared. env and secret files are left out.")
+		}
+		if f.remembered {
+			c.text(formDim.Render("  (filled in from your last session on this machine)"))
+		}
+		c.text("")
 	} else {
 		c.text("  Clubhouse lets you, your teammates and all of your agents build one shared\n" +
 			"  project at once. here's the whole setup for a new session — change anything\n" +
@@ -552,6 +603,8 @@ func (f *form) View() string {
 			btn := "[ start session ]"
 			if f.joining() {
 				btn = "[ join session ]"
+			} else if f.sharing() {
+				btn = "[ share this repo ]"
 			}
 			if focused {
 				btn = formFocus.Render("› " + btn)
@@ -646,11 +699,22 @@ func (f *form) result() Plan {
 			p.SetAllAgents(Agent{Harness: h, Model: model})
 		}
 	}
-	if b := f.get(QBox); b != nil {
-		p.Box = b.options[b.sel].value == "yes"
+	box := f.get(QBox)
+	if f.sharing() {
+		box = f.get(shareBox)
+	}
+	if box != nil {
+		p.Box = box.options[box.sel].value == "yes"
 		if !p.Box {
 			p.BoxTarget = ""
 		}
+	}
+	if f.sharing() {
+		p.ShareRepo = true
+		if b := f.get(shareBranch); b != nil {
+			p.ShareBranch = b.options[b.sel].value
+		}
+		return p
 	}
 	if lang := f.get("language"); lang != nil {
 		brief := strings.TrimSpace(f.get(QBrief).text)

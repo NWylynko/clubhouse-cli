@@ -218,6 +218,10 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		stop()
 		return runJoinAs(cmd, plan.JoinPIN, "")
 	}
+	if plan.ShareRepo {
+		stop()
+		return shareFromForm(cmd, plan)
+	}
 	if cmd.Name() != "_host" && testHooks().SetupAgent == nil {
 		if err := preflightHarnessLogin(ctx, plan); err != nil {
 			return err

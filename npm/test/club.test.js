@@ -77,8 +77,19 @@ test("the release version is the package version, so npm and GitHub releases mat
   assert.equal(club.version(), "v1.14.0");
 });
 
-test("no arguments, or only club share's flags, run the one-step share; anything else is plain club", () => {
-  assert.deepEqual(club.shareArgs([]), ["share"]);
+test("no arguments opens club's form for a person at a terminal, and shares for an agent or without one", () => {
+  assert.deepEqual(club.shareArgs([], true), []);
+  assert.deepEqual(club.shareArgs([], false), ["share"]);
+  const tty = { isTTY: true };
+  assert.equal(club.someoneAtATerminal({}, tty, tty), true);
+  assert.equal(club.someoneAtATerminal({ CI: "false", CLAUDECODE: "0", CODEX_SANDBOX: " " }, tty, tty), true);
+  assert.equal(club.someoneAtATerminal({}, {}, tty), false);
+  assert.equal(club.someoneAtATerminal({}, tty, {}), false);
+  assert.equal(club.someoneAtATerminal({ CLAUDECODE: "1" }, tty, tty), false);
+  assert.equal(club.someoneAtATerminal({ CI: "true" }, tty, tty), false);
+});
+
+test("only club share's flags run the one-step share; anything else is plain club", () => {
   assert.deepEqual(club.shareArgs(["--agent", "--yes"]), ["share", "--agent", "--yes"]);
   assert.deepEqual(club.shareArgs(["-y", "--branch", "main", "--host=box"]), ["share", "-y", "--branch", "main", "--host=box"]);
   assert.deepEqual(club.shareArgs(["--from", "new", "--stack", "nextjs", "--prompt", "a todo app"]), ["share", "--from", "new", "--stack", "nextjs", "--prompt", "a todo app"]);
@@ -124,7 +135,7 @@ test("refuses a release with no checksum for this platform", async (t) => {
   await assert.rejects(club.ensure(() => {}), /no entry for/);
 });
 
-test("npx clubhouse.sh with no arguments runs club share and says how it was invoked", async (t) => {
+test("npx clubhouse.sh with no arguments and no terminal runs club share and says how it was invoked", async (t) => {
   const r = await release(t);
   const env = { ...process.env, CLUB_RELEASE_BASE: r.base, CLUB_HOME: r.home, CLUB_VERSION: "v9.9.9", npm_command: "exec" };
   const out = await runNode([path.join(__dirname, "..", "bin", "clubhouse.js")], env);
@@ -147,7 +158,7 @@ test("npx clubhouse.sh <pin> and npx clubhouse.sh join <pin> both hand club the 
   const join = await runNode([bin, "join", "rufnfn"], env);
   assert.match(join.stdout, /^args:join rufnfn invoked:npx clubhouse\.sh$/m);
   const share = await runNode([bin], env);
-  assert.match(share.stdout, /^args:share invoked:npx clubhouse\.sh$/m, "no arguments still shares");
+  assert.match(share.stdout, /^args:share invoked:npx clubhouse\.sh$/m, "no arguments and no terminal still shares");
 });
 
 const STOPPABLE = `#!/bin/sh
