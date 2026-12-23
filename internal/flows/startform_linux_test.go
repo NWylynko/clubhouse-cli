@@ -14,8 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nwylynko/clubhouse-cli/controlplane"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/internal/fakecontrol"
+	"github.com/nwylynko/clubhouse-cli/internal/gittest"
 	"golang.org/x/sys/unix"
 )
 
@@ -439,6 +441,29 @@ func TestSharingFromTheFormSharesTheRepoAndAsksNothingMore(t *testing.T) {
 	}
 	if sharedFile(t, cp, pin, ".env") != "" {
 		t.Error(".env was shared")
+	}
+}
+
+func TestSharingFromTheFormNeverPushesToTheReposOrigin(t *testing.T) {
+	cp, remote := fakecontrol.Start(t), gittest.StartHTTPSRemote(t, backupToken)
+	host := asAPerson(machineWithToken(t, cp, remote))
+	host.env = append(host.env, "GITHUB_TOKEN="+backupToken)
+	repo := newRepo(t, map[string]string{"index.js": "1\n"})
+	ownerGit(t, repo, "push", "-q", remote.Bare, "main")
+	ownerGit(t, repo, "remote", "add", "origin", remote.URL)
+	before := ownerGit(t, remote.Bare, "for-each-ref")
+
+	c := host.terminal(repo)
+	c.shows("[ share this repo ]")
+	c.press(toStart, keyEnter)
+	pin := c.pin(cp)
+	time.Sleep(2 * time.Second)
+	sess, _ := cp.Session(pin)
+	if ep, ok := sess.Endpoints[controlplane.EndpointMirror]; ok {
+		t.Errorf("the session was given %s as its GitHub backup", ep.URL)
+	}
+	if after := ownerGit(t, remote.Bare, "for-each-ref"); after != before {
+		t.Errorf("origin changed\nbefore: %s\nafter:  %s", before, after)
 	}
 }
 

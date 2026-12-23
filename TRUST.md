@@ -50,8 +50,11 @@ the same:
 - **No box at all** — your teammates' laptops serve the session between them, and
   the code never leaves machines your team owns. The relay still carries only ciphertext.
 
-The optional GitHub mirror is opt-in and pushes to *your* GitHub, over *your*
-credentials, from whichever member serves git. It exists so the code can outlive the session; it
+The optional GitHub mirror is opt-in: it is used only when you pass `--mirror` or leave an
+address in the form's "github backup" field. Sharing a repo never pushes to its `origin`. It
+pushes to *your* GitHub, over *your* credentials, from whichever member serves git, and only
+ever adds commits: if the mirror's `main` has commits the session doesn't, club leaves it alone
+and says the push was rejected. It exists so the code can outlive the session; it
 is the only durability there is.
 
 ## What the services record

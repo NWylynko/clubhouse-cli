@@ -142,20 +142,19 @@ func TestMirrorQuestionSaysDeferringIsFree(t *testing.T) {
 	}
 }
 
-func TestMirrorDefaultsToTheSeedRepoOrigin(t *testing.T) {
+func TestTheSeedReposOriginIsNeverTakenAsTheMirror(t *testing.T) {
 	onlyHarness(t, "claude")
 	gittest.RequireBin(t)
 	seed := t.TempDir()
 	mustGit(t, seed, "init")
-	mustGit(t, seed, "remote", "add", "origin", "git@github.com:nick/brought.git")
+	mustGit(t, seed, "remote", "add", "origin", "https://git.example.invalid/org/repo.git")
 
 	base := firstrun.Detect(seed)
-	if base.MirrorURL != "git@github.com:nick/brought.git" {
-		t.Fatalf("seed origin not used as the mirror pre-fill: %q", base.MirrorURL)
+	if !base.Seeded || base.MirrorURL != "" {
+		t.Fatalf("want a seeded plan with no mirror, got %+v", base)
 	}
-	p, _ := ask(t, strings.Repeat("\n", 12), base)
-	if p.MirrorURL != "git@github.com:nick/brought.git" {
-		t.Fatalf("Enter did not accept the pre-filled mirror: %q", p.MirrorURL)
+	if p, _ := ask(t, strings.Repeat("\n", 12), base); p.MirrorURL != "" {
+		t.Fatalf("Enter turned the seed's origin into the mirror: %q", p.MirrorURL)
 	}
 }
 

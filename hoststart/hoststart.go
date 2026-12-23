@@ -420,7 +420,7 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 		if sess, err := client.Session(ctx, pin); err == nil {
 			// raw endpoint ok: mirror is a GitHub (or similar) HTTPS URL published
 			if ep, ok := sess.Endpoints[controlplane.EndpointMirror]; ok {
-				mirrorURL = ep.URL
+				mirrorURL = durability.RequestedURL(ep)
 			}
 		}
 	}
@@ -844,7 +844,7 @@ func announceEndpoints(ctx context.Context, client *controlplane.Client, pin str
 			return &mirrorNotRecordedError{url: cfg.RemoteURL, err: err}
 		}
 		if err := client.PutEndpoint(ctx, pin, controlplane.EndpointMirror, controlplane.EndpointPut{
-			URL: recorded, Generation: gen, Source: "host",
+			URL: recorded, Generation: gen, Source: durability.SourceRequested,
 		}); err != nil {
 			if errors.Is(err, controlplane.ErrDemoted) {
 				return err

@@ -167,7 +167,7 @@ func firstCommit(ctx context.Context, client *controlplane.Client, claim control
 	hoststart.PublishAgents(ctx, client, pin, hoststart.Options{Conductor: opt.Conductor, Model: opt.Model, Agents: opt.Agents})
 	if mirrorURL != "" {
 		if err := client.PutEndpoint(ctx, pin, controlplane.EndpointMirror, controlplane.EndpointPut{
-			URL: mirrorURL, Generation: claim.Session.Generation, Source: "starter",
+			URL: mirrorURL, Generation: claim.Session.Generation, Source: durability.SourceRequested,
 		}); err != nil {
 			return fmt.Errorf("the session mirror %s was asked for and could not be recorded: %w", mirrorURL, err)
 		}
