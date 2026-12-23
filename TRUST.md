@@ -95,23 +95,81 @@ Two things run on your machine that you did not type:
 - **The conductor** runs the harness CLI you picked (Claude Code, Codex,
   Grok) without a human clicking through
   ([`harness/harness.go`](./harness/harness.go),
-  [`harness/sandbox.go`](./harness/sandbox.go)). Merging and error fixing
-  are text in, text out, in an empty folder: Claude Code runs with no
-  tools, Codex runs in its read-only sandbox, and Grok runs with no tools
-  and in its read-only sandbox when that can start (on Linux without
-  bubblewrap or user namespaces it runs with no tools only); club writes
-  the result itself. Project setup runs commands (generators, installs) inside
-  the agent's own sandbox, with internet access, write access to the
-  project, and credential folders such as `~/.ssh`, `~/.aws` and
-  `~/.config/gh` hidden from it. If that sandbox can't start on your
-  machine (an older agent CLI, or on Linux no bubblewrap or no user
-  namespaces), club checks this before setup begins, says so once and how
-  to fix it, and runs setup without a sandbox; if the sandbox breaks partway
-  through, setup stops instead. `club doctor` shows which applies. It runs on whichever
-  member holds the conductor lease: on a managed box that is the box; without
-  one, it is a teammate's laptop with a logged-in harness.
-  Intelligence is always your own harness subscription; Clubhouse never holds a
-  provider API token.
+  [`harness/sandbox.go`](./harness/sandbox.go)). It runs on whichever member
+  holds the conductor lease: a teammate's laptop with a logged-in harness,
+  never a managed box. Intelligence is always your own harness subscription;
+  Clubhouse never holds a provider API token. The next section says what its
+  agents can do on that laptop.
+
+## What the conductor's agents can do on your machine
+
+Three agents: **merge** (resolves conflicts), **fix** (repairs errors the dev
+server logs) and **setup** (builds the first version from the brief). All three
+run inside the agent CLI's own sandbox, not srt. `club doctor` says whether it
+can start on your machine.
+
+**The merge and fix agents, when the sandbox can start**
+([`conductor/agentjob.go`](./conductor/agentjob.go),
+[`conductor/jobdir.go`](./conductor/jobdir.go)):
+
+- **Where:** a temporary copy of the project, deleted afterwards. It has no
+  `.git`; club keeps that in its own folder, which the agent can't read.
+- **Run:** any shell command, including installing dependencies and running the
+  project's own checks. That runs your teammates' code. Claude Code gets only
+  its Bash tool, with no MCP servers and none of your settings. Codex and Grok
+  run with their usual tools and your own configuration, except that Codex
+  doesn't run your hooks.
+- **Internet:** yes, unrestricted.
+- **Write:** the temporary copy, temp folders and a package cache club keeps in
+  one of them. Grok can also write its own `~/.grok`.
+- **Read:** the copy, and **any other file your account can read, except the
+  hidden ones below**. The sandbox isn't limited to the project, so a private
+  file somewhere else on your machine is readable.
+- **Hidden:** `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.azure`, `~/.kube`,
+  `~/.docker`, `~/.config/gcloud`, `~/.config/gh`, your macOS Keychains folder,
+  the login files of git, npm, Yarn, PyPI, Cargo, RubyGems, Terraform, Vault,
+  1Password's CLI and `pass`, and club's own folder. The other agent CLIs'
+  folders are hidden too. Claude Code can't read its own login file, nor Codex
+  its own folder; Grok's commands can read `~/.grok`. The full list is
+  `credentialPaths` and `agentDeny` in
+  [`harness/sandbox.go`](./harness/sandbox.go). Common tokens
+  (`GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`, `NPM_TOKEN` and others in
+  [`harness/env.go`](./harness/env.go)) are removed from its environment;
+  other variables are not.
+- **Time:** five minutes, then club stops it and everything it started.
+
+**What club does with the result.** club, not the agent, does all the git. It
+refuses the result if conflict markers are left, if a `.git` appeared, if a file
+the agent wasn't asked about was deleted, or if more than 10 such files (or 40
+MiB of them) changed. It puts back changes to club's own files. Otherwise it
+commits and pushes to the session's `main`. **No person reviews it first**, and
+whoever holds the dev lease then runs it. A refused merge leaves `main` as it
+was, and the member resolves the conflict. A refused fix is dropped.
+
+**When the sandbox can't start** (an older Claude Code or Codex, or on Linux no
+bubblewrap, no user namespaces or, for Claude Code, no socat), the merge and fix
+agents work **text-only**. They never get their tools without the sandbox. club
+sends the text (the conflicted file and the project's docs, or the error and the
+project's text files up to 64 KB each), the agent answers with one file's new
+contents, and club writes that file itself. It runs in an empty folder:
+
+- **Claude Code:** no tools at all.
+- **Codex:** its read-only sandbox. It can't change files, but it can still run
+  commands that read them, and your credential folders are not hidden from it.
+  club never turns that sandbox off.
+- **Grok:** no tools and no web search, and its read-only sandbox too when that
+  can start.
+
+club also uses text-only for one more try at a merge that ran out of time. If a
+sandbox breaks partway through a job, club never carries on without it.
+
+**The setup agent** has the same access as the merge and fix agents, in a
+temporary copy of the project, for up to ten minutes, except that its copy has a
+`.git`. The bigger difference is what happens when the sandbox can't start: **setup then runs without it**, with your
+account's full access, because it can't do its job as text. An older Codex uses
+Codex's older sandbox instead, which doesn't hide your credential folders. club
+checks before setup begins and says so once, with how to fix it. If the sandbox
+breaks partway through, setup stops.
 
 ## What is not in this repo
 
