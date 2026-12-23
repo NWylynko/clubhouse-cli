@@ -28,6 +28,22 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.19.0
+
+**Update everyone in your sessions to this version.** In v1.18.1 and older, sharing a repo, or starting from one with `--seed`, could replace the `main` branch of its GitHub `origin` with the session's, and drop commits the session didn't have. It could happen when `GITHUB_TOKEN` or `GH_TOKEN` was set on whichever machine was serving the session's git, not only on the one that shared it. Now club never pushes to a repo's `origin` unless you name it as the backup. A GitHub backup is used only when you ask for it, and it never overwrites commits.
+
+Run `club update` on every machine. If you installed club with npm, run `npm install -g clubhouse.sh@latest` instead, and if you use npx, run `npx clubhouse.sh@latest`. End any session that was started on an older version with `club end`, then share again. If commits are missing from `main` on GitHub, any clone that had them still does.
+
+### New
+
+- `npx clubhouse.sh` and `club` now open the same form straight away. In a git repo it offers to share that repo, start a new session in a new repo, or join a live session; anywhere else it offers the last two. Before, `npx clubhouse.sh` read through the whole folder first, which could take a minute in a big one.
+
+### Fixed
+
+- Leaving a session now tries again for about a second if the first attempt fails. Before, one failed attempt could leave you listed as still in the session, with nothing in the log to say so.
+- `club share` in your home folder now stops straight away and says to go into a project folder. Before, it read through everything in your home folder first.
+- A repo whose `origin` is a folder, or an SSH address that isn't GitHub's, can now be shared. Before, `club share` stopped with an error.
+
 ## v1.18.1
 
 ### Fixed
