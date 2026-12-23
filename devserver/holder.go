@@ -75,7 +75,7 @@ func (h *Holder) Target() string {
 	if p <= 0 {
 		return ""
 	}
-	return net.JoinHostPort("127.0.0.1", strconv.Itoa(p))
+	return net.JoinHostPort("localhost", strconv.Itoa(p))
 }
 
 func (h *Holder) URL() string { return h.url }
@@ -118,8 +118,7 @@ func (h *Holder) accept(ctx context.Context) {
 				c.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
 			}()
 			target := h.Target()
-			var d net.Dialer
-			up, err := d.DialContext(ctx, "tcp", target)
+			up, err := sessionnet.DialLocalhostAware(ctx, "tcp", target)
 			if err != nil {
 				log.Warnf("dev server at %s did not answer a session-network request: %v", target, err)
 				return

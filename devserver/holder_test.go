@@ -30,6 +30,11 @@ func startRelay(t *testing.T) *sessionnet.Relay {
 
 func fakeDevServer(t *testing.T, body string) int {
 	t.Helper()
+	return fakeDevServerOn(t, nil, body)
+}
+
+func fakeDevServerOn(t *testing.T, ln net.Listener, body string) int {
+	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "%s host=%s", body, r.Host)
@@ -43,7 +48,12 @@ func fakeDevServer(t *testing.T, body string) int {
 		_, _ = io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
 		_, _ = io.Copy(c, c)
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewUnstartedServer(mux)
+	if ln != nil {
+		_ = srv.Listener.Close()
+		srv.Listener = ln
+	}
+	srv.Start()
 	t.Cleanup(srv.Close)
 	_, port, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
 	n, _ := strconv.Atoi(port)
@@ -82,6 +92,34 @@ func TestDevServerIsReachableOverTheSessionNetwork(t *testing.T) {
 	body := get(t, url)
 	if !strings.Contains(body, "hello from the dev server") {
 		t.Fatalf("GET %s = %q", url, body)
+	}
+}
+
+func TestADevServerOnIPv6LocalhostOnlyIsReachable(t *testing.T) {
+	ln, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback on this machine: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	t.Cleanup(sessionnet.CloseForwarders)
+	relay := startRelay(t)
+	key := sessionnet.NewKey()
+	port := fakeDevServerOn(t, ln, "hello over IPv6")
+	h, err := devserver.StartHolder(ctx, devserver.HolderOptions{
+		Relay: relay.Addr(), PIN: "dev006", Key: key, LocalPort: port,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	url := devLocalURL(t, ctx, "dev006", relay.Addr(), key)
+	if got := get(t, url); !strings.Contains(got, "hello over IPv6") {
+		t.Errorf("on the machine that runs it, GET %s = %q", url, got)
+	}
+	sessionnet.StopServingLocally("dev006", "dev")
+	if got := get(t, url); !strings.Contains(got, "hello over IPv6") {
+		t.Errorf("over the session network, GET %s = %q", url, got)
 	}
 }
 

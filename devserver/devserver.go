@@ -566,16 +566,20 @@ const releaseGrace = 2 * time.Second
 
 var devLog = logx.New("dev")
 
-func portAnswers(port int) bool {
+func portAnswers(port int) bool { return LoopbackHost(port) != "" }
+
+func LoopbackHost(port int) string {
 	if port <= 0 {
-		return false
+		return ""
 	}
-	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 200*time.Millisecond)
-	if err != nil {
-		return false
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 200*time.Millisecond)
+		if err == nil {
+			_ = c.Close()
+			return host
+		}
 	}
-	_ = c.Close()
-	return true
+	return ""
 }
 
 const (
