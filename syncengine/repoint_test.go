@@ -132,6 +132,36 @@ func TestFollowHostCachesAndPreservesWork(t *testing.T) {
 	}
 }
 
+func TestFollowHostRepairsAnOriginTheSavedAddressSaysIsDone(t *testing.T) {
+	gittest.RequireBin(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	t.Setenv("CLUB_HOME", filepath.Join(root, "home"))
+	sbGit.ResetResolveForTest()
+
+	bareA := seedMain(t, ctx, filepath.Join(root, "a"))
+	bareB := filepath.Join(root, "b", "canonical.git")
+	mustS(t, sbGit.Run(ctx, "", "clone", "--bare", bareA, bareB))
+	work, cursors := filepath.Join(root, "work"), filepath.Join(root, "cursors.json")
+	id := sbGit.SessionIdentity("alice", "follow")
+	mustS(t, syncengine.CloneClient(ctx, bareA, work, "client/alice", id))
+
+	for _, gen := range []int{0, 2} {
+		mustS(t, sbGit.Run(ctx, work, "remote", "set-url", "origin", bareA))
+		mustS(t, syncengine.SaveCursors(cursors, syncengine.Cursors{Endpoint: bareB, Generation: gen}))
+		moved, err := syncengine.FollowHost(ctx, syncengine.FollowOpts{
+			Work: work, PIN: "follw3", Cursors: cursors, ID: id,
+			Resolve: func(context.Context, string) (string, int, error) { return bareB, gen, nil },
+		})
+		if err != nil || !moved {
+			t.Fatalf("generation %d: moved=%v err=%v", gen, moved, err)
+		}
+		if got, _ := syncengine.OriginURL(ctx, work); !urlsMatch(got, bareB) {
+			t.Fatalf("generation %d: origin = %s, want %s", gen, got, bareB)
+		}
+	}
+}
+
 func TestFollowHostThenSyncPreservesWork(t *testing.T) {
 	gittest.RequireBin(t)
 	ctx := context.Background()
