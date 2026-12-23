@@ -14,6 +14,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/urllogin"
 )
 
 var log = logx.New("mirror")
@@ -337,6 +338,10 @@ func SeedFrom(ctx context.Context, remoteURL, destBare string) error {
 	return c.Run(ctx, args...)
 }
 
+// LoginInBackup is what someone is told whose backup address has a login in it.
+// It never repeats the address.
+const LoginInBackup = "a backup address can't have a user name or password in it — take that part out and set GITHUB_TOKEN instead"
+
 // NormalizeRemoteURL turns the mirror a user typed into the URL that is
 // stored. An SCP-form GitHub remote (git@github.com:org/repo.git, the form the
 // wizard prints and `origin` usually holds) becomes https://github.com/org/repo.git.
@@ -346,6 +351,9 @@ func NormalizeRemoteURL(raw string) (string, error) {
 	u := strings.TrimSpace(raw)
 	if u == "" {
 		return "", nil
+	}
+	if urllogin.In(u) && !strings.HasPrefix(u, "ssh://git@") {
+		return "", errors.New(LoginInBackup)
 	}
 	if strings.ContainsAny(u, " \t\r\n\x00") || strings.HasPrefix(u, "-") {
 		return "", fmt.Errorf("mirror URL %q is not a valid git URL", raw)

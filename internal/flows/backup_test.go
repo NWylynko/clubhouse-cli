@@ -175,3 +175,41 @@ func TestAChosenBackupGetsTheSessionsMainAndIsNeverOverwritten(t *testing.T) {
 		})
 	}
 }
+
+func TestABackupAddressWithALoginInItIsRefused(t *testing.T) {
+	for _, address := range []string{
+		"https://someone:fake-login@git.example.invalid/org/repo.git",
+		"https://fake-login@git.example.invalid/org/repo.git",
+		"https://someone:fake-login/x@git.example.invalid/org/repo.git",
+		"ssh://someone:fake-login@git.example.invalid/org/repo.git",
+	} {
+		t.Run(address, func(t *testing.T) {
+			t.Parallel()
+			host := newMachine(t, fakecontrol.Start(t), "host")
+			out, err := host.club(host.home, "--no-console", "--mirror", address)
+			if err == nil || !strings.Contains(out, "GITHUB_TOKEN") {
+				t.Errorf("err %v, want a refusal that names GITHUB_TOKEN\n%s", err, out)
+			}
+			if strings.Contains(out, "fake-login") {
+				t.Errorf("the refusal repeats the login:\n%s", out)
+			}
+			if sessions, _ := filepath.Glob(filepath.Join(host.home, "sessions", "*")); len(sessions) != 0 {
+				t.Errorf("a session was started: %v", sessions)
+			}
+		})
+	}
+}
+
+func TestTheLoginInASeedAddressIsNotPrinted(t *testing.T) {
+	host := newMachine(t, fakecontrol.Start(t), "host")
+	out, err := host.club(host.home, "--no-console", "--seed-url", "https://someone:fake-login@127.0.0.1:1/org/repo.git")
+	if err == nil {
+		t.Fatalf("a seed that can't be reached must stop the start:\n%s", out)
+	}
+	if !strings.Contains(out, "seeding main for") || !strings.Contains(out, "https://127.0.0.1:1/org/repo.git") {
+		t.Errorf("the output should still name the address:\n%s", out)
+	}
+	if strings.Contains(out, "fake-login") {
+		t.Errorf("the output shows the login:\n%s", out)
+	}
+}

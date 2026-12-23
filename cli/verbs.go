@@ -37,6 +37,7 @@ import (
 	"github.com/nwylynko/clubhouse-cli/syncengine"
 	"github.com/nwylynko/clubhouse-cli/telemetry"
 	"github.com/nwylynko/clubhouse-cli/trust"
+	"github.com/nwylynko/clubhouse-cli/urllogin"
 	"github.com/spf13/cobra"
 )
 
@@ -1210,7 +1211,7 @@ func provisionAndCutover(ctx context.Context, cmd *cobra.Command, r box.Runner, 
 		opt.SeedURL = ResolveSeedURL(ctx, pin, r.Target(), opt.Container)
 		switch {
 		case opt.SeedURL != "":
-			fmt.Fprintf(cmd.ErrOrStderr(), "seeding the box's main from %s\n", opt.SeedURL)
+			fmt.Fprintf(cmd.ErrOrStderr(), "seeding the box's main from %s\n", urllogin.Strip(opt.SeedURL))
 		case resolveCanonicalRemote(ctx, pin) != "":
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: the only copy of main the session has is in the container being replaced — the new box starts blank.\n"+
 				"         pass --seed-url <url>, or --volume <path> to keep main across re-provisions\n")

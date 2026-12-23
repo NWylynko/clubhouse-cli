@@ -256,3 +256,35 @@ func TestStartingANewSessionInARepoKeepsTheUsualDefaults(t *testing.T) {
 		t.Errorf("a new session defaults to a box we host and shares nothing, got %+v", p)
 	}
 }
+
+func TestTheFormRefusesABackupAddressWithALogin(t *testing.T) {
+	onlyHarness(t, "claude")
+	const typed = "https://someone:fake-login@git.example.invalid/r.git"
+	// The backup field is the one above the start button.
+	toTheBackup := toTheEnd + up
+	_, out, err := fill(t, toTheBackup+typed+startThis+ctrlC, firstrun.Detect(""), firstrun.Remembered{})
+	if !errors.Is(err, firstrun.ErrCancelled) {
+		t.Fatalf("an address with a login must not start a session, got %v", err)
+	}
+	if !strings.Contains(out, "leave out the login and set GITHUB_TOKEN instead") {
+		t.Errorf("the refusal was not explained:\n%s", out)
+	}
+
+	const corrected, clearField = "https://git.example.invalid/r.git", "\x15"
+	p, _, err := fill(t, toTheBackup+typed+startThis+clearField+corrected+startThis, firstrun.Detect(""), firstrun.Remembered{})
+	if err != nil || p.MirrorURL != corrected {
+		t.Errorf("backup = %q, %v, want the corrected address", p.MirrorURL, err)
+	}
+}
+
+func TestARememberedBackupAddressWithALoginIsForgotten(t *testing.T) {
+	t.Setenv("CLUB_HOME", t.TempDir())
+	if err := firstrun.SaveDefaults(firstrun.Plan{
+		Brief: "a site", MirrorURL: "https://someone:fake-login@git.example.invalid/r.git",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := firstrun.Recall(); r.Plan.Brief != "a site" || r.Plan.MirrorURL != "" {
+		t.Errorf("remembered %+v, want the brief and no backup address", r.Plan)
+	}
+}
