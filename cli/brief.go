@@ -75,7 +75,7 @@ func runBrief(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	intent := "brief: " + brief
-	if _, err := syncengine.Sync(ctx, work, branch, "origin", mirrorDir(p), intent, id); err != nil {
+	if _, err := syncengine.Sync(ctx, work, branch, "origin", mirrorDir(p), intent, id, throughMove(s, p, id)); err != nil {
 		return err
 	}
 	syncengine.AnnouncePushed(ctx, controlClient(cmd), s.PIN, clientName(), branch, work, intent)

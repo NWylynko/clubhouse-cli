@@ -18,6 +18,7 @@ type fakeBoxPlane struct {
 	mu        sync.Mutex
 	boxes     string
 	existing  *controlplane.BoxFacts
+	servedAt  string
 	requested []controlplane.BoxRequest
 }
 
@@ -31,11 +32,18 @@ func (f *fakeBoxPlane) serve(t *testing.T) *httptest.Server {
 		case r.URL.Path == "/healthz":
 			_ = json.NewEncoder(w).Encode(controlplane.Health{OK: true, DB: "ok", Boxes: f.boxes, BoxesReason: "at capacity"})
 		case r.URL.Path == "/v1/sessions/box123" && r.Method == http.MethodGet:
-			_ = json.NewEncoder(w).Encode(controlplane.Session{
+			sess := controlplane.Session{
 				PIN:       "box123",
 				Endpoints: map[string]controlplane.Endpoint{controlplane.EndpointGit: {URL: "http://laptop.example/box123.git"}},
 				Box:       f.existing,
-			})
+			}
+			if f.servedAt != "" {
+				sess.Endpoints[controlplane.EndpointGit] = controlplane.Endpoint{URL: f.servedAt}
+				sess.Leases = map[string]controlplane.Lease{controlplane.ServiceGit: {
+					Service: controlplane.ServiceGit, Owner: "m1", OwnerName: "sams-laptop", ExpiresAt: time.Now().Add(time.Minute),
+				}}
+			}
+			_ = json.NewEncoder(w).Encode(sess)
 		case r.URL.Path == "/v1/sessions/box123/box" && r.Method == http.MethodPost:
 			var req controlplane.BoxRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
@@ -76,6 +84,21 @@ func TestBoxAddWithNoTargetSaysWhyWhenHostedBoxesAreUnavailable(t *testing.T) {
 	code, out, errb := run("box", "add", "--pin", "box123", "--control", srv.URL)
 	if code == 0 || len(f.requested) != 0 || !strings.Contains(out+errb, "unavailable right now: at capacity") {
 		t.Fatalf("exit %d, requests %v:\n%s%s", code, f.requested, out, errb)
+	}
+}
+
+func TestBoxAddAsksForNoBoxWhenTheLaptopCannotHandGitOver(t *testing.T) {
+	outsideAnySession(t)
+	oldGit := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(oldGit.Close)
+	f := &fakeBoxPlane{boxes: controlplane.BoxesAvailable, servedAt: oldGit.URL + "/main.git"}
+	srv := f.serve(t)
+	code, out, errb := run("box", "add", "--pin", "box123", "--control", srv.URL)
+	if code == 0 || !strings.Contains(out+errb, "sams-laptop") || !strings.Contains(out+errb, "club update") {
+		t.Fatalf("exit %d, want a refusal naming the laptop and what to do: %s%s", code, out, errb)
+	}
+	if len(f.requested) != 0 {
+		t.Fatalf("a box was asked for anyway: %+v", f.requested)
 	}
 }
 

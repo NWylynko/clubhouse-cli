@@ -66,11 +66,38 @@ func (b Base) annotate(intent string) string {
 type Option func(*options)
 
 type options struct {
-	force bool
-	verb  string
+	force  bool
+	served func(ctx context.Context) bool
+	verb   string
 }
 
 func Force(on bool) Option { return func(o *options) { o.force = on } }
+
+// WhileServed keeps a push trying while served says somebody holds the
+// session's git: it is refused or unreachable for a moment as git moves.
+func WhileServed(served func(ctx context.Context) bool) Option {
+	return func(o *options) { o.served = served }
+}
+
+// Longer than an abandoned pause lasts (gitserver.PauseFor).
+var moveWait = 45 * time.Second
+
+func pushThroughMove(ctx context.Context, c *sbGit.Cmd, o options, args []string) error {
+	err := c.Run(ctx, args...)
+	for deadline := time.Now().Add(moveWait); err != nil && o.served != nil && time.Now().Before(deadline); {
+		if strings.Contains(err.Error(), "rejected]") || !o.served(ctx) {
+			return err
+		}
+		syncLog.Debugf("the session's git did not take the push, trying again: %v", err)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(500 * time.Millisecond):
+		}
+		err = c.Run(ctx, args...)
+	}
+	return err
+}
 
 func buildOptions(verb string, opts []Option) options {
 	o := options{verb: verb}
@@ -104,7 +131,7 @@ func push(ctx context.Context, work, branch, remote, intent string, id sbGit.Ide
 	if demoAck {
 		args = append(args, "+HEAD:"+controlplane.DemoAckRefPrefix+branch)
 	}
-	if err := c.Run(ctx, args...); err != nil {
+	if err := pushThroughMove(ctx, c, o, args); err != nil {
 		return fmt.Errorf("could not publish %s to the hub at %s: %w\n"+
 			"your work is committed locally and main is already integrated, so nothing is lost — "+
 			"re-run `club sync` once the hub is reachable again", branch, remoteURL(ctx, c, remote), err)

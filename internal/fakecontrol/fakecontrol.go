@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
+	"github.com/nwylynko/clubhouse-cli/sessionnet"
 )
 
 type Server struct {
@@ -24,6 +25,9 @@ type Server struct {
 	mu       sync.Mutex
 	sessions map[string]*record
 	changed  chan struct{}
+	relay    string
+	before   func(r *http.Request)
+	failures map[string]string
 }
 
 type record struct {
@@ -38,7 +42,7 @@ type record struct {
 
 func Start(t testing.TB) *Server {
 	t.Helper()
-	s := &Server{t: t, sessions: map[string]*record{}, changed: make(chan struct{})}
+	s := &Server{t: t, sessions: map[string]*record{}, changed: make(chan struct{}), failures: map[string]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /v1/sessions", s.claim)
@@ -61,12 +65,65 @@ func Start(t testing.TB) *Server {
 	mux.HandleFunc("POST /v1/sessions/{pin}/end", s.member(s.end))
 	mux.HandleFunc("POST /v1/sessions/{pin}/events", s.member(s.postEvent))
 	mux.HandleFunc("GET /v1/sessions/{pin}/events", s.member(s.events))
+	mux.HandleFunc("POST /v1/sessions/{pin}/box/boot-failed", s.member(s.boxBootFailed))
 	mux.HandleFunc("/", s.unhandled)
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		before := s.before
+		s.mu.Unlock()
+		if before != nil {
+			before(r)
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	t.Cleanup(s.wake)
 	s.URL = srv.URL
 	return s
+}
+
+// UseRelay gives sessions created from now on a session network, so their git
+// is served at a club:// address.
+func (s *Server) UseRelay() {
+	s.t.Helper()
+	relay := sessionnet.NewRelay()
+	relay.AllowUnauthenticated = true
+	if err := relay.Start("127.0.0.1:0"); err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { _ = relay.Close() })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.relay = relay.URL()
+}
+
+// Before runs fn ahead of every request, which waits for it.
+func (s *Server) Before(fn func(r *http.Request)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.before = fn
+}
+
+func (s *Server) InviteBox(pin string) (memberID, secret string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, secret := s.sessions[pin].addMember("box", controlplane.RoleBox, "box")
+	return m.ID, secret
+}
+
+func (s *Server) BoxBootFailure(pin string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.failures[pin]
+}
+
+func (s *Server) boxBootFailed(w http.ResponseWriter, r *http.Request, rec *record, _ string) {
+	var f controlplane.BoxBootFailure
+	if !readJSON(w, r, &f) {
+		return
+	}
+	s.failures[rec.sess.PIN] = f.Reason
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) Session(pin string) (controlplane.Session, bool) {
@@ -257,6 +314,13 @@ func (s *Server) claimLocked(r *http.Request, req controlplane.ClaimRequest) (co
 		return controlplane.ClaimResponse{Session: rec.view(), JoinOnly: true, MemberID: id}, http.StatusOK, ""
 	}
 	rec.sess.HostMachine = req.HostMachine
+	if req.Takeover {
+		rec.sess.Generation++
+		rec.sess.Leases = map[string]controlplane.Lease{}
+		rec.grant(controlplane.ServiceGit, id, controlplane.LeaseRequest{TTLSeconds: 2*controlplane.DefaultLeaseTTL + 5})
+		rec.appendEvent("host.takeover", map[string]any{"memberId": id})
+		return controlplane.ClaimResponse{Session: rec.view(), Takeover: true, MemberID: id}, http.StatusOK, ""
+	}
 	return controlplane.ClaimResponse{Session: rec.view(), Resumed: true, MemberID: id}, http.StatusOK, ""
 }
 
@@ -271,6 +335,9 @@ func (s *Server) create(pin string, generation int) *record {
 		secrets: map[string]string{},
 		knocks:  map[string]string{},
 		decided: map[string]controlplane.RedeemResult{},
+	}
+	if s.relay != "" {
+		rec.sess.RelayAddr, rec.sess.SessionKey = s.relay, sessionnet.NewKey().String()
 	}
 	if old := s.sessions[pin]; old != nil {
 		rec.nextID = old.nextID

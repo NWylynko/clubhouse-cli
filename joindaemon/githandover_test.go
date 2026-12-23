@@ -87,6 +87,8 @@ func (f *leaseControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_ = json.NewEncoder(w).Encode(res)
+	case r.Method == http.MethodPut && path == "/convergence":
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && path == "/events":
 		w.WriteHeader(http.StatusNoContent)
 	default:

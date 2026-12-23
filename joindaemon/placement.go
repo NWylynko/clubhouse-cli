@@ -156,6 +156,7 @@ func (j *Joined) serveGit(ctx context.Context) error {
 	}
 	host.Srv.LogsSince = logs.Since
 	host.Srv.LogsSubscribe = logs.Subscribe
+	host.Srv.AllowPause(j.stillHoldsGit)
 	url, err := host.StartServer()
 	if err != nil && sessNet != nil && errors.Is(err, sessionnet.ErrHolderBusy) {
 		url, err = hoststart.WaitForIncumbentToStandDown(ctx, j.log, controlplane.ServiceGit, host.StartServer, j.standDownBound())
@@ -190,6 +191,15 @@ func (j *Joined) serveGit(ctx context.Context) error {
 	return nil
 }
 
+func (j *Joined) stillHoldsGit(ctx context.Context) bool {
+	_, err := j.Control.RenewLease(ctx, j.Session.PIN, controlplane.LeaseRequest{
+		Service: controlplane.ServiceGit, MemberID: j.MemberID,
+		Name: strings.TrimPrefix(j.Session.Branch, "client/"), Machine: hostnameOr("this machine"),
+		TTLSeconds: controlplane.DefaultLeaseTTL,
+	})
+	return err == nil
+}
+
 func (j *Joined) standDownBound() time.Duration {
 	if j.incumbentBound > 0 {
 		return j.incumbentBound
@@ -215,9 +225,9 @@ func (j *Joined) newMechanicalMerger(ctx context.Context) *conductor.Merger {
 
 func (j *Joined) tickMechanicalMerger(ctx context.Context) {
 	j.mu.Lock()
-	m := j.mechanical
+	m, served := j.mechanical, j.served
 	j.mu.Unlock()
-	if m == nil {
+	if m == nil || served == nil {
 		return
 	}
 	sess, err := j.Control.Session(ctx, j.Session.PIN)
@@ -227,6 +237,11 @@ func (j *Joined) tickMechanicalMerger(ctx context.Context) {
 	if l, ok := sess.Leases[controlplane.ServiceConductor]; ok && l.Live(time.Now()) {
 		return
 	}
+	end, ok := served.Srv.BeginWrite()
+	if !ok {
+		return
+	}
+	defer end()
 	if err := m.Tick(ctx); err != nil && ctx.Err() == nil {
 		j.log.Warnf("merge (conductor off, merging without AI): %v", err)
 	}
