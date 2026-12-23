@@ -18,13 +18,21 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-if [ -d /opt/homebrew/opt/coreutils/libexec/gnubin ]; then
-  export PATH="/opt/homebrew/opt/coreutils/libexec/gnubin:$PATH"
-fi
+export PATH="$PATH:/opt/homebrew/opt/coreutils/libexec/gnubin:/usr/local/opt/coreutils/libexec/gnubin"
 archive="git/bundled/$(go env GOOS)-$(go env GOARCH).tar.xz"
 if [ ! -f "$archive" ]; then
   echo "fetching club's bundled git (first run only)"
-  make fetch-git >/dev/null || { echo "FAIL make fetch-git"; exit 1; }
+  shims=$(mktemp -d) || exit 1
+  if ! command -v sha256sum >/dev/null; then
+    printf '#!/bin/sh\nexec shasum -a 256 "$@"\n' >"$shims/sha256sum"
+    chmod +x "$shims/sha256sum"
+  fi
+  if ! PATH="$shims:$PATH" make fetch-git >/dev/null; then
+    rm -rf "$shims"
+    echo "FAIL fetching club's bundled git (on macOS it needs bash 4 or later: brew install bash)"
+    exit 1
+  fi
+  rm -rf "$shims"
 fi
 
 brief='a React app made with `npm create vite@latest . -- --template react`, with its dependencies installed by `npm install`'
