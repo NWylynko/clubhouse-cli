@@ -28,6 +28,14 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.18.1
+
+### Fixed
+
+- `club box add` on a running session now moves it onto the box with everyone's synced work. Before, the box couldn't copy the project, and the session's git stopped for about a minute. If the box can't start, the command says why and the session carries on where it was. The machine serving the session's git needs this version too: if it runs an older one, `club box add` is refused and says to run `club update` there.
+- After this machine briefly loses touch with the session's git, `club pull` and `club sync` pick up teammates' merged work again within a few seconds of reconnecting. Before, they could keep giving you an old main for up to a minute.
+- On a control plane without a relay, `club sync` works on the machine that takes over a session's git when the machine serving it leaves. Before, it kept trying to reach the machine that had left.
+
 ## v1.18.0
 
 ### New
