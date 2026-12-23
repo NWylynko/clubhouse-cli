@@ -94,14 +94,13 @@ func FollowHost(ctx context.Context, opt FollowOpts) (repointed bool, err error)
 	if err != nil || dial == "" {
 		return false, nil
 	}
-	cached := LoadCursors(opt.Cursors)
-	if gen > 0 && cached.Generation == gen && urlsEqual(cached.Endpoint, dial) {
-		return false, nil
-	}
-	if gen == 0 && urlsEqual(cached.Endpoint, dial) {
-		return false, nil
-	}
+	// The saved address says what was published, not where origin points: a
+	// member that takes over git saves its own without moving origin.
 	origin, _ := OriginURL(ctx, opt.Work)
+	cached := LoadCursors(opt.Cursors)
+	if urlsEqual(origin, dial) && urlsEqual(cached.Endpoint, dial) && (gen == 0 || cached.Generation == gen) {
+		return false, nil
+	}
 	if !urlsEqual(origin, dial) {
 		if err := Repoint(ctx, opt.Work, opt.Mirror, dial, opt.ID); err != nil {
 			repointLog.Warnf("follow %s: %v (keeping current origin)", opt.PIN, err)
