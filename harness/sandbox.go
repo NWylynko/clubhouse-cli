@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/projectfs"
+	"github.com/nwylynko/clubhouse-cli/sandbox"
 )
 
 var credentialPaths = []string{
@@ -35,6 +36,7 @@ func (c *Client) denyRead(project string) []string {
 		for _, rel := range credentialPaths {
 			paths = append(paths, filepath.Join(home, filepath.FromSlash(rel)))
 		}
+		paths = append(paths, sandbox.WranglerLogins(hostGOOS, home)...)
 	}
 	paths = append(paths, c.agentDeny(home)...)
 	paths = append(paths, c.DenyRead...)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/logx"
+	"github.com/nwylynko/clubhouse-cli/sandbox"
 )
 
 type Stream string
@@ -684,7 +685,12 @@ func Install(ctx context.Context, workDir string, cmd []string, out io.Writer) e
 	}
 	var buf bytes.Buffer
 	w := io.MultiWriter(out, &buf)
-	if err := Run(ctx, workDir, cmd, w); err != nil {
+	if sandboxed, err := run(ctx, workDir, cmd, w); err != nil {
+		if sandboxed && ctx.Err() == nil && commandFailed(err) {
+			if hint := sandbox.HiddenLoginHint(cmd, os.Environ()); hint != "" {
+				fmt.Fprintln(w, hint)
+			}
+		}
 		return fmt.Errorf("install %q: %w\n%s", CommandText(cmd), err, buf.String())
 	}
 	return nil
@@ -705,11 +711,24 @@ func PostMergeInstall(ctx context.Context, workDir, oldHEAD, newHEAD string, ins
 	return Install(ctx, workDir, installCmd, out)
 }
 
+// commandFailed is false when the command never ran: 125 is devrun.mjs saying
+// srt can't sandbox, 126 and 127 are the shell not finding the tool.
+func commandFailed(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && !slices.Contains([]int{125, 126, 127}, exit.ExitCode())
+}
+
 func Run(ctx context.Context, workDir string, args []string, out io.Writer) error {
-	if len(args) == 0 {
-		return fmt.Errorf("run: no command")
+	_, err := run(ctx, workDir, args, out)
+	return err
+}
+
+func run(ctx context.Context, workDir string, command []string, out io.Writer) (sandboxed bool, err error) {
+	if len(command) == 0 {
+		return false, fmt.Errorf("run: no command")
 	}
-	args, env, note := InSandbox(ctx, workDir, args, os.Environ())
+	args, env, note := InSandbox(ctx, workDir, command, os.Environ())
+	sandboxed = !slices.Equal(args, command)
 	if note != "" && out != nil {
 		fmt.Fprintln(out, note)
 	}
@@ -719,11 +738,11 @@ func Run(ctx context.Context, workDir string, args []string, out io.Writer) erro
 	c.Stdout = out
 	c.Stderr = out
 	if c.Err != nil {
-		return c.Err
+		return sandboxed, c.Err
 	}
 	g, err := guardCommand(c, true)
 	if err != nil {
-		return err
+		return sandboxed, err
 	}
 	var cancelled time.Time
 	c.Cancel = func() error {
@@ -734,7 +753,7 @@ func Run(ctx context.Context, workDir string, args []string, out io.Writer) erro
 	c.WaitDelay = killGrace
 	if err := c.Start(); err != nil {
 		g.release()
-		return err
+		return sandboxed, err
 	}
 	g.started()
 	err = c.Wait()
@@ -742,7 +761,7 @@ func Run(ctx context.Context, workDir string, args []string, out io.Writer) erro
 	if !cancelled.IsZero() {
 		endGroup(c.Process, cancelled.Add(killGrace))
 	}
-	return err
+	return sandboxed, err
 }
 
 const killGrace = 5 * time.Second

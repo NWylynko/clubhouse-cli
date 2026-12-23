@@ -7,8 +7,10 @@ import (
 	"github.com/nwylynko/clubhouse-cli/session"
 )
 
+var devCommand = sandbox.DevCommand
+
 func InSandbox(ctx context.Context, dir string, args, env []string) ([]string, []string, string) {
-	args, env, note := sandbox.DevCommand(ctx, session.Home(), dir, args, env)
+	args, env, note := devCommand(ctx, session.Home(), dir, args, env)
 	if note != "" {
 		devLog.Warnf("%s", note)
 	}

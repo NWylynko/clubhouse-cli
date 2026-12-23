@@ -164,7 +164,14 @@ func TestDevSandboxCheck(t *testing.T) {
 		".cache/.keep":                          "",
 		".config/.wrangler/config/default.toml": "oauth_token = \"dummy\"\n",
 		".config/.wrangler/wrangler-temporary-account.toml": "api_token = \"dummy\"\n",
-		".expo/state.json": "{\"auth\":{\"sessionSecret\":\"dummy\"}}\n",
+		".gem/credentials":             "---\n:rubygems_api_key: dummy\n",
+		".local/share/gem/credentials": "---\n:rubygems_api_key: dummy\n",
+		".composer/auth.json":          "{}\n",
+		".config/composer/auth.json":   "{}\n",
+		".cargo/credentials.toml":      "[registry]\ntoken = \"dummy\"\n",
+		".cargo/credentials":           "[registry]\ntoken = \"dummy\"\n",
+		".cargo/registry/.keep":        "",
+		".expo/state.json":             "{\"auth\":{\"sessionSecret\":\"dummy\"}}\n",
 	} {
 		p := filepath.Join(c.home, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -251,9 +258,11 @@ func TestDevSandboxCheck(t *testing.T) {
 		return nil
 	})
 
-	c.check("7 dummy logins can't be read: ~/.ssh, ~/Library/Keychains, another session, Expo, and wrangler wherever it keeps them", func() error {
+	c.check("7 dummy logins can't be read: ~/.ssh, ~/Library/Keychains, another session, Expo, gem, Composer, cargo, and wrangler wherever it keeps them", func() error {
 		files := []string{".ssh/id_test", "Library/Keychains/dummy", ".club/sessions/other/note", ".expo/state.json",
-			".config/.wrangler/config/default.toml", ".config/.wrangler/wrangler-temporary-account.toml"}
+			".config/.wrangler/config/default.toml", ".config/.wrangler/wrangler-temporary-account.toml",
+			".gem/credentials", ".local/share/gem/credentials", ".composer/auth.json", ".config/composer/auth.json",
+			".cargo/credentials.toml", ".cargo/credentials"}
 		if runtime.GOOS == "darwin" {
 			files = append(files, "Library/Preferences/.wrangler/config/default.toml", "Library/Preferences/.wrangler/wrangler-temporary-account.toml")
 		}
@@ -277,6 +286,15 @@ func TestDevSandboxCheck(t *testing.T) {
 				if o, err := c.inSandbox(app, "cat '"+filepath.Join(dir, f)+"'"); err == nil {
 					return fmt.Errorf("wrangler's %s in %s was readable: %s", f, filepath.Base(filepath.Dir(dir)), o)
 				}
+			}
+		}
+		return nil
+	})
+
+	c.check("7a the folders those logins sit in still work as caches", func() error {
+		for _, d := range []string{".gem", ".composer", ".cargo/registry"} {
+			if o, err := c.inSandbox(app, "echo x > ~/"+d+"/club-check && rm ~/"+d+"/club-check"); err != nil {
+				return fmt.Errorf("~/%s isn't writable: %v %s", d, err, o)
 			}
 		}
 		return nil

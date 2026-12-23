@@ -75,6 +75,8 @@ type DevSpec struct {
 	// Expo is the Expo CLI's home inside the sandbox, so it never needs the
 	// member's ~/.expo/state.json, which holds their Expo login.
 	Expo string
+	// Cargo is a cargo home without the member's registry logins (DevCargo).
+	Cargo string
 }
 
 func DevPolicy(spec DevSpec) Filesystem {
@@ -88,7 +90,7 @@ func DevPolicy(spec DevSpec) Filesystem {
 	deny = append(deny, filepath.Join(dockerConfigDir(spec.Home), "config.json"))
 	deny = append(deny, ClaudeConfigDir(spec.Home), spec.ClubHome)
 	fs.DenyRead = bothSpellings(deny)
-	fs.AllowRead = bothSpellings([]string{spec.WorkDir, spec.Srt, spec.Docker, spec.Expo})
+	fs.AllowRead = bothSpellings([]string{spec.WorkDir, spec.Srt, spec.Docker, spec.Expo, spec.Cargo})
 
 	for _, rel := range devMadeCachePaths[spec.GOOS] {
 		_ = os.MkdirAll(filepath.Join(spec.Home, rel), 0o755)
@@ -97,7 +99,7 @@ func DevPolicy(spec DevSpec) Filesystem {
 	if usesPackage(spec.WorkDir, "wrangler") || hasAny(spec.WorkDir, wranglerFiles) {
 		_ = os.MkdirAll(wranglerHome, 0o755)
 	}
-	write := append([]string{spec.WorkDir, spec.Docker, spec.Expo}, TempDirs()...)
+	write := append([]string{spec.WorkDir, spec.Docker, spec.Expo, spec.Cargo}, TempDirs()...)
 	var homes []string
 	for _, rel := range slices.Concat(devCachePaths, devShims) {
 		homes = append(homes, filepath.Join(spec.Home, filepath.FromSlash(rel)))
@@ -125,7 +127,16 @@ func devSecrets(spec DevSpec) []string {
 	for _, rel := range devSecretPaths {
 		out = append(out, filepath.Join(spec.Home, filepath.FromSlash(rel)))
 	}
-	_, homes := wranglerHomes(spec.GOOS, spec.Home)
+	for _, l := range toolLogins(spec.Home) {
+		out = append(out, l.files...)
+	}
+	return append(out, WranglerLogins(spec.GOOS, spec.Home)...)
+}
+
+// WranglerLogins lists every place wrangler can keep a Cloudflare login.
+func WranglerLogins(goos, home string) []string {
+	var out []string
+	_, homes := wranglerHomes(goos, home)
 	for _, h := range homes {
 		for _, name := range wranglerLogins {
 			out = append(out, filepath.Join(h, name))
@@ -500,6 +511,10 @@ func DevCommand(ctx context.Context, clubHome, workDir string, argv, env []strin
 	if docker, err := DevDocker(home, clubHome); err == nil && docker != "" {
 		spec.Docker = docker
 		env = append(withoutEnv(env, []string{"DOCKER_CONFIG"}), "DOCKER_CONFIG="+docker)
+	}
+	if cargo, err := DevCargo(spec.GOOS, home, clubHome, env); err == nil && cargo != "" {
+		spec.Cargo = cargo
+		env = append(withoutEnv(env, []string{"CARGO_HOME"}), "CARGO_HOME="+cargo)
 	}
 	wrapped, err := devArgv(spec, argv)
 	if err != nil {

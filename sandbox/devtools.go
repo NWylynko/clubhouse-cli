@@ -48,13 +48,19 @@ func DevDocker(home, clubHome string) (string, error) {
 	if err := writeJSON(filepath.Join(dir, "config.json"), cfg); err != nil {
 		return "", err
 	}
+	return dir, linkEntries(real, dir, func(name string) bool {
+		return name == "config.json" || name == "buildx" || strings.HasPrefix(name, ".")
+	})
+}
+
+func linkEntries(real, dir string, skip func(name string) bool) error {
 	entries, err := os.ReadDir(real)
 	if err != nil {
-		return "", err
+		return err
 	}
 	for _, e := range entries {
 		name := e.Name()
-		if name == "config.json" || name == "buildx" || strings.HasPrefix(name, ".") {
+		if skip(name) {
 			continue
 		}
 		link, target := filepath.Join(dir, name), filepath.Join(real, name)
@@ -63,10 +69,10 @@ func DevDocker(home, clubHome string) (string, error) {
 		}
 		_ = os.Remove(link)
 		if err := os.Symlink(target, link); err != nil && !errors.Is(err, fs.ErrExist) {
-			return "", err
+			return err
 		}
 	}
-	return dir, nil
+	return nil
 }
 
 var (

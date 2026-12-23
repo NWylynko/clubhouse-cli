@@ -79,10 +79,10 @@ Two things run on your machine that you did not type:
   code, and the packages it pulls in. On Linux and macOS club runs all of it
   inside Anthropic's sandbox (srt), which it installs by itself
   ([`sandbox/dev.go`](./sandbox/dev.go)): it can't read your SSH keys, your
-  cloud, GitHub, Docker registry, Cloudflare and Expo logins, your Keychain,
-  your Claude login or club's own files. It can write only the project, temp
-  folders, package caches, and the folders where the project's Python or Ruby
-  installs packages, including pip's user folders such as `~/.local/bin` (so a
+  cloud, GitHub, Docker registry, npm, RubyGems, Composer, cargo, Cloudflare
+  and Expo logins, your Keychain, your Claude login or club's own files.
+  It can write only the project, temp folders, package caches, and the
+  folders where the project's Python or Ruby installs packages, including pip's user folders such as `~/.local/bin` (so a
   package installed there also runs when you use that Python or Ruby
   yourself). It keeps full internet access, local sockets, and
   the app API keys in your environment (`OPENAI_API_KEY`, say). On macOS it
