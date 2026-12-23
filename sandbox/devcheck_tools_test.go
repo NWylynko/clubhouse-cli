@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -99,6 +100,27 @@ func main() {
 	}
 }
 `
+
+// privateRegistry is a cargo registry that answers only the token "good".
+func privateRegistry() *httptest.Server {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "good" {
+			w.Header().Set("WWW-Authenticate", `Cargo login_url="`+srv.URL+`/me"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/config.json":
+			fmt.Fprintf(w, `{"dl":"%s/dl","auth-required":true}`, srv.URL)
+		case "/3/f/foo":
+			fmt.Fprintf(w, `{"name":"foo","vers":"1.0.0","deps":[],"cksum":"%064d","features":{},"yanked":false}`+"\n", 0)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	return srv
+}
 
 func (c *checker) moreChecks(realHome string) {
 	c.check("9 tsx watch (it talks over a Unix socket) restarts after an edit", func() error {
@@ -208,6 +230,73 @@ func (c *checker) moreChecks(realHome string) {
 		}
 		defer s.Stop() //nolint:errcheck
 		return waitForBody(port, "compose-ok", 30*time.Second)
+	})
+
+	c.check("14 cargo with a hidden login: a public crate, then a private registry fails with the fix line and works with its variable", func() error {
+		if _, err := exec.LookPath("cargo"); err != nil {
+			return skip("cargo isn't installed")
+		}
+		// The throwaway HOME hides rustup's toolchains from cargo's shim.
+		if os.Getenv("RUSTUP_HOME") == "" {
+			defer c.setenv("RUSTUP_HOME", filepath.Join(realHome, ".rustup"))()
+		}
+		srv := privateRegistry()
+		defer srv.Close()
+		if err := c.write(filepath.Join(c.home, ".cargo"), map[string]string{
+			"config.toml": "[registry]\nglobal-credential-providers = [\"cargo:token\"]\n[registries.acme]\nindex = \"sparse+" + srv.URL + "/\"\n",
+		}); err != nil {
+			return err
+		}
+		crate := func(name, dep string) string {
+			dir := c.project(name)
+			_ = c.write(dir, map[string]string{"src/lib.rs": "", "Cargo.toml": "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\n" + dep + "\n"})
+			return dir
+		}
+		lock := []string{"cargo", "generate-lockfile"}
+		if err := c.install(crate("cargo-public", `itoa = "1"`), []string{"cargo", "fetch"}); err != nil {
+			return err
+		}
+		private := crate("cargo-private", `foo = { version = "1", registry = "acme" }`)
+		if err := c.install(private, lock); err == nil || !strings.Contains(err.Error(), "CARGO_REGISTRIES_<NAME>_TOKEN") {
+			return fmt.Errorf("without the variable: %v", err)
+		}
+		defer c.setenv("CARGO_REGISTRIES_ACME_TOKEN", "good")()
+		if err := c.install(private, lock); err != nil {
+			return fmt.Errorf("with the variable: %v", err)
+		}
+		return nil
+	})
+
+	c.check("15 Composer with a hidden login: a public package installs, and a failed install prints the fix line", func() error {
+		if _, err := exec.LookPath("composer"); err != nil {
+			return skip("composer isn't installed")
+		}
+		dir := c.project("composer")
+		if err := c.write(dir, map[string]string{"composer.json": `{"require":{"psr/log":"^3"}}`}); err != nil {
+			return err
+		}
+		if err := c.install(dir, []string{"composer", "install", "--no-interaction"}); err != nil {
+			return err
+		}
+		bad := c.project("composer-fails")
+		if err := c.write(bad, map[string]string{"composer.json": `{"require":{"club-check/does-not-exist":"^1"}}`}); err != nil {
+			return err
+		}
+		if err := c.install(bad, []string{"composer", "install", "--no-interaction"}); err == nil || !strings.Contains(err.Error(), "COMPOSER_AUTH") {
+			return fmt.Errorf("no fix line: %v", err)
+		}
+		return nil
+	})
+
+	c.check("16 bundle install with a hidden gem login", func() error {
+		if _, err := exec.LookPath("bundle"); err != nil {
+			return skip("bundler isn't installed")
+		}
+		dir := c.project("bundler")
+		if err := c.write(dir, map[string]string{"Gemfile": "source 'https://rubygems.org'\ngem 'rainbow'\n"}); err != nil {
+			return err
+		}
+		return c.install(dir, []string{"sh", "-c", "BUNDLE_PATH=vendor/bundle bundle install"})
 	})
 
 	c.check("12 wrangler dev", func() error {
