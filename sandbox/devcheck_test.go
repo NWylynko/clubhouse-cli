@@ -486,6 +486,32 @@ func TestDevSandboxCheck(t *testing.T) {
 		return nil
 	})
 
+	c.check("6d a cancelled install leaves nothing running", func() error {
+		const marker = "sleep 3217"
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- devserver.Install(ctx, app, devserver.ShellCommand(marker+" & wait"), io.Discard) }()
+		deadline := time.Now().Add(time.Minute)
+		for !leftRunning(marker) {
+			if time.Now().After(deadline) {
+				return errors.New("the install never started")
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			return errors.New("the cancelled install did not return")
+		}
+		time.Sleep(2 * time.Second)
+		if leftRunning(marker) {
+			return errors.New("the install's child is still running")
+		}
+		return nil
+	})
+
 	c.check("6c no files left in the project by the sandbox", func() error {
 		o, err := c.shell(app, nil, "git init -q 2>/dev/null; git status --porcelain --ignored=no")
 		if err != nil {

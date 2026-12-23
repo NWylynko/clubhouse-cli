@@ -5,11 +5,12 @@ package devserver
 import (
 	"os"
 	"os/exec"
+	"time"
 )
 
 type guarded struct{}
 
-func guardCommand(*exec.Cmd) (*guarded, error) { return &guarded{}, nil }
+func guardCommand(*exec.Cmd, bool) (*guarded, error) { return &guarded{}, nil }
 
 func (g *guarded) started() {}
 
@@ -22,3 +23,5 @@ func stopGroup(p *os.Process) {
 }
 
 func killGroup(p *os.Process) { stopGroup(p) }
+
+func endGroup(*os.Process, time.Time) {}

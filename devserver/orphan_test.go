@@ -29,6 +29,10 @@ func TestMain(m *testing.M) {
 		listen()
 	case "club":
 		fakeClub()
+	case "install":
+		foregroundInstall()
+	case "ttyinstall":
+		ttyInstall()
 	}
 	testhome.Main(m)
 }
