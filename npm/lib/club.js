@@ -6,7 +6,7 @@ const https = require("node:https");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
 
 const REPO = "nwylynko/clubhouse-cli";
 
@@ -116,10 +116,22 @@ function run(args, { invokedAs } = {}) {
     .then((bin) => {
       const env = { ...process.env };
       if (invokedAs) env.CLUB_INVOKED_AS = invokedAs;
-      const r = spawnSync(bin, args, { stdio: "inherit", env });
-      if (r.error) throw r.error;
-      if (r.signal) process.kill(process.pid, r.signal);
-      process.exit(r.status === null ? 1 : r.status);
+      return new Promise((resolve, reject) => {
+        const child = spawn(bin, args, { stdio: "inherit", env });
+        const forward = { SIGTERM: true, SIGHUP: true, SIGINT: false };
+        const handlers = {};
+        for (const [sig, send] of Object.entries(forward)) {
+          handlers[sig] = () => { if (send) child.kill(sig); };
+          process.on(sig, handlers[sig]);
+        }
+        child.on("error", reject);
+        child.on("exit", (status, signal) => {
+          for (const sig of Object.keys(handlers)) process.removeListener(sig, handlers[sig]);
+          if (signal) process.kill(process.pid, signal);
+          process.exit(status === null ? 1 : status);
+          resolve();
+        });
+      });
     })
     .catch((err) => {
       process.stderr.write(`clubhouse.sh: ${err.message}\n`);

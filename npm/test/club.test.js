@@ -25,13 +25,13 @@ function runNode(args, env) {
 
 const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
 
-function release(t, { sums } = {}) {
+function release(t, { sums, body = FAKE } = {}) {
   const name = club.asset();
   const hits = [];
   const server = http.createServer((req, res) => {
     hits.push(req.url);
-    if (req.url === "/" + name) return res.end(FAKE);
-    if (req.url === "/SHA256SUMS") return res.end(sums ?? `${sha(FAKE)}  ${name}\n${"0".repeat(64)}  club-other-arch\n`);
+    if (req.url === "/" + name) return res.end(body);
+    if (req.url === "/SHA256SUMS") return res.end(sums ?? `${sha(body)}  ${name}\n${"0".repeat(64)}  club-other-arch\n`);
     res.statusCode = 404;
     res.end();
   });
@@ -148,4 +148,28 @@ test("npx clubhouse.sh <pin> and npx clubhouse.sh join <pin> both hand club the 
   assert.match(join.stdout, /^args:join rufnfn invoked:npx clubhouse\.sh$/m);
   const share = await runNode([bin], env);
   assert.match(share.stdout, /^args:share invoked:npx clubhouse\.sh$/m, "no arguments still shares");
+});
+
+const STOPPABLE = `#!/bin/sh
+echo $$ > "$CLUB_TEST_DIR/pid"
+trap 'echo stopped > "$CLUB_TEST_DIR/term"; exit 0' TERM
+while :; do sleep 0.1; done
+`;
+
+test("SIGTERM to npx clubhouse.sh stops club too, with club's exit code", async (t) => {
+  const r = await release(t, { body: STOPPABLE });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clubhouse-npm-stop-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, CLUB_RELEASE_BASE: r.base, CLUB_HOME: r.home, CLUB_VERSION: "v9.9.9", CLUB_TEST_DIR: dir, npm_command: "exec" };
+  const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "clubhouse.js"), "dev"], { env, stdio: "ignore" });
+  const closed = new Promise((resolve) => child.on("close", (status, signal) => resolve({ status, signal })));
+  const pidFile = path.join(dir, "pid");
+  for (let i = 0; i < 200 && !fs.existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 50));
+  const pid = Number(fs.readFileSync(pidFile, "utf8"));
+  t.after(() => { try { process.kill(pid, "SIGKILL"); } catch {} });
+  child.kill("SIGTERM");
+  const { status } = await closed;
+  assert.equal(status, 0, "the exit code is club's");
+  assert.ok(fs.existsSync(path.join(dir, "term")), "club got the SIGTERM");
+  assert.throws(() => process.kill(pid, 0), /ESRCH/, "club is not left running");
 });

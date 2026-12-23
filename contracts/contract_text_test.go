@@ -15,7 +15,7 @@ func TestContractNamesTheVerbsThatFindTheSiteAndSetUpLocalDev(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := read(t, dir, "AGENTS.md")
-	for _, verb := range []string{"club site", "club dev-setup"} {
+	for _, verb := range []string{"club site", "club dev"} {
 		if !strings.Contains(body, verb) {
 			t.Fatalf("AGENTS.md never mentions `%s`, so an agent has no way to reach it:\n%s", verb, body)
 		}

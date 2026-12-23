@@ -33,6 +33,8 @@ func TestMain(m *testing.M) {
 		foregroundInstall()
 	case "ttyinstall":
 		ttyInstall()
+	case "ttydev":
+		ttyDev()
 	}
 	testhome.Main(m)
 }
