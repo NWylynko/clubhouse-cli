@@ -740,6 +740,12 @@ func runConductor(cmd *cobra.Command, _ []string) error {
 		remote = resolveCanonicalRemote(ctx, s.PIN)
 	}
 
+	own, err := conductorDir(p)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(own) //nolint:errcheck // best-effort removal of a scratch path
+
 	var host *canonical.Host
 	if remote != "" {
 		published := remote
@@ -751,13 +757,13 @@ func runConductor(cmd *cobra.Command, _ []string) error {
 		} else {
 			remote = dialed
 		}
-		host, err = canonical.OpenRemote(ctx, p.Replica, s.PIN, remote)
+		host, err = canonical.OpenRemote(ctx, own, s.PIN, remote)
 		if err != nil {
 			return canonical.ExplainRemoteOpenFailure(s.PIN, published, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "conductor driving the session's git at %s\n", published)
 	} else {
-		host, err = canonical.OpenAt(p.Main, p.Checkout, s.PIN)
+		host, err = canonical.OpenAt(p.Main, filepath.Join(own, canonical.WorkDir), s.PIN)
 		if err == nil {
 			err = host.EnsureWork(ctx)
 		}
@@ -817,6 +823,14 @@ func runConductor(cmd *cobra.Command, _ []string) error {
 	go built.Publisher.Run(ctx)
 	fmt.Fprintln(cmd.OutOrStdout(), "conductor running — Ctrl-C to stop")
 	return tickUntilDone(ctx, log, tick)
+}
+
+func conductorDir(p session.Paths) (string, error) {
+	scratch := filepath.Join(p.Root, ".scratch")
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(scratch, "conductor-")
 }
 
 func tickUntilDone(ctx context.Context, log *logx.Logger, tick func() error) error {
