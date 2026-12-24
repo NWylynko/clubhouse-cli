@@ -45,7 +45,7 @@ func TestAnEmptyLedgerDerivesAPatchAndSaysWhy(t *testing.T) {
 	assertGolden(t, "empty-print.txt", out.String())
 }
 
-func TestTheSequenceTagsTheMergeCommitAndPushesOnlyTheTag(t *testing.T) {
+func TestTheSequenceTagsTheTestedCommitAndPushesOnlyTheTag(t *testing.T) {
 	var out bytes.Buffer
 	if err := nextversion.RenderNextVersion(&out, loadFixture(t, "ledger-mixed", "v0.1.0")); err != nil {
 		t.Fatalf("render: %v", err)
@@ -54,19 +54,21 @@ func TestTheSequenceTagsTheMergeCommitAndPushesOnlyTheTag(t *testing.T) {
 	if !ok {
 		t.Fatalf("the page has no sequence:\n%s", out.String())
 	}
-	for _, forbidden := range []string{"--follow-tags", "--tags", "push origin main"} {
+	for _, forbidden := range []string{"--follow-tags", "--tags", "push origin main", "squash-merge", "<merge-commit>"} {
 		if strings.Contains(rest, forbidden) {
-			t.Errorf("the sequence says %q: it must push only the tag", forbidden)
+			t.Errorf("the sequence says %q: it must push only the tag, and the tag goes on the tested commit", forbidden)
 		}
 	}
 	for _, step := range []string{
-		"release PR",
 		"make next-version-consume",
-		"full suite against the PR's head",
-		"squash-merges the PR",
-		"git diff --exit-code <tested-commit> <merge-commit>",
+		"git commit -m \"release v0.2.0\"",
+		"full suite on exactly that commit",
+		"Release note: none",
+		"git push origin <tested-commit>:refs/heads/release/v0.2.0\n",
+		"gh pr merge release/v0.2.0 --merge --match-head-commit <tested-commit>\n",
 		"manager bot's go-ahead",
-		"git tag -a v0.2.0 -m \"v0.2.0\" <merge-commit>\n",
+		"git merge-base --is-ancestor <tested-commit> origin/main",
+		"git tag -a v0.2.0 -m \"v0.2.0\" <tested-commit>\n",
 		"git push origin v0.2.0\n",
 	} {
 		_, after, ok := strings.Cut(rest, step)
@@ -295,6 +297,73 @@ func TestLastReleaseTagReadsTheNearestTagReachableFromHead(t *testing.T) {
 	}
 	if got != "v0.1.0" {
 		t.Fatalf("last tag %q — an unreachable tag ordered this tree", got)
+	}
+}
+
+func TestAfterAMergedReleaseTheNextOneHoldsOnlyWhatCameLater(t *testing.T) {
+	requireBundledGit(t)
+	ctx := context.Background()
+	repo := copyFixture(t, "ledger-mixed")
+	run := func(args ...string) {
+		t.Helper()
+		id := git.SessionIdentity("tester", "000000")
+		cmd := &git.Cmd{Dir: repo, Env: id.EnvVars()}
+		if err := cmd.Run(ctx, args...); err != nil {
+			t.Fatalf("git %s: %v", strings.Join(args, " "), err)
+		}
+	}
+	derive := func() nextversion.Release {
+		t.Helper()
+		last, err := nextversion.LastReleaseTag(ctx, repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return loadTree(t, repo, last)
+	}
+	consume := func() nextversion.ConsumeResult {
+		t.Helper()
+		result, err := nextversion.ConsumeLedger(repo, derive())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	run("init", "-b", "main")
+	run("add", "-A")
+	run("commit", "-m", "pending")
+	run("tag", "-a", "v0.1.0", "-m", "v0.1.0")
+
+	run("checkout", "-b", "release/v0.2.0")
+	if got := consume(); got.Version != "v0.2.0" || !got.Appended {
+		t.Fatalf("consume: %+v, want v0.2.0 written", got)
+	}
+	run("add", "-A")
+	run("commit", "-m", "release v0.2.0")
+
+	run("checkout", "main")
+	late := filepath.Join(repo, releasenotes.Dir, "came-later.md")
+	if err := os.WriteFile(late, []byte("type: fixed\n\nMerged while the release was being tested.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "-A")
+	run("commit", "-m", "a fix that came later")
+	run("merge", "--no-ff", "-m", "Merge release v0.2.0", "release/v0.2.0")
+
+	if got := consume(); got.Version != "v0.2.0" || got.Appended {
+		t.Fatalf("with v0.2.0 merged but not tagged, consume gave %+v: it must write nothing and name v0.2.0", got)
+	}
+
+	run("tag", "-a", "v0.2.0", "-m", "v0.2.0", "release/v0.2.0")
+	rel := derive()
+	if rel.LastTag != "v0.2.0" || rel.Next != "v0.2.1" {
+		t.Fatalf("on main after the release: %s then %s, want v0.2.0 then v0.2.1", rel.LastTag, rel.Next)
+	}
+	if len(rel.Entries) != 0 || len(rel.Notes) != 1 || rel.Notes[0].Slug != "came-later" {
+		t.Fatalf("the next release holds %+v and %+v, want only the note that came later", rel.Notes, rel.Entries)
+	}
+	if got := nextversion.PreviousTag(ctx, repo, "v0.2.0"); got != "v0.1.0" {
+		t.Fatalf("v0.2.0 is compared with %q in its release text, want v0.1.0", got)
 	}
 }
 
