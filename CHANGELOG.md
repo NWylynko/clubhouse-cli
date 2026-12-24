@@ -28,6 +28,24 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.19.1
+
+### Improved
+
+- `--mirror` and the form's "github backup" now refuse an `https://` address with a user name or password in it, and tell you to set `GITHUB_TOKEN` instead. `ssh://git@github.com/org/repo.git` now works as a backup address too.
+- The merge and error-fix agents can now look around your project, change several files for one fix, and run the project's checks before they finish. They work in a temporary copy of the project, inside your agent CLI's own sandbox, as the setup agent does. Before, club only sent them text and used the text they sent back. They still work that way if the sandbox can't start on your machine; `club doctor` says which applies.
+- club's sandboxes now hide more of your saved logins. A project's installs, dev server, migrations and seeds, and the agents club runs, can't read your RubyGems, Bundler, Composer, cargo, Poetry or uv logins, and those agents can't read your Cloudflare (`wrangler`) login either. If a Bundler, Composer, cargo, Poetry or uv install fails and you have such a login, club names the environment variable to set instead.
+- Connections between machines in a session hold up better when many arrive at once.
+
+### Fixed
+
+- `club box run` now exits as soon as the command on the box finishes, with that command's exit code. Before, it could stay open until its own input closed, so a script or coding agent running it hung, and every failure came back as exit code 1. A box started by an older version of `club` can still keep it open.
+- Running `club conductor` on the machine that is already merging a session's work no longer stops its merges. Before, everyone's changes could stay out of main until that machine left the session or restarted `club`.
+- `club dev` and the session's site now work when the dev server listens only on IPv6 localhost (`[::1]`), as Vite does by default on a Mac. Before, `club dev` never printed its URL and teammates couldn't open the site. If no port turns up within 30 seconds, `club dev` now says so and keeps waiting.
+- The first `pnpm install` or Docker Compose build that club runs now works on a computer that has never used pnpm or Docker. Before, it could fail inside the sandbox because a folder was missing.
+- `kill` and `club leave` from another terminal now stop a `club` that shows its console: it leaves the session and gives you your terminal back. Before, it could hang until `kill -9`. Killing `club` while its start or join form is open now starts nothing.
+- When club stops an agent it was running, for example because you left the session, the commands that agent had started now stop too. Before, they could keep running in the background.
+
 ## v1.19.0
 
 **Update everyone in your sessions to this version.** In v1.18.1 and older, sharing a repo, or starting from one with `--seed`, could replace the `main` branch of its GitHub `origin` with the session's, and drop commits the session didn't have. It could happen when `GITHUB_TOKEN` or `GH_TOKEN` was set on whichever machine was serving the session's git, not only on the one that shared it. Now club never pushes to a repo's `origin` unless you name it as the backup. A GitHub backup is used only when you ask for it, and it never overwrites commits.
