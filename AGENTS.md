@@ -93,7 +93,9 @@ through `scripts/dejavu` ([Déjà vu](https://github.com/NWylynko/deja-vu)):
   `go.mod`. With uncommitted changes or another version, nothing is recorded.
 - **Without the command or a token** every test runs, as plain `go test` would.
 - **A recorded failure fails the next run at once,** here and in CI. If the code
-  isn't to blame, use GitHub's "Re-run jobs". An empty commit doesn't help.
+  isn't to blame, use GitHub's "Re-run jobs", or here
+  `scripts/dejavu run --suite go --rerun -- go test ./...`. An empty commit
+  doesn't help.
 - **For a release, skip nothing:** run it without `DEJAVU_TOKEN`.
 - **Change together:** the Go version in `go.mod` and `dejavu.json`, and the
   deja-vu commit in the workflows and `scripts/dejavu`.
