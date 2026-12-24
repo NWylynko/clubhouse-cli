@@ -76,14 +76,15 @@ Also here:
   check and the gitleaks `secrets` job. **A PR that touches
   `.github/workflows/**` stays red until a maintainer applies the label.**
 - `scripts/dejavu_test.go` — the required `build` check fails unless the Go tests
-  passed, and only the jobs that use Déjà vu can log in to it.
+  passed, only pull requests use Déjà vu, and main runs every Go test.
 - `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion`,
   `internal/releasenotes` — the wire tripwire, the ledger parser, the release
   derivation, the release notes and their PR check. See below.
 
 `make test` runs all of it (`go test ./...`) and then `make lint`. PR CI runs the
 tests (`make gotest`) and the lint (`make lint`) as separate jobs, and `main.yml`
-runs the tests on main after each merge. A push without a PR runs no Go tests.
+runs every test on main after each merge, without Déjà vu. A push without a PR
+runs no Go tests.
 
 **Tests that passed on a commit aren't run again on it.** `make gotest` goes
 through `scripts/dejavu` ([Déjà vu](https://github.com/NWylynko/deja-vu)):
