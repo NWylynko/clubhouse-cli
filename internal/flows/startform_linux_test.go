@@ -74,7 +74,9 @@ func onTerminal(t *testing.T, cmd *exec.Cmd, stop context.CancelFunc) *terminal 
 		t.Fatal(err)
 	}
 	_ = tty.Close()
+	allRead := make(chan struct{})
 	go func() {
+		defer close(allRead)
 		buf := make([]byte, 32<<10)
 		for {
 			n, err := master.Read(buf)
@@ -91,6 +93,7 @@ func onTerminal(t *testing.T, cmd *exec.Cmd, stop context.CancelFunc) *terminal 
 	}()
 	go func() {
 		d.err = cmd.Wait()
+		<-allRead
 		close(d.done)
 	}()
 	t.Cleanup(func() {
