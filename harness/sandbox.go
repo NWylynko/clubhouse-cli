@@ -568,9 +568,9 @@ func (c *Client) codexAgent(ctx context.Context, dir, prompt string, out io.Writ
 		}
 		c.notice("Codex's sandbox can't start on this machine, so club's setup agent runs without a sandbox. Codex says: " +
 			strings.TrimRight(why, ". ") + ". Once Codex can start its sandbox here, setup uses it again.")
-		return c.runAgent(ctx, dir, c.codexArgs([]string{"--dangerously-bypass-approvals-and-sandbox"}, prompt), out, nil)
+		return c.runAgent(ctx, dir, c.codexArgs([]string{"--json", "--dangerously-bypass-approvals-and-sandbox"}, prompt), out, nil)
 	}
-	return c.runAgent(ctx, dir, c.codexArgs(append(profile, "-c", `approval_policy="never"`), prompt), out, nil)
+	return c.runAgent(ctx, dir, c.codexArgs(append(profile, "--json", "-c", `approval_policy="never"`), prompt), out, nil)
 }
 
 func (c *Client) grokArgs(prompt string, sandboxed bool) []string {
