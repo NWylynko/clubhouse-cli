@@ -94,8 +94,15 @@ func onTerminal(t *testing.T, cmd *exec.Cmd, stop context.CancelFunc) *terminal 
 		close(d.done)
 	}()
 	t.Cleanup(func() {
-		stop()
-		<-d.done
+		defer stop()
+		_ = master.Close()
+		select {
+		case <-d.done:
+		case <-time.After(20 * time.Second):
+			_ = cmd.Process.Kill()
+			<-d.done
+			t.Errorf("club still ran 20s after its terminal closed")
+		}
 		if t.Failed() {
 			t.Logf("the terminal showed:\n%s", plainText(d.output()))
 		}
@@ -283,6 +290,7 @@ func bigFolder(t *testing.T, dir string) []string {
 }
 
 func TestTheFormOpensInAVeryLargeFolderWithoutWalkingIt(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	m := asAPerson(newMachine(t, cp, "host"))
 	plain, repo := t.TempDir(), newRepo(t, map[string]string{"index.js": "x\n"})
@@ -308,6 +316,7 @@ func TestTheFormOpensInAVeryLargeFolderWithoutWalkingIt(t *testing.T) {
 }
 
 func TestClubShareRefusesTheHomeFolderBeforeWalkingIt(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	for name, prepare := range map[string]func(home string){
 		"plain":                  func(string) {},
@@ -334,6 +343,7 @@ func TestClubShareRefusesTheHomeFolderBeforeWalkingIt(t *testing.T) {
 }
 
 func TestTheFormOffersToShareOnlyWhereThereIsAProjectRepo(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	three, two := []string{optShare, optNew, optJoin}, []string{optNew, optJoin}
 	files := map[string]string{"index.js": "x\n", "src/a.js": "a\n"}
@@ -390,6 +400,7 @@ func TestTheFormOffersToShareOnlyWhereThereIsAProjectRepo(t *testing.T) {
 }
 
 func TestNpxOpensTheSameFormAsClub(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	m := asAPerson(newMachine(t, cp, "host"))
 	repo := newRepo(t, map[string]string{"index.js": "x\n"})
@@ -408,6 +419,7 @@ func TestNpxOpensTheSameFormAsClub(t *testing.T) {
 }
 
 func TestNpxWithFlagsStillSharesWithoutTheForm(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	m := asAPerson(newMachine(t, cp, "host"))
 	c := m.npx(newRepo(t, map[string]string{"index.js": "x\n"}), "--yes")
@@ -419,6 +431,7 @@ func TestNpxWithFlagsStillSharesWithoutTheForm(t *testing.T) {
 }
 
 func TestSharingFromTheFormSharesTheRepoAndAsksNothingMore(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	host := asAPerson(newMachine(t, cp, "host"))
 	repo := newRepo(t, map[string]string{"index.js": "main\n"})
@@ -445,8 +458,9 @@ func TestSharingFromTheFormSharesTheRepoAndAsksNothingMore(t *testing.T) {
 }
 
 func TestSharingFromTheFormNeverPushesToTheReposOrigin(t *testing.T) {
+	t.Parallel()
 	cp, remote := fakecontrol.Start(t), gittest.StartHTTPSRemote(t, backupToken)
-	host := asAPerson(machineWithToken(t, cp, remote))
+	host := asAPerson(machineWithToken(t, cp))
 	host.env = append(host.env, "GITHUB_TOKEN="+backupToken)
 	repo := newRepo(t, map[string]string{"index.js": "1\n"})
 	ownerGit(t, repo, "push", "-q", remote.Bare, "main")
@@ -468,6 +482,7 @@ func TestSharingFromTheFormNeverPushesToTheReposOrigin(t *testing.T) {
 }
 
 func TestSharingARepoWithNoCommitsAsksBeforeCommitting(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	host := asAPerson(newMachine(t, cp, "host"))
 	repo := t.TempDir()
@@ -504,6 +519,7 @@ func TestSharingARepoWithNoCommitsAsksBeforeCommitting(t *testing.T) {
 }
 
 func TestStartingANewSessionInARepoLeavesTheRepoOut(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	host := asAPerson(newMachine(t, cp, "host"))
 	repo := newRepo(t, map[string]string{"index.js": "mine\n"})
@@ -521,6 +537,7 @@ func TestStartingANewSessionInARepoLeavesTheRepoOut(t *testing.T) {
 }
 
 func TestJoiningFromTheFormKnocksOnThatSession(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), asAPerson(newMachine(t, cp, "ana"))
 	repo := newRepo(t, map[string]string{"index.js": "x\n"})

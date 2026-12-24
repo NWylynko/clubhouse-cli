@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -79,6 +80,8 @@ func StartHTTPSRemote(t *testing.T, token string) *HTTPSRemote {
 	return r
 }
 
+var bundleMu sync.Mutex
+
 func trustInTheBundledGit(t *testing.T, certPEM []byte) {
 	t.Helper()
 	home := os.Getenv("CLUB_HOME")
@@ -90,15 +93,19 @@ func trustInTheBundledGit(t *testing.T, certPEM []byte) {
 		t.Fatal(err)
 	}
 	bundle := filepath.Join(prefix, "share", "git-minimal", "curl-ca-bundle.crt")
-	f, err := os.OpenFile(bundle, os.O_APPEND|os.O_WRONLY, 0)
+	bundleMu.Lock()
+	defer bundleMu.Unlock()
+	trusted, err := os.ReadFile(bundle)
 	if err != nil {
 		t.Fatalf("the bundled git's CA bundle is not at %s, so this test cannot trust its TLS remote: %v", bundle, err)
 	}
-	if _, err := f.Write(append([]byte("\n"), certPEM...)); err != nil {
-		_ = f.Close()
+	// Replaced, not appended to: parallel tests read it, and flows links it into
+	// other club homes.
+	next := bundle + ".next"
+	if err := os.WriteFile(next, append(append(trusted, '\n'), certPEM...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Close(); err != nil {
+	if err := os.Rename(next, bundle); err != nil {
 		t.Fatal(err)
 	}
 }

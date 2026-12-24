@@ -3,8 +3,11 @@ package flows_test
 import (
 	"bytes"
 	"context"
+	"flag"
+	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -29,6 +32,16 @@ func TestMain(m *testing.M) {
 	if os.Getenv(runAsClub) == "1" {
 		os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 	}
+	// Flows mostly wait, so more can run at once than there are CPUs. A -parallel
+	// on the command line still wins: it is parsed later.
+	if err := flag.Set("test.parallel", "8"); err != nil {
+		panic(err)
+	}
+	// Under nohup SIGHUP is ignored, and every club started here would inherit
+	// that and outlive its terminal. A caught signal isn't inherited.
+	if signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
+	}
 	testhome.Main(m)
 }
 
@@ -41,6 +54,15 @@ type machine struct {
 
 func newMachine(t *testing.T, cp *fakecontrol.Server, name string) *machine {
 	t.Helper()
+	m := newMachineBeforeFirstRun(t, cp, name)
+	linkUnpackedGit(t, m.home)
+	return m
+}
+
+// newMachineBeforeFirstRun is a machine whose club still has to unpack its git,
+// which takes seconds of CPU. The others get this process's copy.
+func newMachineBeforeFirstRun(t *testing.T, cp *fakecontrol.Server, name string) *machine {
+	t.Helper()
 	gittest.RequireBin(t)
 	m := &machine{t: t, name: name, home: t.TempDir()}
 	m.env = append(os.Environ(),
@@ -52,6 +74,41 @@ func newMachine(t *testing.T, cp *fakecontrol.Server, name string) *machine {
 		"PATH="+t.TempDir(),
 	)
 	return m
+}
+
+// Links, not copies: a git still open for writing when another test forks can't
+// be run ("text file busy"). So never write to one of these files in place.
+func linkUnpackedGit(t *testing.T, home string) {
+	t.Helper()
+	unpacked, err := sbGit.Prefix()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = filepath.WalkDir(unpacked, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(unpacked, path)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(home, "git", filepath.Base(unpacked), rel)
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(to, 0o755)
+		case d.Type()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(target, to)
+		default:
+			return os.Link(path, to)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (m *machine) command(ctx context.Context, dir string, args ...string) *exec.Cmd {

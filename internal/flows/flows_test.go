@@ -19,8 +19,9 @@ func gitURL(cp *fakecontrol.Server, pin string) string {
 }
 
 func TestAJoinedMemberGetsWhatWasSharedAndNotTheSecretsLeftOnTheHost(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
-	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
+	host, ana := newMachineBeforeFirstRun(t, cp, "host"), newMachineBeforeFirstRun(t, cp, "ana")
 	repo := newRepo(t, map[string]string{"index.js": "console.log(1)\n", ".gitignore": "node_modules/\n"})
 	writeFile(t, filepath.Join(repo, ".env.local"), "TOKEN=hunter2\n")
 
@@ -36,6 +37,7 @@ func TestAJoinedMemberGetsWhatWasSharedAndNotTheSecretsLeftOnTheHost(t *testing.
 }
 
 func TestASyncedChangeLandsOnMainAndComesBackToTheSharedFolder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
@@ -67,6 +69,7 @@ func TestASyncedChangeLandsOnMainAndComesBackToTheSharedFolder(t *testing.T) {
 }
 
 func TestPullInTheSharedFolderBringsTeammatesMergedWorkWithoutPublishing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
@@ -101,6 +104,7 @@ func TestPullInTheSharedFolderBringsTeammatesMergedWorkWithoutPublishing(t *test
 }
 
 func TestLeaveStopsThisMachinesClubAndTheSessionCarriesOn(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
 	repo := newRepo(t, map[string]string{"index.js": "console.log(1)\n"})
@@ -128,6 +132,7 @@ func TestLeaveStopsThisMachinesClubAndTheSessionCarriesOn(t *testing.T) {
 }
 
 func TestEndStopsEveryMemberAndResumeBringsTheSessionBackFromACopy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")

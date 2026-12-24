@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,23 +27,12 @@ func ownerGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(out)
 }
 
-func machineWithToken(t *testing.T, cp *fakecontrol.Server, remote *gittest.HTTPSRemote) *machine {
+// The machine trusts every HTTPSRemote started before it: it gets this process's
+// git, with their certificates.
+func machineWithToken(t *testing.T, cp *fakecontrol.Server) *machine {
 	t.Helper()
 	m := newMachine(t, cp, "host")
 	m.env = append(m.env, "GITHUB_TOKEN="+backupToken, "GH_TOKEN=")
-	_, _ = m.club(newRepo(t, map[string]string{"a": "a"}), "share", "--agent", "--branch", "none")
-	bundles, _ := filepath.Glob(filepath.Join(m.home, "git", "*", "share", "git-minimal", "curl-ca-bundle.crt"))
-	if len(bundles) != 1 {
-		t.Fatalf("no CA bundle under %s", m.home)
-	}
-	f, err := os.OpenFile(bundles[0], os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if _, err := f.Write(append([]byte("\n"), remote.Cert...)); err != nil {
-		t.Fatal(err)
-	}
 	return m
 }
 
@@ -59,6 +47,7 @@ func commitOnRemote(t *testing.T, remote *gittest.HTTPSRemote) {
 }
 
 func TestSharingARepoNeverPushesToItsOrigin(t *testing.T) {
+	t.Parallel()
 	for name, prepare := range map[string]func(t *testing.T, repo string, remote *gittest.HTTPSRemote){
 		"main": func(*testing.T, string, *gittest.HTTPSRemote) {},
 		"another branch": func(t *testing.T, repo string, _ *gittest.HTTPSRemote) {
@@ -70,7 +59,7 @@ func TestSharingARepoNeverPushesToItsOrigin(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			cp, remote := fakecontrol.Start(t), gittest.StartHTTPSRemote(t, backupToken)
-			host := machineWithToken(t, cp, remote)
+			host := machineWithToken(t, cp)
 			repo := newRepo(t, map[string]string{"index.js": "1\n"})
 			ownerGit(t, repo, "push", "-q", remote.Bare, "main")
 			ownerGit(t, repo, "remote", "add", "origin", remote.URL)
@@ -97,8 +86,9 @@ func TestSharingARepoNeverPushesToItsOrigin(t *testing.T) {
 }
 
 func TestABackupAnOlderClubRecordedUnaskedIsNotPushedTo(t *testing.T) {
+	t.Parallel()
 	cp, remote := fakecontrol.Start(t), gittest.StartHTTPSRemote(t, backupToken)
-	host := machineWithToken(t, cp, remote)
+	host := machineWithToken(t, cp)
 	repo := newRepo(t, map[string]string{"index.js": "1\n"})
 	cp.Before(func(r *http.Request) {
 		if r.Method != http.MethodPut || !strings.HasSuffix(r.URL.Path, "/endpoints/"+controlplane.EndpointMirror) {
@@ -120,6 +110,7 @@ func TestABackupAnOlderClubRecordedUnaskedIsNotPushedTo(t *testing.T) {
 }
 
 func TestARepoWhoseOriginCannotBeABackupCanBeShared(t *testing.T) {
+	t.Parallel()
 	for _, origin := range []string{"git@git.example.invalid:org/repo.git", "ssh://git@git.example.invalid/org/repo.git", "/nonexistent/repo.git"} {
 		t.Run(origin, func(t *testing.T) {
 			t.Parallel()
@@ -136,11 +127,12 @@ func TestARepoWhoseOriginCannotBeABackupCanBeShared(t *testing.T) {
 }
 
 func TestAChosenBackupGetsTheSessionsMainAndIsNeverOverwritten(t *testing.T) {
+	t.Parallel()
 	for name, hasCommits := range map[string]bool{"empty remote": false, "remote with other commits": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			cp, remote := fakecontrol.Start(t), gittest.StartHTTPSRemote(t, backupToken)
-			host := machineWithToken(t, cp, remote)
+			host := machineWithToken(t, cp)
 			seed := newRepo(t, map[string]string{"index.js": "1\n"})
 			if hasCommits {
 				ownerGit(t, newRepo(t, map[string]string{"theirs.txt": "x\n"}), "push", "-q", remote.Bare, "main")
@@ -177,6 +169,7 @@ func TestAChosenBackupGetsTheSessionsMainAndIsNeverOverwritten(t *testing.T) {
 }
 
 func TestABackupAddressWithALoginInItIsRefused(t *testing.T) {
+	t.Parallel()
 	for _, address := range []string{
 		"https://someone:fake-login@git.example.invalid/org/repo.git",
 		"https://fake-login@git.example.invalid/org/repo.git",
@@ -203,6 +196,7 @@ func TestABackupAddressWithALoginInItIsRefused(t *testing.T) {
 }
 
 func TestTheLoginInASeedAddressIsNotPrinted(t *testing.T) {
+	t.Parallel()
 	host := newMachine(t, fakecontrol.Start(t), "host")
 	out, err := host.club(host.home, "--no-console", "--seed-url", "https://someone:fake-login@127.0.0.1:1/org/repo.git")
 	if err == nil {
@@ -217,6 +211,7 @@ func TestTheLoginInASeedAddressIsNotPrinted(t *testing.T) {
 }
 
 func TestAGitHubSSHBackupAddressIsRecordedAsHTTPS(t *testing.T) {
+	t.Parallel()
 	const want = "https://github.com/org/repo.git"
 	for _, address := range []string{"ssh://git@github.com/org/repo.git", "git@github.com:org/repo.git"} {
 		t.Run(address, func(t *testing.T) {
