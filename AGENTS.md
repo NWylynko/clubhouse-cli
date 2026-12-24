@@ -75,13 +75,33 @@ Also here:
   per-job grants, releases only on `v*` tags, the `workflows-reviewed` label
   check and the gitleaks `secrets` job. **A PR that touches
   `.github/workflows/**` stays red until a maintainer applies the label.**
+- `scripts/dejavu_test.go` — the required `build` check fails unless the Go tests
+  passed, only pull requests use Déjà vu, and main runs every Go test.
 - `scripts/devimage_test.go` — the dev image has the tool versions the repo uses.
 - `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion`,
   `internal/releasenotes` — the wire tripwire, the ledger parser, the release
   derivation, the release notes and their PR check. See below.
 
 `make test` runs all of it (`go test ./...`) and then `make lint`. PR CI runs the
-tests (`make gotest`) and the lint (`make lint`) as separate jobs.
+tests (`make gotest`) and the lint (`make lint`) as separate jobs, and `main.yml`
+runs every test on main after each merge, without Déjà vu. A push without a PR
+runs no Go tests.
+
+**Tests that passed on a commit aren't run again on it.** `make gotest` goes
+through `scripts/dejavu` ([Déjà vu](https://github.com/NWylynko/deja-vu)):
+
+- **To have your passes count in CI,** commit first, then run `make gotest` with
+  the `dejavu` command on `PATH`, `DEJAVU_TOKEN` set and exactly the Go version in
+  `go.mod`. With uncommitted changes or another version, nothing is recorded.
+- **Without the command or a token** every test runs, as plain `go test` would.
+- **A recorded failure fails the next run at once,** here and in CI. If the code
+  isn't to blame, use GitHub's "Re-run jobs", or here
+  `scripts/dejavu run --suite go --rerun -- go test ./...`. An empty commit
+  doesn't help.
+- **For a release, skip nothing:** run it without `DEJAVU_TOKEN`.
+- **Change together:** the Go version in `go.mod` and `dejavu.json`, and the
+  deja-vu commit in the workflows and `scripts/dejavu`.
+  `scripts/dejavu_test.go` checks both.
 
 `make lint` is golangci-lint (errcheck, govet, ineffassign, staticcheck), pinned
 in the Makefile and configured in `.golangci.yml`. errcheck skips `_test.go`
