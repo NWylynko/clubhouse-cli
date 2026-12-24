@@ -74,8 +74,18 @@ type form struct {
 	agentWas   string
 	models     map[harness.Name][]string
 	done       bool
-	cancelled  bool
 	hits       []hit
+}
+
+// run shows the form until it is submitted (f.done), cancelled, or club gets a
+// signal, which is a cancel too.
+func (f *form) run(in io.Reader, out io.Writer) error {
+	_, err := tea.NewProgram(f, tea.WithInput(in), tea.WithOutput(out),
+		tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
+	if errors.Is(err, tea.ErrInterrupted) {
+		return nil
+	}
+	return err
 }
 
 func Form(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remembered Remembered) (Plan, error) {
@@ -84,13 +94,10 @@ func Form(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remembe
 		p = remembered.apply(p)
 	}
 	f := newForm(p, asked, remembered.Exists)
-	res, err := tea.NewProgram(f, tea.WithInput(in), tea.WithOutput(out),
-		tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
-	if err != nil {
+	if err := f.run(in, out); err != nil {
 		return p, err
 	}
-	f = res.(*form)
-	if f.cancelled {
+	if !f.done {
 		fmt.Fprint(out, "\n  no worries — nothing was started. run `club` whenever you're ready.\n\n")
 		return p, ErrCancelled
 	}
@@ -113,13 +120,10 @@ func JoinForm(in io.Reader, out io.Writer, problem string) (string, error) {
 		{key: "start", label: "join session", kind: kindButton},
 	}}
 	f.fields[0].err = problem
-	res, err := tea.NewProgram(f, tea.WithInput(in), tea.WithOutput(out),
-		tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
-	if err != nil {
+	if err := f.run(in, out); err != nil {
 		return "", err
 	}
-	f = res.(*form)
-	if f.cancelled {
+	if !f.done {
 		fmt.Fprint(out, "\n  no worries — nothing was joined. run `club join <pin>` when you have one.\n\n")
 		return "", ErrCancelled
 	}
@@ -478,7 +482,6 @@ func (f *form) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	fl := f.fields[f.focus]
 	switch k.Type {
 	case tea.KeyCtrlC, tea.KeyEsc, tea.KeyCtrlD:
-		f.cancelled = true
 		return f, tea.Quit
 	case tea.KeyShiftTab:
 		f.move(-1)
