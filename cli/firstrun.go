@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -123,9 +124,11 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	offer := make(chan firstrun.RepoOffer, 1)
 	go func() { offer <- repoOffer(cmd) }()
 	client := controlClient(cmd)
-	hctx, cancel := context.WithTimeout(cmd.Context(), 8*time.Second)
-	h, herr := client.Health(hctx)
-	cancel()
+	h, herr := client.Wake(cmd.Context())
+	if herr != nil && !errors.Is(herr, controlplane.ErrNoConnection) {
+		return plan, true, plainError(fmt.Sprintf("  Clubhouse isn't answering right now (%s).\n"+
+			"  your internet connection is fine, so try again in a minute.", client.Base))
+	}
 	if herr != nil {
 		return plan, true, plainError(fmt.Sprintf("  can't reach Clubhouse right now (%s).\n"+
 			"  check your internet connection and try again in a moment.", client.Base))

@@ -134,6 +134,9 @@ func (c *Client) httpFor(req *http.Request) *http.Client {
 }
 
 func (c *Client) authPost(ctx context.Context, path string, body any) (*http.Response, []byte, error) {
+	if err := c.EnsureAwake(ctx); err != nil {
+		return nil, nil, err
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, nil, err
@@ -159,6 +162,9 @@ func (c *Client) authPost(ctx context.Context, path string, body any) (*http.Res
 }
 
 func (c *Client) accountGet(ctx context.Context, path, accessToken string, out any) error {
+	if err := c.EnsureAwake(ctx); err != nil {
+		return err
+	}
 	req, err := newVersionedRequest(ctx, http.MethodGet, c.Base+path, nil)
 	if err != nil {
 		return err

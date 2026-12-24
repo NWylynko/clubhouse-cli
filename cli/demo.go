@@ -33,9 +33,10 @@ func runDemo(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	out := cmd.OutOrStdout()
+	client := controlClient(cmd)
+	_ = client.EnsureAwake(context.Background())
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	client := controlClient(cmd)
 	switch args[0] {
 	case "on", "off":
 		on := args[0] == "on"

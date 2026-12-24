@@ -695,6 +695,9 @@ func controlClient(_ *cobra.Command) *controlplane.Client {
 	}
 	c := controlplane.NewClient(url)
 	c.Account = account.Open(c).Hook()
+	// A session running here already keeps the control plane awake.
+	here, _ := session.LivePins()
+	c.WakeFirst = len(here) == 0
 	actual, _ := controlClients.LoadOrStore(url, c)
 	return actual.(*controlplane.Client)
 }

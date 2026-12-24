@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nwylynko/clubhouse-cli/logx"
@@ -57,6 +58,9 @@ type Client struct {
 	secrets           map[string]membership
 	tickets           map[string]map[string]string
 	StreamSilentAfter time.Duration
+	WakeFirst         bool
+	wakeMu            sync.Mutex
+	wakeTried         atomic.Bool
 	Account           func(context.Context) (string, error)
 }
 
@@ -414,6 +418,7 @@ func (e *redeemInterrupted) Error() string { return e.err.Error() }
 func (e *redeemInterrupted) Unwrap() error { return e.err }
 
 func (c *Client) Redeem(ctx context.Context, pin string, req RedeemRequest, onPending func(RedeemPending)) (RedeemResult, error) {
+	_ = c.EnsureAwake(ctx)
 	heardAt := time.Now()
 	backoff := redeemRetryMin
 	for {
@@ -987,6 +992,9 @@ func (c *Client) attachAccount(ctx context.Context, req *http.Request) {
 }
 
 func (c *Client) doRequest(ctx context.Context, method, path, pinHint string, withAccount bool, body, out any) error {
+	if err := c.EnsureAwake(ctx); err != nil {
+		return err
+	}
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)

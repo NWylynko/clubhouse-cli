@@ -66,9 +66,7 @@ func (w *logLines) flush() {
 }
 
 func moveOntoHostedBox(ctx context.Context, out io.Writer, client *controlplane.Client, pin string) error {
-	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	h, err := client.Health(hctx)
-	cancel()
+	h, err := client.Wake(ctx)
 	if err != nil {
 		return fmt.Errorf("can't reach Clubhouse right now (%s): %w", client.Base, err)
 	}
