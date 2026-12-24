@@ -59,6 +59,13 @@ func runStart(ctx context.Context, cmd *cobra.Command, req startRequest) error {
 			return err
 		}
 		pin = created.PIN
+		// Creating it made this machine a member, so a start that stops before
+		// the join below is done still has to leave.
+		lv.holds(func() {
+			if err := client.Leave(context.Background(), pin, created.MemberID); err != nil {
+				logx.New("start").Warnf("could not leave %s, so others may still see you in it: %v", pin, err)
+			}
+		})
 		recordSource(out, created.Paths.Root, req.source)
 		ann.Announce(console.MemberMsg{PIN: pin})
 

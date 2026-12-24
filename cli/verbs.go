@@ -536,7 +536,9 @@ func runJoinAs(cmd *cobra.Command, pin, name string) error {
 
 	lv := &leaver{}
 	lv.holds(func() { log.Infof("stopping"); j.Close() })
-	err = runConsole(ctx, cmd, consoleSession{
+	consoleCtx, stopConsole := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopConsole()
+	err = runConsole(consoleCtx, cmd, consoleSession{
 		PIN: pin, Me: j.Name, MemberID: j.MemberID, Branch: j.Session.Branch, WorkPath: j.Paths.Work,
 		Leave: lv.Leave,
 		Work: func(ctx context.Context, _ io.Writer) error {

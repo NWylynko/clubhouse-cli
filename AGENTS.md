@@ -40,7 +40,7 @@ first row that fits:
 | The test needs… | Put it | How |
 |---|---|---|
 | Only CLI code and the bundled git (logic, parsers, git plumbing, the session layout, the console) | **here**, beside the package (`<pkg>/*_test.go`) | `internal/gittest.RequireBin(t)` before using git |
-| A control plane, but only to drive a CLI flow across machines (share, join, sync, leave, end, resume) | **here**, in `internal/flows` | `internal/fakecontrol`: an in-process `httptest` control plane built only from the public `controlplane` types. Each machine is its own `club` process with its own `CLUB_HOME`. |
+| A control plane, but only to drive a CLI flow across machines (share, join, sync, leave, end, resume) | **here**, in `internal/flows` | `internal/fakecontrol`: an in-process `httptest` control plane built only from the public `controlplane` types. Each machine is its own `club` process with its own `CLUB_HOME`. Start every flow with `t.Parallel()`: flows mostly wait. |
 | The real server's behaviour (lease contention, expiry and the sweep, admission limits, rate limits, the floor), Postgres, the relay, telemetry ingest, a box, or the real binary against all of them | the private services repo | `cptest`, `testharness`, `internal/e2e` there |
 | A guard over the private repo's own files (its Dockerfiles, compose, Makefile, `.env`) | the private services repo | |
 

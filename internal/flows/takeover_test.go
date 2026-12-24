@@ -13,6 +13,7 @@ import (
 )
 
 func TestTakingOverAPythonSessionNamesPythonOnTheStartLine(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	host := newMachine(t, cp, "host")
 	pin, sharer := share(t, host, newRepo(t, map[string]string{
@@ -44,6 +45,7 @@ func TestTakingOverAPythonSessionNamesPythonOnTheStartLine(t *testing.T) {
 }
 
 func TestAMemberWhoTakesOverGitWithoutARelayCanStillSync(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
 	pin, sharer := share(t, host, newRepo(t, map[string]string{"index.js": "console.log(1)\n"}))

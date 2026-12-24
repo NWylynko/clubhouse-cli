@@ -249,7 +249,9 @@ func Join(ctx context.Context, opt Options) (*Joined, error) {
 	_ = syncengine.SaveCursors(paths.Cursors, syncengine.Cursors{
 		Endpoint: gitURL, Generation: sess.Generation,
 	})
-	if mid, err := client.JoinMember(ctx, opt.PIN, controlplane.MemberJoinRequest{
+	// Not cancelled with ctx: a request cut off here can still reach the server,
+	// after the leave that follows, and put this member back in.
+	if mid, err := client.JoinMember(context.WithoutCancel(ctx), opt.PIN, controlplane.MemberJoinRequest{
 		Name: name, Role: controlplane.RoleClient, Branch: branch, Machine: hostname,
 		Harness: localHarness(), Capability: controlplane.CapFromProfile(detect.Probe()),
 	}); errors.Is(err, controlplane.ErrUpgradeRequired) {

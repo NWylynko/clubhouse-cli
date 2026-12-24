@@ -15,6 +15,7 @@ import (
 )
 
 func TestNoGitOutlivesAStoppedClub(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("reads /proc to find processes working in the session folder")
 	}

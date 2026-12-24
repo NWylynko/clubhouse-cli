@@ -73,6 +73,7 @@ func withShell(m *machine) {
 }
 
 func TestClubDevServesYourUnsyncedChangesAndLeavesTheSessionAlone(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
 	withShell(host)
@@ -222,6 +223,7 @@ func TestADevServerOnIPv6LocalhostOnlyIsServedAndShown(t *testing.T) {
 }
 
 func TestClubDevOutsideASessionSaysWhatToDo(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	m := newMachine(t, cp, "solo")
 	out, err := m.club(t.TempDir(), "dev")

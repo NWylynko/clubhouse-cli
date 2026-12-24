@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -42,7 +43,9 @@ func isCharDevice(f *os.File) bool {
 
 func Run(ctx context.Context, opt Options, feed Feed, work func(ctx context.Context, out io.Writer) error) error {
 	m := New(opt)
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
+	// Signals cancel ctx. With bubbletea's own handler as well, the two block
+	// each other and club never exits.
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx), tea.WithoutSignalHandler())
 
 	restore := divert(p)
 	defer restore()
@@ -50,8 +53,12 @@ func Run(ctx context.Context, opt Options, feed Feed, work func(ctx context.Cont
 	go pump(ctx, p, feed)
 	go forward(ctx, p, opt.Announce)
 	failed := make(chan error, 1)
-	if work != nil {
+	workDone := make(chan struct{})
+	if work == nil {
+		close(workDone)
+	} else {
 		go func() {
+			defer close(workDone)
 			if err := work(ctx, &sendWriter{send: p.Send, component: "club"}); err != nil {
 				failed <- err
 				p.Quit()
@@ -60,6 +67,10 @@ func Run(ctx context.Context, opt Options, feed Feed, work func(ctx context.Cont
 	}
 
 	_, err := p.Run()
+	if ctx.Err() != nil && errors.Is(err, tea.ErrProgramKilled) {
+		<-workDone // a session it was still creating has to be left too
+		return nil
+	}
 	select {
 	case werr := <-failed:
 		return werr
