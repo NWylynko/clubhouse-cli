@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -309,6 +310,12 @@ func (c *Client) runAgent(ctx context.Context, dir string, args []string, out io
 		}
 		_, _ = io.WriteString(out, e.Line()+"\n")
 	})
+	if c.Name == Codex {
+		dec.cwd = dir // its events don't say where it runs
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dec.cwd = real
+		}
+	}
 	var w io.Writer = dec
 	if raw != nil {
 		w = io.MultiWriter(dec, raw)

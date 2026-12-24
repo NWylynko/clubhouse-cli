@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/nwylynko/clubhouse-cli/telemetry"
@@ -91,7 +92,7 @@ func (d *streamDecoder) line(raw string) {
 	if raw == "" {
 		return
 	}
-	if d.name == Codex || !strings.HasPrefix(raw, "{") {
+	if !strings.HasPrefix(raw, "{") {
 		d.flushThinking()
 		d.send(Event{Kind: EventText, Text: raw})
 		return
@@ -105,6 +106,12 @@ func (d *streamDecoder) line(raw string) {
 	switch d.name {
 	case Grok:
 		d.grokFrame(frame)
+	case Codex:
+		if str(frame["type"]) == "" {
+			d.send(Event{Kind: EventText, Text: raw})
+			return
+		}
+		d.codexFrame(frame)
 	default:
 		d.claudeFrame(frame)
 	}
@@ -291,6 +298,96 @@ func (d *streamDecoder) claudeFrame(frame map[string]json.RawMessage) {
 			}
 		}
 	}
+}
+
+// codexFrame reads the events of `codex exec --json`. GPT-6 models run their
+// commands and edits inside a "tool_call" item; each of those also gets an item
+// of its own, so the outer one is skipped.
+func (d *streamDecoder) codexFrame(frame map[string]json.RawMessage) {
+	switch str(frame["type"]) {
+	case "error":
+		d.send(Event{Kind: EventText, Text: str(frame["message"])})
+	case "turn.failed":
+		var failure struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(frame["error"], &failure)
+		d.send(Event{Kind: EventText, Text: failure.Message})
+	case "item.started", "item.completed":
+		var item struct {
+			ID      string `json:"id"`
+			Type    string `json:"type"`
+			Text    string `json:"text"`
+			Message string `json:"message"`
+			Command string `json:"command"`
+			Query   string `json:"query"`
+			Server  string `json:"server"`
+			Tool    string `json:"tool"`
+			Changes []struct {
+				Path string `json:"path"`
+				Kind string `json:"kind"`
+			} `json:"changes"`
+		}
+		if err := json.Unmarshal(frame["item"], &item); err != nil {
+			return
+		}
+		switch item.Type {
+		case "reasoning":
+			d.think(strings.ReplaceAll(item.Text, "**", ""))
+			d.flushThinking()
+		case "agent_message":
+			d.send(Event{Kind: EventText, Text: item.Text})
+		case "error":
+			d.send(Event{Kind: EventText, Text: item.Message})
+		case "command_execution":
+			d.tool(item.ID, "shell", d.shorten(shellScript(item.Command)))
+		case "file_change":
+			for _, c := range item.Changes {
+				verb := "edit"
+				if c.Kind == "delete" {
+					verb = "delete"
+				}
+				d.tool(item.ID+" "+c.Path, verb, d.rel(c.Path))
+			}
+		case "web_search":
+			d.tool(item.ID, "search", item.Query)
+		case "mcp_tool_call":
+			d.tool(item.ID, "tool", item.Server+" "+item.Tool)
+		}
+	}
+}
+
+var shellWrapper = regexp.MustCompile(`^\S*\b(?:bash|zsh|sh) -l?c `)
+
+// shellScript takes the script out of `/bin/bash -lc '<script>'`, which is how
+// Codex reports every command.
+func shellScript(cmd string) string {
+	prefix := shellWrapper.FindString(cmd)
+	if prefix == "" {
+		return cmd
+	}
+	var out strings.Builder
+	var quote rune
+	escaped := false
+	for _, r := range cmd[len(prefix):] {
+		switch {
+		case escaped:
+			if quote == '"' && !strings.ContainsRune("\"\\$`", r) {
+				out.WriteRune('\\')
+			}
+			out.WriteRune(r)
+			escaped = false
+		case r == '\\' && quote != '\'':
+			escaped = true
+		case quote == 0 && (r == '\'' || r == '"'):
+			quote = r
+		case quote != 0 && r == quote:
+			quote = 0
+		default:
+			out.WriteRune(r)
+		}
+	}
+	return out.String()
 }
 
 func (d *streamDecoder) detail(args map[string]json.RawMessage) string {
