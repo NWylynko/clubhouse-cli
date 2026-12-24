@@ -122,6 +122,7 @@ func runFeedback(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 
+	_ = controlClient(cmd).EnsureAwake(ctx)
 	sendCtx, cancel := context.WithTimeout(ctx, feedbackSendTimeout)
 	defer cancel()
 	res, err := controlClient(cmd).SendFeedback(sendCtx, fb)

@@ -101,7 +101,7 @@ func DevPolicy(spec DevSpec) Filesystem {
 	if usesPackage(spec.WorkDir, "wrangler") || hasAny(spec.WorkDir, wranglerFiles) {
 		_ = os.MkdirAll(wranglerHome, 0o755)
 	}
-	write := append([]string{spec.WorkDir, spec.Docker, spec.Expo, spec.Cargo}, TempDirs()...)
+	write := append([]string{spec.WorkDir, spec.Docker, spec.Expo, spec.Cargo}, TempDirs(spec.GOOS)...)
 	var homes []string
 	for _, rel := range slices.Concat(devCachePaths, devShims) {
 		homes = append(homes, filepath.Join(spec.Home, filepath.FromSlash(rel)))

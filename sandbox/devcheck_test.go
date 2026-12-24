@@ -261,6 +261,18 @@ func TestDevSandboxCheck(t *testing.T) {
 		return nil
 	})
 
+	c.check("3 temp folders are still writable with TMPDIR set to another folder", func() error {
+		custom := filepath.Join(root, "custom-tmp")
+		if err := os.MkdirAll(custom, 0o755); err != nil {
+			return err
+		}
+		defer c.setenv("TMPDIR", custom)()
+		if o, err := c.inSandbox(app, `f=$(mktemp) && echo x > "$f" && rm "$f" && echo x > "$TMPDIR/check" && rm "$TMPDIR/check"`); err != nil {
+			return fmt.Errorf("%v %s", err, o)
+		}
+		return nil
+	})
+
 	c.check("3b writes outside the project, temp folders and caches fail", func() error {
 		if o, err := c.inSandbox(app, "echo x > ~/club-check-outside"); err == nil {
 			return fmt.Errorf("wrote to the home folder: %s", o)

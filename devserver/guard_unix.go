@@ -71,6 +71,7 @@ func runGuard(args []string) int {
 		_, _ = io.WriteString(os.Stderr, err.Error()+"\n")
 		return 127
 	}
+	_ = os.Stdin.Close()
 	exited := make(chan struct{})
 	var waitErr error
 	go func() {

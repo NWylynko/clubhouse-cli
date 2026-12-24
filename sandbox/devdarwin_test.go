@@ -170,3 +170,30 @@ func TestOnLinuxNoMacFolderIsInThePolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestOnMacTheDevSandboxCanWriteTheSystemsTempFolderWhateverTMPDIRSays(t *testing.T) {
+	system, custom := t.TempDir(), t.TempDir()
+	t.Cleanup(sandbox.SetDarwinUserTempDirForTest(func() string { return system + "/" }))
+	writable := func(goos, tmpdir string) []string {
+		t.Setenv("TMPDIR", tmpdir)
+		home, club := t.TempDir(), t.TempDir()
+		fs := sandbox.DevPolicy(sandbox.DevSpec{GOOS: goos, Home: home, ClubHome: club, WorkDir: filepath.Join(club, "sessions", "482913", "work")})
+		return paths(fs.AllowWrite)
+	}
+
+	got := writable("darwin", custom)
+	for _, want := range []string{"/tmp", custom, system} {
+		if !slices.Contains(got, want) {
+			t.Errorf("with TMPDIR set to another folder, %s isn't writable: %q", want, got)
+		}
+	}
+	if got := writable("linux", custom); slices.Contains(got, system) {
+		t.Errorf("macOS's temp folder is in the Linux policy: %q", got)
+	}
+
+	normal := writable("darwin", system+"/")
+	sandbox.SetDarwinUserTempDirForTest(func() string { return "" })
+	if without := writable("darwin", system+"/"); len(normal) != len(without) {
+		t.Errorf("with the normal TMPDIR the policy changed: %q, was %q", normal, without)
+	}
+}

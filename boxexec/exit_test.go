@@ -70,6 +70,9 @@ func readRemoteMsg(r io.Reader) (byte, []byte, error) {
 	if _, err := io.ReadFull(r, frame); err != nil {
 		return 0, nil, err
 	}
+	if frame[0] == 0x20 {
+		return readRemoteMsg(r)
+	}
 	return frame[0], frame[1:], nil
 }
 

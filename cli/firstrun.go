@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -123,12 +124,9 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	offer := make(chan firstrun.RepoOffer, 1)
 	go func() { offer <- repoOffer(cmd) }()
 	client := controlClient(cmd)
-	hctx, cancel := context.WithTimeout(cmd.Context(), 8*time.Second)
-	h, herr := client.Health(hctx)
-	cancel()
+	h, herr := client.Wake(cmd.Context())
 	if herr != nil {
-		return plan, true, plainError(fmt.Sprintf("  can't reach Clubhouse right now (%s).\n"+
-			"  check your internet connection and try again in a moment.", client.Base))
+		return plan, true, notAnswering(client.Base, herr)
 	}
 	if h.Boxes == controlplane.BoxesOff || h.Boxes == controlplane.BoxesFull {
 		plan.BoxesOff = h.BoxesReason
@@ -537,4 +535,16 @@ func provisionSessionBox(ctx context.Context, cmd *cobra.Command, client *contro
 		Target: rec.Target, Container: rec.Container, Image: rec.Image,
 		JoinPIN: pin, GitURL: rec.GitURL, ControlURL: client.Base,
 	}, nil
+}
+
+func notAnswering(base string, err error) error {
+	switch {
+	case errors.Is(err, controlplane.ErrUpgradeRequired):
+		return err
+	case errors.Is(err, controlplane.ErrNoConnection):
+		return plainError(fmt.Sprintf("  can't reach Clubhouse right now (%s).\n"+
+			"  check your internet connection and try again in a moment.", base))
+	}
+	return plainError(fmt.Sprintf("  Clubhouse isn't answering right now (%s).\n"+
+		"  your internet connection is fine, so try again in a minute.", base))
 }

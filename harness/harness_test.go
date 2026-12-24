@@ -192,6 +192,10 @@ func TestAgentEnvDropsSecretsAndOtherAgentsKeys(t *testing.T) {
 	if got := strings.Join(harness.AgentEnv(harness.Codex, env), " "); got != "PATH=/bin HOME=/h OPENAI_API_KEY=o" {
 		t.Fatalf("codex env: %s", got)
 	}
+	grok := strings.Join(harness.AgentEnv(harness.Grok, append(env, "GROK_CLAUDE_HOOKS_ENABLED=1")), " ")
+	if grok != "PATH=/bin HOME=/h XAI_API_KEY=x GROK_CLAUDE_HOOKS_ENABLED=0 GROK_CURSOR_HOOKS_ENABLED=0" {
+		t.Fatalf("grok env: %s", grok)
+	}
 }
 
 func TestGrokTextTurnCarriesItsInstructionsInThePrompt(t *testing.T) {

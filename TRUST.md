@@ -121,8 +121,10 @@ can start on your machine.
 - **Run:** any shell command, including installing dependencies and running the
   project's own checks. That runs your teammates' code. Claude Code gets only
   its Bash tool, with no MCP servers and none of your settings. Codex and Grok
-  run with their usual tools and your own configuration, except that Codex
-  doesn't run your hooks.
+  run with their usual tools and your own configuration, except for hooks:
+  Codex runs none of yours, and Grok doesn't run the ones you set up for Claude
+  Code or Cursor. Grok does run your own Grok hooks (`~/.grok/hooks`), because it
+  has no switch to skip them for one run.
 - **Internet:** yes, unrestricted.
 - **Write:** the temporary copy, temp folders and a package cache club keeps in
   one of them. Grok can also write its own `~/.grok`.
