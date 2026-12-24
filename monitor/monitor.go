@@ -240,6 +240,9 @@ func boxLine(b *controlplane.BoxFacts) string {
 		}
 		return "failed — " + why
 	}
+	if b.State == controlplane.BoxParked {
+		return controlplane.BoxParkedLine
+	}
 	if b.Pending() {
 		return "provisioning…"
 	}

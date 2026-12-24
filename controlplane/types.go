@@ -133,6 +133,7 @@ const (
 	BoxProvisioning = "provisioning"
 	BoxReady        = "ready"
 	BoxFailed       = "failed"
+	BoxParked       = "parked"
 )
 
 const (
@@ -140,6 +141,9 @@ const (
 	BoxProviderDocker     = "docker"
 	BoxProviderCloudflare = "cloudflare"
 )
+
+// BoxParkedLine is what people are told about a box in state BoxParked.
+const BoxParkedLine = "parked while nobody was here — it comes back by itself"
 
 type BoxFacts struct {
 	Target      string     `json:"target,omitempty"`
@@ -295,6 +299,7 @@ const (
 	EventBoxRequested  = "box.requested"
 	EventBoxFailed     = "box.failed"
 	EventBoxBootFailed = "box.boot-failed"
+	EventBoxParked     = "box.parked"
 )
 
 var PublishableEvents = map[string]bool{
