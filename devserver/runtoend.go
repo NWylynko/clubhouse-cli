@@ -1,7 +1,9 @@
 package devserver
 
 import (
+	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"time"
 )
@@ -47,4 +49,39 @@ func RunToEnd(c *exec.Cmd) error {
 	endGroup(c.Process, deadline)
 	endProcs(tree, deadline)
 	return err
+}
+
+// RunUntil runs c until it exits or ctx ends, and only then stops everything c
+// started, also when c itself is gone and a child of it holds its output open.
+// What c leaves running when it exits by itself is left alone.
+func RunUntil(ctx context.Context, c *exec.Cmd) error {
+	if c.Err != nil {
+		return c.Err
+	}
+	if c.Env == nil {
+		c.Env = os.Environ()
+	}
+	g, err := guardCommand(c, true)
+	if err != nil {
+		return err
+	}
+	defer g.release()
+	if err := c.Start(); err != nil {
+		return err
+	}
+	g.started()
+	done := make(chan error, 1)
+	go func() { done <- c.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	deadline := time.Now().Add(killGrace)
+	tree := descendants(c.Process.Pid)
+	stopGroup(c.Process)
+	stopProcs(tree)
+	endGroup(c.Process, deadline)
+	endProcs(tree, deadline)
+	return ctx.Err()
 }

@@ -20,6 +20,7 @@ type fakeBoxPlane struct {
 	existing  *controlplane.BoxFacts
 	servedAt  string
 	requested []controlplane.BoxRequest
+	reads     []int
 }
 
 func (f *fakeBoxPlane) serve(t *testing.T) *httptest.Server {
@@ -50,6 +51,18 @@ func (f *fakeBoxPlane) serve(t *testing.T) *httptest.Server {
 			f.requested = append(f.requested, req)
 			_ = json.NewEncoder(w).Encode(controlplane.BoxFacts{State: controlplane.BoxRequested})
 		case r.URL.Path == "/v1/sessions/box123/box" && r.Method == http.MethodGet:
+			if len(f.reads) > 0 {
+				status := f.reads[0]
+				if len(f.reads) > 1 {
+					f.reads = f.reads[1:]
+				}
+				if status != http.StatusOK {
+					http.Error(w, "not found", status)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(controlplane.BoxFacts{State: controlplane.BoxProvisioning})
+				return
+			}
 			_ = json.NewEncoder(w).Encode(controlplane.BoxFacts{State: controlplane.BoxReady, Target: "hosted-7"})
 		default:
 			http.NotFound(w, r)
@@ -74,6 +87,39 @@ func TestBoxAddWithNoTargetMovesTheRunningSessionOntoAHostedBoxSeededFromItsLive
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestBoxAddStopsWaitingWhenItsBoxIsRemoved(t *testing.T) {
+	outsideAnySession(t)
+	f := &fakeBoxPlane{boxes: controlplane.BoxesAvailable, reads: []int{200, 404}}
+	srv := f.serve(t)
+	type result struct {
+		code int
+		text string
+	}
+	done := make(chan result, 1)
+	go func() {
+		code, out, errb := run("box", "add", "--pin", "box123", "--control", srv.URL)
+		done <- result{code, out + errb}
+	}()
+	select {
+	case r := <-done:
+		if r.code == 0 || !strings.Contains(r.text, "was removed") {
+			t.Fatalf("exit %d, want a failure that says the box was removed:\n%s", r.code, r.text)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("still waiting for a box that is gone")
+	}
+}
+
+func TestWaitForBoxOutlastsFailedReads(t *testing.T) {
+	f := &fakeBoxPlane{reads: []int{200, 404, 503, 404, 503, 503, 200}}
+	srv := f.serve(t)
+	client := &controlplane.Client{Base: srv.URL}
+	_, err := client.WaitForBox(context.Background(), "box123", 7*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "was still \"provisioning\"") {
+		t.Fatalf("err %v, want it to wait until its time limit", err)
 	}
 }
 
