@@ -695,6 +695,9 @@ func controlClient(_ *cobra.Command) *controlplane.Client {
 	}
 	c := controlplane.NewClient(url)
 	c.Account = account.Open(c).Hook()
+	// A session running here already keeps the control plane awake.
+	here, _ := session.LivePins()
+	c.WakeFirst = len(here) == 0
 	actual, _ := controlClients.LoadOrStore(url, c)
 	return actual.(*controlplane.Client)
 }
@@ -944,6 +947,7 @@ func runDaemon(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	id := sbGit.SessionIdentity(s.Branch, s.PIN)
+	_ = controlClient(cmd).EnsureAwake(context.Background())
 	refresh := func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -1012,6 +1016,9 @@ func runMonitor(cmd *cobra.Command, _ []string) error {
 	}
 
 	if once {
+		if !localOnly {
+			_ = client.EnsureAwake(context.Background())
+		}
 		frame()
 		return nil
 	}
@@ -1410,6 +1417,7 @@ func enterLockdown(ctx context.Context, cmd *cobra.Command, pin string) error {
 	client := controlClient(cmd)
 	id := strings.TrimSpace(os.Getenv("CLUB_MEMBER_ID"))
 	client.RememberMembership(pin, id, os.Getenv("CLUB_MEMBER_SECRET"))
+	_ = client.EnsureAwake(ctx)
 	err := lockdown.Enter(ctx, lockdown.Options{PIN: pin, Control: client})
 	if err == nil {
 		return nil

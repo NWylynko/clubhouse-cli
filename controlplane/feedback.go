@@ -71,6 +71,9 @@ func (d FeedbackDiagnostics) Render() string {
 }
 
 func (c *Client) SendFeedback(ctx context.Context, fb FeedbackRequest) (FeedbackResponse, error) {
+	if err := c.EnsureAwake(ctx); err != nil {
+		return FeedbackResponse{}, err
+	}
 	body, err := json.Marshal(fb)
 	if err != nil {
 		return FeedbackResponse{}, err

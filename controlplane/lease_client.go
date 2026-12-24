@@ -91,6 +91,9 @@ func (c *Client) Leases(ctx context.Context, pin string) (map[string]Lease, erro
 
 func (c *Client) leaseCall(ctx context.Context, method, path string, body any) (Lease, error) {
 	var out Lease
+	if err := c.EnsureAwake(ctx); err != nil {
+		return out, err
+	}
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)

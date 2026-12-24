@@ -2,9 +2,9 @@ package joindaemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/nwylynko/clubhouse-cli/canonical"
 	"github.com/nwylynko/clubhouse-cli/conductor"
@@ -74,10 +74,9 @@ func Create(ctx context.Context, opt CreateOptions) (*Created, error) {
 	}
 	log := logx.New("start")
 
-	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	_, herr := client.Health(hctx)
-	cancel()
-	if herr != nil {
+	if _, herr := client.Wake(ctx); errors.Is(herr, controlplane.ErrUpgradeRequired) {
+		return nil, herr
+	} else if herr != nil {
 		return nil, fmt.Errorf("control plane %s unreachable: %w", client.Base, herr)
 	}
 

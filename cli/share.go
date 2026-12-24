@@ -9,7 +9,6 @@ import (
 	"os"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/firstrun"
@@ -344,9 +343,7 @@ func shareAnswers(cmd *cobra.Command, sit share.Situation) (share.Answers, map[s
 }
 
 func boxesOff(ctx context.Context, cmd *cobra.Command) string {
-	hctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	h, err := controlClient(cmd).Health(hctx)
+	h, err := controlClient(cmd).Wake(ctx)
 	if err != nil {
 		return ""
 	}
