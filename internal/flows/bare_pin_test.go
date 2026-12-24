@@ -9,6 +9,7 @@ import (
 )
 
 func TestClubWithJustAPINJoinsThatSessionLikeClubJoin(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
 	repo := newRepo(t, map[string]string{"index.js": "console.log(1)\n"})

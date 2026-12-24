@@ -55,9 +55,10 @@ func TestDevSetupIsHiddenAndPointsAtClubDev(t *testing.T) {
 	}
 }
 
-const ctrlCInPty = `import os, pty, select, sys, time
+const ctrlCInPty = `import os, pty, select, signal, sys, time
 pid, fd = pty.fork()
 if pid == 0:
+    signal.signal(signal.SIGHUP, signal.SIG_DFL) # nohup leaves it ignored
     os.execv(sys.argv[1], sys.argv[1:-1])
 out, start, sent = b"", time.time(), False
 while time.time() - start < 40:

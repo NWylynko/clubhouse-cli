@@ -22,6 +22,7 @@ func sessionRuntime(t *testing.T, files map[string]string) string {
 }
 
 func TestASharedPythonProjectAsksForPythonWhateverTheSharersLaptopHas(t *testing.T) {
+	t.Parallel()
 	got := sessionRuntime(t, map[string]string{
 		"main.py":          "from fastapi import FastAPI\napp = FastAPI()\n",
 		"requirements.txt": "fastapi\nuvicorn\n",
@@ -32,6 +33,7 @@ func TestASharedPythonProjectAsksForPythonWhateverTheSharersLaptopHas(t *testing
 }
 
 func TestASharedProjectWithNoDevCommandAsksForNoRuntime(t *testing.T) {
+	t.Parallel()
 	got := sessionRuntime(t, map[string]string{
 		"project.godot": "[application]\nconfig/name=\"game\"\n",
 	})

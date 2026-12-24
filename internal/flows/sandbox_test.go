@@ -16,6 +16,7 @@ const unsandboxed = "your project's dev server, installs and migrations run with
 func sandboxReason() string { return "CLUB_SANDBOX=off" }
 
 func TestSetupAndDoctorSayOnceThatTheDevServerIsUnsandboxedAndTheSessionStillWorks(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
 	repo := newRepo(t, map[string]string{"index.js": "console.log(1)\n"})
@@ -54,6 +55,7 @@ func TestSetupAndDoctorSayOnceThatTheDevServerIsUnsandboxedAndTheSessionStillWor
 }
 
 func TestDoctorSaysSoWhenClubSandboxIsOff(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	m := newMachine(t, cp, "host")
 	m.env = append(m.env, "CLUB_SANDBOX=off")
@@ -66,6 +68,7 @@ func TestDoctorSaysSoWhenClubSandboxIsOff(t *testing.T) {
 }
 
 func TestAShareWithTheSandboxOffInstallsNothing(t *testing.T) {
+	t.Parallel()
 	cp := fakecontrol.Start(t)
 	m := newMachine(t, cp, "off")
 	repo := newRepo(t, map[string]string{"index.js": "console.log(1)\n"})

@@ -15,6 +15,7 @@ import (
 // output from outs and returns the matching error.
 func setupRuns(t *testing.T, name harness.Name, outs []string, errs []error) (runs [][]string, notices []string, err error) {
 	t.Helper()
+	onlyPath(t) // a failed run asks the agent on PATH if it is logged in
 	defer harness.StubVersion("2.1.352")()
 	defer harness.StubHostSandbox("", "")()
 	c := &harness.Client{Name: name, Bin: string(name), Notice: func(m string) { notices = append(notices, m) }}

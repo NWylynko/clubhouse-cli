@@ -13,6 +13,7 @@ import (
 )
 
 func TestASyncOverTheSizeLimitIsStoppedUntilForced(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cp := fakecontrol.Start(t)
 	host, ana := newMachine(t, cp, "host"), newMachine(t, cp, "ana")
