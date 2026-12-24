@@ -15,8 +15,19 @@ var secretEnv = []string{
 	"CLUB_MEMBER_SECRET", "CLUB_MIRROR_TOKEN", "CLUB_TELEMETRY_KEY",
 }
 
+// Grok also runs the hooks set up for Claude Code and Cursor unless it is told not to.
+var grokOthersHooksOff = []string{"GROK_CLAUDE_HOOKS_ENABLED=0", "GROK_CURSOR_HOOKS_ENABLED=0"}
+
 func AgentEnv(n Name, environ []string) []string {
 	drop := slices.Clone(secretEnv)
+	var set []string
+	if n == Grok {
+		set = grokOthersHooksOff
+	}
+	for _, kv := range set {
+		k, _, _ := strings.Cut(kv, "=")
+		drop = append(drop, k)
+	}
 	for other, keys := range authEnv {
 		if other != n {
 			drop = append(drop, keys...)
@@ -29,5 +40,5 @@ func AgentEnv(n Name, environ []string) []string {
 			out = append(out, kv)
 		}
 	}
-	return out
+	return append(out, set...)
 }
