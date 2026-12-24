@@ -210,6 +210,9 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 
 	log.Infof("control plane %s — connecting", client.Base)
 	health, herr := client.Wake(ctx)
+	if errors.Is(herr, controlplane.ErrUpgradeRequired) {
+		return nil, herr
+	}
 	if herr != nil {
 		return nil, fmt.Errorf("control plane %s unreachable: %w", client.Base, herr)
 	}

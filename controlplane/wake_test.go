@@ -173,3 +173,57 @@ func TestNoConnectionIsToldApartFromASlowWake(t *testing.T) {
 		t.Errorf("no connection was announced as a wake:\n%s", out)
 	}
 }
+
+func TestTwoRequestsAtOnceBothWaitForOneWake(t *testing.T) {
+	logged(t)
+	asked, wake := make(chan struct{}, 8), make(chan struct{})
+	c, got := controlPlane(t, func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-wake
+		healthy(w, r)
+	})
+	release := sync.OnceFunc(func() { close(wake) })
+	t.Cleanup(release)
+
+	ended := make(chan error, 2)
+	end := func(pin string) { ended <- c.EndSession(context.Background(), pin) }
+	go end("kx7m2p")
+	<-asked
+	go end("kx7m2q")
+	time.Sleep(300 * time.Millisecond)
+	if s := strings.Join(got(), ", "); s != "GET /healthz" {
+		t.Fatalf("sent %s while the control plane was asleep, want one GET /healthz", s)
+	}
+	release()
+	for range 2 {
+		if err := <-ended; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := strings.Join(got(), ", "); strings.Count(s, "GET /healthz") != 1 || len(got()) != 3 {
+		t.Fatalf("sent %s, want one GET /healthz and both real requests", s)
+	}
+}
+
+func TestAWakeItsCallerGaveUpOnIsTriedAgain(t *testing.T) {
+	logged(t)
+	var asked atomic.Int32
+	c, got := controlPlane(t, func(w http.ResponseWriter, r *http.Request) {
+		if asked.Add(1) == 1 {
+			<-r.Context().Done()
+			return
+		}
+		healthy(w, r)
+	})
+	short, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := c.EndSession(short, "kx7m2p"); err == nil {
+		t.Fatal("a request whose caller gave up during the wake succeeded")
+	}
+	if err := c.EndSession(context.Background(), "kx7m2p"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "GET /healthz, GET /healthz, POST /v1/sessions/kx7m2p/end"; strings.Join(got(), ", ") != want {
+		t.Fatalf("sent %q, want %s", got(), want)
+	}
+}

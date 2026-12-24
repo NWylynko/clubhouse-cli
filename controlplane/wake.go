@@ -100,10 +100,14 @@ func (c *Client) EnsureAwake(ctx context.Context) error {
 	}
 	c.wakeMu.Lock()
 	defer c.wakeMu.Unlock()
-	if c.wakeTried.Swap(true) {
+	if c.wakeTried.Load() {
 		return nil
 	}
-	if _, err := c.Wake(ctx); errors.Is(err, ErrUnavailable) {
+	_, err := c.Wake(ctx)
+	if ctx.Err() == nil {
+		c.wakeTried.Store(true)
+	}
+	if errors.Is(err, ErrUnavailable) {
 		return err
 	}
 	return nil

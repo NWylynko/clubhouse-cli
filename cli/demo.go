@@ -83,8 +83,10 @@ func demoGate(cmd *cobra.Command, pin, verb string) (bool, error) {
 	if !on {
 		return false, nil
 	}
+	client := controlClient(cmd)
+	_ = client.EnsureAwake(context.Background())
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	sess, err := controlClient(cmd).Session(ctx, pin)
+	sess, err := client.Session(ctx, pin)
 	cancel()
 	if err == nil && sess.Demo == nil {
 		return false, nil

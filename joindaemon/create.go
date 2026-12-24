@@ -2,6 +2,7 @@ package joindaemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -73,7 +74,9 @@ func Create(ctx context.Context, opt CreateOptions) (*Created, error) {
 	}
 	log := logx.New("start")
 
-	if _, herr := client.Wake(ctx); herr != nil {
+	if _, herr := client.Wake(ctx); errors.Is(herr, controlplane.ErrUpgradeRequired) {
+		return nil, herr
+	} else if herr != nil {
 		return nil, fmt.Errorf("control plane %s unreachable: %w", client.Base, herr)
 	}
 
