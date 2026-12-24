@@ -308,9 +308,18 @@ The control plane keeps, in its own database rather than the telemetry one:
   with only the class of reason (`expired`, `issuer`, `audience`, `alg`,
   `signature`, `malformed`, `missing`, `stale` or `suspended`), a token reused, a machine signed
   out, every machine signed out at once, an account suspended or deleted, and
-  every token revoked. Deleting your account removes everything above except
+  every token revoked. Deleting your account removes everything on this list,
+  the session history below included, except
   these events, which keep only an id that no longer leads to you. These never include a
-  token, an email address or a name.
+  token, an email address or a name;
+- your session history, shown only to you, on the "My sessions" page of
+  clubhouse.sh. For each session you started or joined while signed in, it holds
+  the session's PIN and permanent id, whether you started it, when you joined,
+  when it ended, and how many people joined it. It never holds anyone's name, a
+  machine name, an address or code. Each entry is deleted 90 days after its
+  session ended. "Delete my history" on that page deletes all of them at once.
+  It does not touch the records of ended sessions described above, which the
+  operator keeps whether or not anyone was signed in.
 
 If your copy of Clubhouse sends its account token when it creates a session,
 knocks to join one, or rejoins one as itself, the control plane links that
