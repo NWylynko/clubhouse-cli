@@ -75,6 +75,7 @@ Also here:
   per-job grants, releases only on `v*` tags, the `workflows-reviewed` label
   check and the gitleaks `secrets` job. **A PR that touches
   `.github/workflows/**` stays red until a maintainer applies the label.**
+- `scripts/devimage_test.go` — the dev image has the tool versions the repo uses.
 - `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion`,
   `internal/releasenotes` — the wire tripwire, the ledger parser, the release
   derivation, the release notes and their PR check. See below.
@@ -224,6 +225,26 @@ installer). To bump the git version: change `GIT_VERSION`/`GIT_SHA256` in
 `.github/workflows/bundled-git-darwin.yml`, run it (Actions → Run workflow; it
 publishes a never-latest `bundled-git-v<ver>` prerelease), then pin its
 SHA256SUMS in `fetch-bundled-git.sh`. There is no system-git fallback.
+
+### The dev image
+
+`ghcr.io/nwylynko/clubhouse-cli-dev-image` is ADM's coding image plus every tool
+the checks here need: Go, golangci-lint, gitleaks, and Node 22 in `/opt/node-22`
+(the `node` on `PATH` is ADM's own, don't replace it). In a workspace on it,
+`make test` installs no tools. It is public: never build it with a secret.
+
+- **To change it,** edit `dev-image/Dockerfile`, commit, then run
+  `docker build -t clubhouse-cli-dev-image dev-image` and
+  `dev-image/smoke-test clubhouse-cli-dev-image`. `dev-image.yml` does the same on
+  the PR and publishes nothing. After the merge it publishes the image that passed,
+  as `latest` and `sha-<commit>`, and prints its digest.
+- **A tool's version is also named where the repo uses it** (`go.mod`, the
+  Makefile, the workflows). `scripts/devimage_test.go` fails if they differ.
+- **On a new ADM release,** change `BASE` to its `adm-code` tag and digest. That
+  also brings Claude Code. Nothing rebuilds the image by itself.
+- **Which build am I in?** `cat /etc/clubhouse-cli-dev-image`. An image built on
+  this one adds a `digest=` line there with the digest its `FROM` names.
+- Releases aren't built in it.
 
 `CONTROL_URL` stamps the default control plane at link time. It is empty here on
 purpose: a clean checkout has no deployment to name, so a local build keeps its

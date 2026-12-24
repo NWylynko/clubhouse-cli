@@ -1,0 +1,72 @@
+#!/bin/sh
+# Runs this repository's checks in the dev image the way a new workspace would: as user 1000, with
+# empty volumes where a workspace has its own. It tests the commit that is checked out.
+#
+#   dev-image/smoke-test IMAGE
+set -eu
+image=$1
+cd "$(dirname "$0")/.."
+
+step() { echo "== $(date -u +%T) $*"; }
+
+step "a new workspace"
+workspace=$(docker run --detach --rm --init --user 1000:1000 \
+  --mount type=volume,dst=/home/node,volume-nocopy \
+  --mount type=volume,dst=/workspace,volume-nocopy \
+  --mount type=volume,dst=/var/lib/adm-scratch,volume-nocopy \
+  --mount type=volume,dst=/var/lib/adm-node-cache,volume-nocopy \
+  --entrypoint sleep "$image" infinity)
+trap 'docker rm --force --volumes "$workspace" >/dev/null' EXIT
+in_repo() { docker exec --workdir /workspace/clubhouse-cli "$workspace" sh -ec "$1"; }
+docker exec --user 0 "$workspace" sh -ec 'adm-init-workspace plain; chown 1000:1000 /home/node'
+git bundle create --quiet - HEAD | docker exec --interactive "$workspace" sh -ec '
+  cat > /tmp/repository.bundle
+  git -c advice.detachedHead=false clone --quiet /tmp/repository.bundle /workspace/clubhouse-cli'
+
+step "the image's own tools are the ones the checks use"
+in_repo '
+  cat /etc/clubhouse-cli-dev-image
+  test "$(GOTOOLCHAIN=local go env GOVERSION)" = "go$(sed -n "s/^go //p" go.mod)"
+  make -n lint | grep -x "golangci-lint run ./..."
+  gitleaks version
+  /opt/node-22/bin/node --version
+  claude --version'
+
+step "no private keys, and the licences are there"
+docker run --rm --interactive --user 0 --network none --entrypoint node "$image" - <<'JS'
+const { readdirSync, readFileSync } = require("node:fs");
+const key = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----\s*(?:[A-Za-z0-9+/=]{20,}\s*)+-----END/;
+const found = [];
+const visit = (folder) => {
+  for (const entry of readdirSync(`${folder}/`, { withFileTypes: true })) {
+    const path = `${folder}/${entry.name}`;
+    if (entry.isDirectory()) { if (!["/proc", "/sys", "/dev"].includes(path)) visit(path); }
+    else if (entry.isFile()) {
+      const content = readFileSync(path);
+      if (!content.includes(0) && content.includes("PRIVATE KEY-----") && key.test(content.toString("latin1"))) found.push(path);
+    }
+  }
+};
+visit("");
+if (found.length) throw new Error(`private keys in the image: ${found.join(", ")}`);
+for (const path of ["/usr/local/go/LICENSE", "/usr/share/doc/golangci-lint/LICENSE", "/usr/share/doc/gitleaks/LICENSE", "/opt/node-22/LICENSE"]) readFileSync(path);
+JS
+
+step "bundled git and Go modules"
+in_repo 'make fetch-git-all && go mod download'
+
+step "lint"
+in_repo 'make lint'
+
+step "the release matrix"
+in_repo 'make release && ./dist/club-linux-amd64 --version'
+
+step "the npm wrapper and the agent plugin"
+in_repo '
+  (PATH=/opt/node-22/bin:$PATH; cd npm; npm test; npm pack --dry-run; cd ..; node --test plugin/test/*.test.js)
+  claude plugin validate .
+  claude plugin validate ./plugin'
+
+step "build, vet and the Go tests"
+in_repo 'make gotest'
+step "passed"
