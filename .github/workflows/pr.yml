@@ -93,15 +93,26 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    # The image agents work in. "The dev image" in AGENTS.md says who updates it.
+    container: &dev-image
+      image: ghcr.io/nwylynko/clubhouse-cli-dev-image:sha-427b622d0d68@sha256:17b8268341c6c4ff8c8ab5b429cce6cbea1e4b1e1921feeb72610f66fcb2ea59
+      options: --init --sysctl net.ipv6.conf.all.disable_ipv6=0
+    defaults:
+      run:
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
+      - &as-node
+        name: GitHub starts a container as root; a workspace's user is node
+        shell: bash
+        run: |
+          cat /etc/clubhouse-cli-dev-image
+          install -d /workspace
+          chown -R node:node . /workspace /var/lib/adm-node-cache /var/lib/adm-scratch
 
       - name: golangci-lint (errcheck, govet, ineffassign, staticcheck; version pinned in the Makefile)
         run: make lint
@@ -109,6 +120,10 @@ jobs:
   go-tests:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    container: *dev-image
+    defaults:
+      run:
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
     permissions:
       contents: read
       id-token: write
@@ -120,27 +135,35 @@ jobs:
 
       - name: Fail at once if a test already failed on this code
         uses: NWylynko/deja-vu@57ee9193b2e4f3e8a36d361ea7560b70bd98ceef # v0.3.0
+        env:
+          # The checkout belongs to the runner's user, and this runs as root.
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: safe.directory
+          GIT_CONFIG_VALUE_0: "*"
         with:
           suites: go
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
+      - *as-node
+      - name: Let node run dejavu, if it was installed
+        shell: bash
+        run: if dejavu=$(command -v dejavu); then chown -R node:node "$(dirname "$dejavu")"; fi
 
       - name: Build, vet and run the tests that haven't passed on this code (CLI suite and fake-control-plane flows)
         run: make gotest
 
   package:
     runs-on: ubuntu-latest
+    container: *dev-image
+    defaults:
+      run:
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
+      - *as-node
 
       - name: Fetch bundled git (all arches)
         run: make fetch-git-all
@@ -157,22 +180,18 @@ jobs:
           ./dist/club-linux-amd64 --version
           ./dist/club-linux-amd64 --help >/dev/null
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
       - name: Test the npm wrapper and pack it
         working-directory: npm
         run: |
+          PATH=/opt/node-22/bin:$PATH
           npm test
           npm pack --dry-run
 
       - name: Test the agent plugin's hooks
-        run: node --test plugin/test/*.test.js
+        run: /opt/node-22/bin/node --test plugin/test/*.test.js
 
       - name: Validate the agent plugin and its marketplace
         run: |
-          npm install -g @anthropic-ai/claude-code
           claude plugin validate .
           claude plugin validate ./plugin
 

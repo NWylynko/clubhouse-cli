@@ -77,7 +77,8 @@ Also here:
   `.github/workflows/**` stays red until a maintainer applies the label.**
 - `scripts/dejavu_test.go` — the required `build` check fails unless the Go tests
   passed, only pull requests use Déjà vu, and main runs every Go test.
-- `scripts/devimage_test.go` — the dev image has the tool versions the repo uses.
+- `scripts/devimage_test.go` — the dev image has the tool versions the repo uses,
+  and the checks run in one build of it.
 - `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion`,
   `internal/releasenotes` — the wire tripwire, the ledger parser, the release
   derivation, the release notes and their PR check. See below.
@@ -262,6 +263,10 @@ the checks here need: Go, golangci-lint, gitleaks, and Node 22 in `/opt/node-22`
   Makefile, the workflows). `scripts/devimage_test.go` fails if they differ.
 - **When the cluster moves to a new ADM release,** change `BASE` to that release's
   `adm-code` tag and digest. That also brings Claude Code. Nothing rebuilds the image by itself.
+- **`pr.yml` and `main.yml` run in the published image, by digest,** also on a PR
+  that changes it. So a check that needs a new tool takes two PRs: first the image,
+  then the new tag and digest (the `publish` job prints them) in both workflows,
+  together with the check. Don't install tools in those jobs.
 - **Which build am I in?** `cat /etc/clubhouse-cli-dev-image`. An image built on
   this one adds a `digest=` line there with the digest its `FROM` names.
 - Releases aren't built in it.
