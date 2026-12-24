@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nwylynko/clubhouse-cli/devserver"
 	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/sessionnet"
 )
@@ -130,34 +131,41 @@ func (h *Holder) run(ctx context.Context, conn net.Conn, argv []string) error {
 		return writeMsg(conn, typ, body)
 	}
 
-	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
+	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = h.opt.WorkDir
 	cmd.Stdout = &msgWriter{write: write, typ: msgStdout}
 	cmd.Stderr = &msgWriter{write: write, typ: msgStderr}
 	stdin, err := cmd.StdinPipe()
-	if err == nil {
-		err = cmd.Start()
-	}
 	if err != nil {
 		_ = write(msgError, appendString(nil, err.Error()))
-		waitForHangup(conn, nil)
 		return err
 	}
 
 	pumped := make(chan struct{})
 	go func() {
 		defer close(pumped)
-		pumpStdin(conn, stdin, cancel)
+		pumpStdin(conn, stdin)
+		cancel()
+		_ = conn.Close()
+	}()
+	go func() {
+		if sendAlive(runCtx, write) != nil {
+			cancel()
+		}
 	}()
 
 	code := 0
-	if err := cmd.Wait(); err != nil {
+	err = devserver.RunUntil(runCtx, cmd)
+	_ = stdin.Close()
+	cancel()
+	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
 			code = ee.ExitCode()
 		} else {
 			_ = write(msgError, appendString(nil, err.Error()))
-			code = 1
+			waitForHangup(conn, pumped)
+			return err
 		}
 	}
 	if code < 0 {
@@ -173,11 +181,9 @@ func (h *Holder) run(ctx context.Context, conn net.Conn, argv []string) error {
 }
 
 func waitForHangup(conn net.Conn, pumped <-chan struct{}) {
-	_ = conn.SetReadDeadline(time.Now().Add(hangupWait))
-	if pumped != nil {
-		<-pumped
-	}
-	_, _ = io.Copy(io.Discard, conn)
+	hangup := time.AfterFunc(hangupWait, func() { _ = conn.Close() })
+	defer hangup.Stop()
+	<-pumped
 }
 
 type msgWriter struct {
@@ -195,25 +201,30 @@ func (m *msgWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func pumpStdin(conn net.Conn, stdin io.WriteCloser, cancel context.CancelFunc) {
-	defer stdin.Close() //nolint:errcheck // closing our end of a pipe on the way out
-	reading := true
+// pumpStdin returns once the client is gone. It keeps reading after the end of
+// stdin, because reading is how the box notices that.
+func pumpStdin(conn net.Conn, stdin io.WriteCloser) {
+	open, answers := true, false
 	for {
+		if answers {
+			_ = conn.SetReadDeadline(time.Now().Add(aliveGone))
+		}
 		typ, body, err := readMsg(conn)
 		if err != nil {
-			cancel()
 			return
 		}
 		switch typ {
 		case msgStdin:
-			if reading {
+			if open {
 				_, err := stdin.Write(body)
-				reading = err == nil
+				open = err == nil
 			}
 		case msgStdinEOF:
-			return
+			_ = stdin.Close()
+			open = false
+		case msgAlive:
+			answers = true
 		default:
-			cancel()
 			return
 		}
 	}

@@ -101,9 +101,31 @@ func runSessionBoxRun(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	pin := resolvePin(cmd)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigs)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	go func() {
+		select {
+		case s := <-sigs:
+			code := 128 + int(syscall.SIGTERM)
+			if s == syscall.SIGINT {
+				code = 128 + int(syscall.SIGINT)
+			}
+			cancel(exitCode{code: code})
+		case <-ctx.Done():
+		}
+	}()
+	err = runOnSessionBox(ctx, cmd, resolvePin(cmd), argv)
+	var stopped exitCode
+	if errors.As(context.Cause(ctx), &stopped) {
+		return stopped
+	}
+	return err
+}
+
+func runOnSessionBox(ctx context.Context, cmd *cobra.Command, pin string, argv []string) error {
 	client := controlClient(cmd)
 	if _, err := requireSessionBox(ctx, client, pin); err != nil {
 		return err

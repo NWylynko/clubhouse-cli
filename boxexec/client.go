@@ -8,9 +8,12 @@ import (
 	"net"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/nwylynko/clubhouse-cli/sessionnet"
 )
+
+const cancelWait = time.Second
 
 type Client struct {
 	Dialer *sessionnet.Dialer
@@ -34,54 +37,82 @@ func (c *Client) Run(ctx context.Context, argv []string, stdin io.Reader, stdout
 	if len(argv) == 0 {
 		return -1, errors.New("boxexec: empty argv")
 	}
-	conn, err := c.Dialer.Dial(ctx, Service)
+	conn, err := c.dial(ctx)
 	if err != nil {
 		return -1, err
 	}
-	defer conn.Close() //nolint:errcheck // closing a connection on the way out; nothing to act on
-	w := &connWriter{Conn: conn}
+	type result struct {
+		code int
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		code, err := attach(conn, argv, stdin, stdout, stderr)
+		done <- result{code, err}
+	}()
+	select {
+	case r := <-done:
+		_ = conn.Close()
+		return r.code, r.err
+	case <-ctx.Done():
+	}
+	closed := make(chan struct{})
+	go func() {
+		_ = conn.Close()
+		<-done
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(cancelWait):
+	}
+	return -1, ctx.Err()
+}
 
+// dial returns as soon as ctx ends; Dialer.Dial can go on waiting for an answer.
+func (c *Client) dial(ctx context.Context) (net.Conn, error) {
+	type result struct {
+		conn net.Conn
+		err  error
+	}
+	dialed := make(chan result, 1)
+	go func() {
+		conn, err := c.Dialer.Dial(ctx, Service)
+		dialed <- result{conn, err}
+	}()
+	select {
+	case r := <-dialed:
+		return r.conn, r.err
+	case <-ctx.Done():
+		go func() {
+			if r := <-dialed; r.err == nil {
+				_ = r.conn.Close()
+			}
+		}()
+		return nil, ctx.Err()
+	}
+}
+
+func attach(conn net.Conn, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	w := &connWriter{Conn: conn}
 	if err := w.writeMsg(msgRun, appendArgv(nil, argv)); err != nil {
 		return -1, err
 	}
-
 	if stdin != nil {
-		go func() {
-			buf := make([]byte, 32<<10)
-			for {
-				select {
-				case <-ctx.Done():
-					_ = w.writeMsg(msgStdinEOF, nil)
-					return
-				default:
-				}
-				n, err := stdin.Read(buf)
-				if n > 0 {
-					if werr := w.writeMsg(msgStdin, buf[:n]); werr != nil {
-						return
-					}
-				}
-				if err != nil {
-					_ = w.writeMsg(msgStdinEOF, nil)
-					return
-				}
-			}
-		}()
+		go sendStdin(w, stdin)
 	} else {
 		_ = w.writeMsg(msgStdinEOF, nil)
 	}
 
-	var exitCode int
-	var runErr error
+	attached, detach := context.WithCancel(context.Background())
+	defer detach()
+	answering := false
 	for {
 		typ, body, err := readMsg(conn)
+		if errors.Is(err, io.EOF) {
+			return 0, errors.New("boxexec: connection closed before exit status")
+		}
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				if runErr == nil {
-					runErr = errors.New("boxexec: connection closed before exit status")
-				}
-				break
-			}
 			return -1, err
 		}
 		switch typ {
@@ -93,25 +124,38 @@ func (c *Client) Run(ctx context.Context, argv []string, stdin io.Reader, stdout
 			if stderr != nil {
 				_, _ = stderr.Write(body)
 			}
+		case msgAlive:
+			if !answering {
+				answering = true
+				go func() { _ = sendAlive(attached, w.writeMsg) }()
+			}
 		case msgExit:
-			exitCode, runErr = readExit(body)
+			code, err := readExit(body)
+			if err == nil && code != 0 {
+				err = &ExitError{Code: code}
+			}
+			return code, err
 		case msgError:
 			msg, _, _ := readString(body)
-			runErr = errors.New(msg)
-		default:
-			runErr = fmt.Errorf("boxexec: unexpected message %d", typ)
-		}
-		if typ == msgExit || typ == msgError {
-			break
+			return 0, errors.New(msg)
 		}
 	}
-	if runErr != nil {
-		return exitCode, runErr
+}
+
+func sendStdin(w *connWriter, stdin io.Reader) {
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := stdin.Read(buf)
+		if n > 0 {
+			if werr := w.writeMsg(msgStdin, buf[:n]); werr != nil {
+				return
+			}
+		}
+		if err != nil {
+			_ = w.writeMsg(msgStdinEOF, nil)
+			return
+		}
 	}
-	if exitCode != 0 {
-		return exitCode, &ExitError{Code: exitCode}
-	}
-	return 0, nil
 }
 
 type ExitError struct{ Code int }

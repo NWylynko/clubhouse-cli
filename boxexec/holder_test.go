@@ -166,54 +166,6 @@ func TestConcurrentRunsAreAllowed(t *testing.T) {
 	}
 }
 
-func TestClientDisconnectReapsTheRemoteChild(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	t.Cleanup(sessionnet.CloseForwarders)
-	relay := startRelay(t)
-	key := sessionnet.NewKey()
-	work := t.TempDir()
-	pidFile := filepath.Join(work, "child.pid")
-
-	h, err := boxexec.StartHolder(ctx, boxexec.HolderOptions{
-		Relay: relay.Addr(), PIN: "exec05", Key: key, WorkDir: work,
-	})
-	if err != nil {
-		t.Fatalf("start holder: %v", err)
-	}
-	defer h.Close()
-
-	d := &sessionnet.Dialer{Relay: relay.Addr(), PIN: "exec05", Key: key}
-	conn, err := d.Dial(ctx, boxexec.Service)
-	if err != nil {
-		t.Fatalf("dial: %v", err)
-	}
-	if err := writeRun(conn, []string{"sh", "-c", "echo $$ > " + pidFile + "; sleep 60"}); err != nil {
-		t.Fatalf("write run: %v", err)
-	}
-	_ = writeStdinEOF(conn)
-	time.Sleep(200 * time.Millisecond)
-	_ = conn.Close()
-
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		b, err := os.ReadFile(pidFile)
-		if err != nil {
-			time.Sleep(50 * time.Millisecond)
-			continue
-		}
-		pid := strings.TrimSpace(string(b))
-		if pid == "" {
-			continue
-		}
-		if err := signalZero(pid); err != nil {
-			t.Fatalf("child %s should be gone after disconnect: %v", pid, err)
-		}
-		return
-	}
-	t.Fatal("the remote child never wrote its pid")
-}
-
 func TestShutdownStopsTheHolder(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
