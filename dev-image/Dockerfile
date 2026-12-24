@@ -6,7 +6,7 @@
 ARG BASE=ghcr.io/nwylynko/agentic-dev-machines/adm-code:sha-ce89482a8a35@sha256:f8b946423d3ffd7108afb89f80087bfbda39ca0a3c899df90c20641c07339e6c
 
 # scripts/devimage_test.go compares the versions here with go.mod, the Makefile and the workflows.
-FROM golang:1.26.5-bookworm AS go
+FROM golang:1.26.5-bookworm@sha256:53eeac89074db483fdf0ab3be1df32bf6e47562263d2d0d6baa7f26acb4957dd AS go
 ARG GOLANGCI_LINT_VERSION=v2.16.0
 RUN CGO_ENABLED=0 GOBIN=/out go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}" \
  && cp "$(go env GOMODCACHE)/github.com/golangci/golangci-lint/v2@${GOLANGCI_LINT_VERSION}/LICENSE" /out/LICENSE
