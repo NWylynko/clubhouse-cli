@@ -64,7 +64,7 @@ func main() {
 		fmt.Printf("consumed %s\n", file)
 	}
 	fmt.Printf("wrote the %s section of %s from %d file(s)\n", result.Version, nextversion.ChangelogPath, len(result.Removed))
-	fmt.Printf("now commit the tree and open the release PR. %s is tagged later, on its merge commit: `make next-version` printed the steps.\n", result.Version)
+	fmt.Printf("now commit the tree and test that commit. %s is tagged later, on the tested commit: `make next-version` printed the steps.\n", result.Version)
 }
 
 func fail(err error) {
