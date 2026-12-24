@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -83,7 +84,6 @@ type Relay struct {
 	connectB  map[string]*tokenBucket
 	healthB   *tokenBucket
 	known     map[string]time.Time
-	streamID  uint64
 	splices   int
 	pinSplice map[string]int
 	closed    bool
@@ -593,8 +593,7 @@ func (r *Relay) connect(client net.Conn, br *bufio.Reader, pin, service, ticket 
 		_ = client.Close()
 		return
 	}
-	r.streamID++
-	stream := fmt.Sprintf("%s-%d", pin, r.streamID)
+	stream := rand.Text()
 	ch := make(chan bufferedConn, 1)
 	r.waiting[stream] = ch
 	r.mu.Unlock()
