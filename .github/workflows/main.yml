@@ -1,0 +1,31 @@
+name: main
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  go-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Fail at once if a test already failed on this code
+        uses: NWylynko/deja-vu@65fa8b596cd35fecc52b73cecf64d943762616ce # v0.2.0
+        with:
+          suites: go
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build, vet and run the tests that haven't passed on this code (CLI suite and fake-control-plane flows)
+        run: make gotest

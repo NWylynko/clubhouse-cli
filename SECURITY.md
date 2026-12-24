@@ -32,7 +32,9 @@ holds the first four mechanically.
    `publish` (`contents: write`, the GitHub release), `release-cli` `npm`
    (`id-token: write`, npm trusted publishing) and `box-image` `publish`
    (`packages: write`, the image), plus the hand-run `bundled-git-darwin`
-   (`contents: write`, its own prerelease). Checkouts use
+   (`contents: write`, its own prerelease). Two more get `id-token: write`, only
+   to log in to Déjà vu: `go-tests` (`pr` and `main`) and `deleted-branches`
+   `report`. Checkouts use
    `persist-credentials: false`, so later steps can't read the token from
    `.git/config`.
 3. **Releases happen on `v*` tags only.** `release-cli.yml` triggers on a `v*`
@@ -60,6 +62,20 @@ holds the first four mechanically.
    out FAKE), then delete the branch. gitleaks ignores AWS's documented example
    key, so that one proves nothing. Never use a real key. Don't put a test key in
    a doc either, because this job would flag it.
+
+### Déjà vu
+
+`go-tests` leaves out the Go tests that already passed on the same code, in an
+agent's workspace or in CI (see [`AGENTS.md`](./AGENTS.md)).
+
+- **Who can record a pass:** a workspace with this repo's token, and any
+  `go-tests` run here. So anyone who can push a branch could record a false pass.
+  A pull request from a fork gets no login, and all its tests run.
+- **The login stays small:** no secret is stored in GitHub, `go-tests` never runs
+  `npm install`, and no workflow uses `pull_request_target`.
+- **`build` is the check main requires.** It passes on a pull request only if
+  `go-tests` and `package` both succeeded. The push run's job has another name.
+- **Releases don't use it.**
 
 ### What these rules don't cover
 

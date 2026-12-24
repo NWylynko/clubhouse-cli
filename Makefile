@@ -43,8 +43,8 @@ release: fetch-git-all
 
 test: gotest lint
 
-gotest:
-	$(GO) build ./... && $(GO) vet ./... && $(GO) test ./...
+gotest: fetch-git
+	$(GO) build ./... && $(GO) vet ./... && scripts/dejavu run --suite go -- $(GO) test ./...
 
 lint: fetch-git
 	$(GOLANGCI_LINT) run ./...
