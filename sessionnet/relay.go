@@ -115,7 +115,7 @@ func (r *Relay) Start(addr string) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: relayHTTPHandler(r, r.handle)}
+	srv := newRelayHTTPServer(r, r.handle)
 	r.mu.Lock()
 	r.ln = ln
 	r.srv = srv
@@ -169,14 +169,14 @@ func (r *Relay) Close() error {
 	return nil
 }
 
-func (r *Relay) handle(c net.Conn) {
+func (r *Relay) handle(c net.Conn, leaveWaiting func()) {
 	_ = c.SetReadDeadline(time.Now().Add(30 * time.Second))
-	br := bufio.NewReader(c)
-	line, err := br.ReadString('\n')
+	line, br, err := readGreeting(c)
 	if err != nil {
 		_ = c.Close()
 		return
 	}
+	leaveWaiting()
 	_ = c.SetReadDeadline(time.Time{})
 	f := strings.Fields(strings.TrimSpace(line))
 	if len(f) < 3 || f[0] != relayProto {
