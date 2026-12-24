@@ -93,6 +93,39 @@ func TestTheReleaseWorkflowRunsOnTagsAndByHandOnly(t *testing.T) {
 	}
 }
 
+// The dev image is the only thing published without a v* tag.
+func TestOnlyTheBoxAndDevImagesCanBePublishedAndTheDevImageOnlyFromMain(t *testing.T) {
+	allowed := map[string]string{"box-image.yml": "publish", "dev-image.yml": "publish"}
+	for name, wf := range workflowFiles(t) {
+		for job, block := range jobBlocks(wf) {
+			if strings.Contains(block, "packages: write") && allowed[name] != job {
+				t.Errorf("%s: job %q may not have packages: write", name, job)
+			}
+		}
+	}
+
+	wf := readRepoFile(t, ".github/workflows/dev-image.yml")
+	on, _, _ := strings.Cut(wf, "\npermissions:")
+	if !strings.Contains(on, "\n  push:\n    branches: [main]\n") || strings.Contains(on, "tags") ||
+		strings.Contains(on, "pull_request_target") || strings.Contains(on, "workflow_dispatch") {
+		t.Errorf("dev-image.yml must run on pull requests and pushes to main only:\n%s", on)
+	}
+	if strings.Contains(wf, "secrets.") {
+		t.Error("dev-image.yml must not use a secret: the image is public")
+	}
+	publish := jobBlocks(wf)["publish"]
+	if !strings.Contains(publish, "\n    if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n") {
+		t.Error("dev-image.yml publish must be gated on a push to main")
+	}
+	if strings.Contains(publish, "actions/checkout@") {
+		t.Error("dev-image.yml publish must not check out the repository")
+	}
+	images := regexp.MustCompile(`ghcr\.io/[\w./-]+`).FindAllString(publish, -1)
+	if len(images) != 1 || images[0] != "ghcr.io/nwylynko/clubhouse-cli-dev-image" {
+		t.Errorf("dev-image.yml publish may publish only the dev image, not %q", images)
+	}
+}
+
 func TestThePRWorkflowChecksTheWorkflowLabelAndScansForSecrets(t *testing.T) {
 	jobs := jobBlocks(readRepoFile(t, ".github/workflows/pr.yml"))
 	for job, want := range map[string]string{

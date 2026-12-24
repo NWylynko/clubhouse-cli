@@ -28,7 +28,8 @@ holds the first four mechanically.
    whoever controls the action's repo; a SHA can't. Dependabot
    (`.github/dependabot.yml`) opens a weekly grouped PR to bump them.
 2. **Nothing is granted by default.** Each workflow sets `permissions: {}` and
-   each job asks for what it uses. Only three jobs can write: `release-cli`
+   each job asks for what it uses. Only four jobs can write: `dev-image`
+   `publish` (`packages: write`, the image agents and CI work in), `release-cli`
    `publish` (`contents: write`, the GitHub release), `release-cli` `npm`
    (`id-token: write`, npm trusted publishing) and `box-image` `publish`
    (`packages: write`, the image), plus the hand-run `bundled-git-darwin`
@@ -42,6 +43,10 @@ holds the first four mechanically.
    every push to `main`. Nothing used that build (no workflow, script or doc
    downloads its artifact, and `pr.yml` already cross-compiles the same matrix
    on every PR), so the trigger and its `guard` job were removed.
+   **The one exception is the dev image**, which nobody installs and no release is
+   built in: `dev-image.yml` publishes `clubhouse-cli-dev-image` on a push to
+   `main`, never for a pull request. Its `publish` job uploads the file the job
+   before it tested and runs nothing from the repo.
 4. **A PR that changes `.github/workflows/**` needs the `workflows-reviewed`
    label.** The `workflows-reviewed` job in `pr.yml` fails until a maintainer
    has read the workflow diff and applied the label. Labels are read from the
