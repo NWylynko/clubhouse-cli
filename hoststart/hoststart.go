@@ -939,12 +939,12 @@ func (r *Running) cycle(ctx context.Context) error {
 			logx.New("serve").Infof("%s: no longer hold git — stopping endpoint publication", r.PIN)
 		}
 		if r.MemberID != "" {
-			_ = r.Control.Heartbeat(ctx, r.PIN, r.MemberID, controlplane.MemberUpdate{})
+			_ = r.Control.Heartbeat(ctx, r.PIN, r.MemberID, r.mainHere(ctx))
 		}
 		return nil
 	}
 	r.Outbox.SetGeneration(r.Generation())
-	r.Outbox.SetMember(controlplane.MemberUpdate{})
+	r.Outbox.SetMember(r.mainHere(ctx))
 	if r.Placement == nil || r.Placement.HoldsService(controlplane.ServiceGit) {
 		r.Outbox.SetEndpoint(controlplane.EndpointGit, controlplane.EndpointPut{
 			URL: r.GitURL, Direct: r.GitDirect, Generation: r.Generation(), Source: "host-heartbeat",
@@ -971,6 +971,17 @@ func (r *Running) cycle(ctx context.Context) error {
 		r.Placement.ApplyLost(ctx, res.Lost)
 	}
 	return nil
+}
+
+func (r *Running) mainHere(ctx context.Context) controlplane.MemberUpdate {
+	if r.Host == nil {
+		return controlplane.MemberUpdate{}
+	}
+	sha, height, err := r.Host.MainHead(ctx)
+	if err != nil {
+		return controlplane.MemberUpdate{}
+	}
+	return controlplane.MemberUpdate{MainMirrorSHA: sha, MainMirrorHeight: height}
 }
 
 func (r *Running) adoptCutoverOntoSelf(ctx context.Context) (int, bool) {

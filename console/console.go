@@ -540,6 +540,9 @@ func (m *Model) boxLine() string {
 	if box.Pending() {
 		return "  box       provisioning…"
 	}
+	if box.State == controlplane.BoxParked {
+		return "  box       " + controlplane.BoxParkedLine
+	}
 	if box.State == controlplane.BoxFailed {
 		err := strings.TrimSpace(box.Error)
 		if i := strings.Index(err, "\n"); i >= 0 {
@@ -693,6 +696,8 @@ func describe(e controlplane.Event) string {
 			line += " (" + prov + ")"
 		}
 		return line
+	case controlplane.EventBoxParked:
+		return "the session's box is parked: nobody was here"
 	case controlplane.EventBoxFailed:
 		return styleWarn.Render(withReason("the session's box could not start", e))
 	case controlplane.EventBoxBootFailed:

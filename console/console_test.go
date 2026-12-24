@@ -368,6 +368,13 @@ func TestBoxLineReportsProvisioningThenReadyThenFailed(t *testing.T) {
 	if !strings.Contains(frame(m), "failed — no space left on device") {
 		t.Fatalf("failed box not shown:\n%s", frame(m))
 	}
+
+	parked := s
+	parked.Box = &controlplane.BoxFacts{State: controlplane.BoxParked, Provider: controlplane.BoxProviderDocker}
+	send(m, console.SessionMsg(parked))
+	if out := frame(m); !strings.Contains(out, "parked") || !strings.Contains(out, "comes back") {
+		t.Fatalf("parked box not shown:\n%s", out)
+	}
 }
 
 func TestBoxReachableForGitButNotDevSaysSo(t *testing.T) {
