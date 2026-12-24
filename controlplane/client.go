@@ -805,13 +805,21 @@ func (c *Client) DestroyBox(ctx context.Context, pin string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/sessions/"+pin+"/box", nil, nil)
 }
 
+const boxGoneReads = 3
+
 func (c *Client) WaitForBox(ctx context.Context, pin string, timeout time.Duration) (BoxFacts, error) {
 	deadline := time.Now().Add(timeout)
 	var last BoxFacts
+	seen, missing := false, 0
 	for {
 		b, err := c.GetBox(ctx, pin)
+		if !errors.Is(err, ErrNoSession) {
+			missing = 0
+		} else if missing++; seen && missing == boxGoneReads {
+			return last, fmt.Errorf("the box for %s was removed before it was ready", pin)
+		}
 		if err == nil {
-			last = b
+			last, seen = b, true
 			switch b.State {
 			case BoxReady:
 				return b, nil
