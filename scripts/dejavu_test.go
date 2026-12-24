@@ -130,3 +130,30 @@ func TestDejaVuUsesOneVersionAndTheGoVersionInGoMod(t *testing.T) {
 		t.Errorf("make gotest must run %q, the command dejavu.json has", want)
 	}
 }
+
+// setup-go carries Go's own cache of test results between runs, also from main to a release tag.
+func TestOnlyPullRequestsMayReuseGosCachedTestResults(t *testing.T) {
+	runsGoTests := regexp.MustCompile(`\b(go test|make test|make gotest)\b`)
+	found := map[string]bool{}
+	for name, wf := range workflowFiles(t) {
+		if name == "pr.yml" {
+			continue
+		}
+		for job, block := range jobBlocks(wf) {
+			for _, step := range strings.Split(block, "\n      - ") {
+				if !runsGoTests.MatchString(step) {
+					continue
+				}
+				found[name] = true
+				if !strings.Contains(step+"\n", "\n          GOFLAGS: -count=1\n") {
+					t.Errorf("%s: job %q runs Go tests without `GOFLAGS: -count=1`, so Go can leave out tests it has cached", name, job)
+				}
+			}
+		}
+	}
+	for _, name := range []string{"main.yml", "box-image.yml"} {
+		if !found[name] {
+			t.Errorf("found no step in %s that runs the Go tests", name)
+		}
+	}
+}

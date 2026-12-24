@@ -76,7 +76,8 @@ Also here:
   check and the gitleaks `secrets` job. **A PR that touches
   `.github/workflows/**` stays red until a maintainer applies the label.**
 - `scripts/dejavu_test.go` — the required `build` check fails unless the Go tests
-  passed, only pull requests use Déjà vu, and main runs every Go test.
+  passed, only pull requests use Déjà vu, main runs every Go test, and no workflow
+  but `pr.yml` reuses Go's cached test results.
 - `scripts/devimage_test.go` — the dev image has the tool versions the repo uses.
 - `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion`,
   `internal/releasenotes` — the wire tripwire, the ledger parser, the release
