@@ -3,7 +3,7 @@
 #   docker build -t clubhouse-cli-dev-image dev-image
 #   dev-image/smoke-test clubhouse-cli-dev-image
 
-ARG BASE=ghcr.io/nwylynko/agentic-dev-machines/adm-code:sha-ce89482a8a35@sha256:f8b946423d3ffd7108afb89f80087bfbda39ca0a3c899df90c20641c07339e6c
+ARG BASE=ghcr.io/nwylynko/agentic-dev-machines/adm-code:sha-7dbb88c79e07@sha256:2161a051c85cc1ba8cc3e13cc9877a465dcbeb6e383253e5634759cd86dd4b76
 
 # scripts/devimage_test.go compares the versions here with go.mod, the Makefile and the workflows.
 FROM golang:1.26.5-bookworm@sha256:53eeac89074db483fdf0ab3be1df32bf6e47562263d2d0d6baa7f26acb4957dd AS go

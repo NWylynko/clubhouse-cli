@@ -240,8 +240,8 @@ the checks here need: Go, golangci-lint, gitleaks, and Node 22 in `/opt/node-22`
   as `latest` and `sha-<commit>`, and prints its digest.
 - **A tool's version is also named where the repo uses it** (`go.mod`, the
   Makefile, the workflows). `scripts/devimage_test.go` fails if they differ.
-- **On a new ADM release,** change `BASE` to its `adm-code` tag and digest. That
-  also brings Claude Code. Nothing rebuilds the image by itself.
+- **When the cluster moves to a new ADM release,** change `BASE` to that release's
+  `adm-code` tag and digest. That also brings Claude Code. Nothing rebuilds the image by itself.
 - **Which build am I in?** `cat /etc/clubhouse-cli-dev-image`. An image built on
   this one adds a `digest=` line there with the digest its `FROM` names.
 - Releases aren't built in it.
