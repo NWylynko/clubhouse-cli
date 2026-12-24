@@ -18,6 +18,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
+type boxParkedError struct{ pin string }
+
+func (e *boxParkedError) Error() string {
+	return fmt.Sprintf("session %s's box is %s", e.pin, controlplane.BoxParkedLine)
+}
+
 func requireSessionBox(ctx context.Context, client *controlplane.Client, pin string) (controlplane.BoxFacts, error) {
 	if pin == "" {
 		return controlplane.BoxFacts{}, errors.New(notInSession)
@@ -37,6 +43,8 @@ func requireSessionBox(ctx context.Context, client *controlplane.Client, pin str
 		return controlplane.BoxFacts{}, fmt.Errorf("session %s box failed: %s", pin, strings.TrimSpace(b.Error))
 	case controlplane.BoxReady, "":
 		return b, nil
+	case controlplane.BoxParked:
+		return b, &boxParkedError{pin: pin}
 	default:
 		return controlplane.BoxFacts{}, fmt.Errorf("session %s box is not ready (state %q)", pin, b.State)
 	}
@@ -144,24 +152,30 @@ func runSessionBoxRm(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 	client := controlClient(cmd)
 	box, err := requireSessionBox(ctx, client, pin)
-	if err != nil {
+	var parked *boxParkedError
+	switch {
+	case errors.As(err, &parked):
+	case err != nil:
 		return err
-	}
-	execClient, err := sessionExecClient(ctx, client, pin)
-	if err == nil {
-		if err := execClient.Shutdown(ctx); err != nil {
-			if box.Provider == controlplane.BoxProviderBYO {
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not signal the box to shut down: %v\n", err)
-			}
-		}
-	} else if box.Provider == controlplane.BoxProviderBYO {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not reach the box to shut down: %v\n", err)
+	default:
+		shutDownBox(ctx, cmd, client, pin, box)
 	}
 	if err := client.DestroyBox(ctx, pin); err != nil {
 		return fmt.Errorf("destroy the session box: %w", err)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "removed the box from session %s\n", pin)
 	return nil
+}
+
+func shutDownBox(ctx context.Context, cmd *cobra.Command, client *controlplane.Client, pin string, box controlplane.BoxFacts) {
+	execClient, err := sessionExecClient(ctx, client, pin)
+	if err == nil {
+		if err := execClient.Shutdown(ctx); err != nil && box.Provider == controlplane.BoxProviderBYO {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not signal the box to shut down: %v\n", err)
+		}
+	} else if box.Provider == controlplane.BoxProviderBYO {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not reach the box to shut down: %v\n", err)
+	}
 }
 
 func httpGet(ctx context.Context, url string) (string, error) {

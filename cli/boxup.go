@@ -83,7 +83,7 @@ func moveOntoHostedBox(ctx context.Context, out io.Writer, client *controlplane.
 	if err != nil {
 		return fmt.Errorf("read session %s: %w", pin, err)
 	}
-	if b := sess.Box; b != nil && b.State != controlplane.BoxFailed {
+	if b := sess.Box; b != nil && b.State != controlplane.BoxFailed && b.State != controlplane.BoxParked {
 		if b.Pending() {
 			return plainError(fmt.Sprintf("session %s already has a box on its way (%s) — `club services` shows when it's serving", pin, b.State))
 		}

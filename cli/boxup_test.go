@@ -20,6 +20,7 @@ type fakeBoxPlane struct {
 	existing  *controlplane.BoxFacts
 	servedAt  string
 	requested []controlplane.BoxRequest
+	removed   int
 }
 
 func (f *fakeBoxPlane) serve(t *testing.T) *httptest.Server {
@@ -51,6 +52,9 @@ func (f *fakeBoxPlane) serve(t *testing.T) *httptest.Server {
 			_ = json.NewEncoder(w).Encode(controlplane.BoxFacts{State: controlplane.BoxRequested})
 		case r.URL.Path == "/v1/sessions/box123/box" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(controlplane.BoxFacts{State: controlplane.BoxReady, Target: "hosted-7"})
+		case r.URL.Path == "/v1/sessions/box123/box" && r.Method == http.MethodDelete:
+			f.removed++
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
 		}
@@ -159,5 +163,31 @@ func TestThenBoxRefusesToAlsoStartOnABox(t *testing.T) {
 	code, out, errb := run("--then-box", "--box", "--control", "http://127.0.0.1:1", "--interactive=false")
 	if code == 0 || !strings.Contains(out+errb, "--then-box starts on this machine") {
 		t.Fatalf("exit %d: %s%s", code, out, errb)
+	}
+}
+
+func TestBoxAddStartsAParkedBoxAgain(t *testing.T) {
+	outsideAnySession(t)
+	f := &fakeBoxPlane{boxes: controlplane.BoxesAvailable, existing: &controlplane.BoxFacts{State: controlplane.BoxParked}}
+	srv := f.serve(t)
+	code, out, errb := run("box", "add", "--pin", "box123", "--control", srv.URL)
+	if code != 0 || len(f.requested) != 1 {
+		t.Fatalf("exit %d, requests %+v:\n%s%s", code, f.requested, out, errb)
+	}
+}
+
+func TestAParkedBoxCanBeRemovedAndSaysWhyItCannotRunCommands(t *testing.T) {
+	outsideAnySession(t)
+	f := &fakeBoxPlane{boxes: controlplane.BoxesAvailable, existing: &controlplane.BoxFacts{
+		State: controlplane.BoxParked, Provider: controlplane.BoxProviderCloudflare,
+	}}
+	srv := f.serve(t)
+	code, out, errb := run("box", "run", "--pin", "box123", "--control", srv.URL, "ls")
+	if code == 0 || !strings.Contains(out+errb, "parked") || !strings.Contains(out+errb, "comes back") {
+		t.Errorf("box run: exit %d, want it to say the box is parked:\n%s%s", code, out, errb)
+	}
+	code, out, errb = run("box", "rm", "--yes", "--pin", "box123", "--control", srv.URL)
+	if code != 0 || f.removed != 1 {
+		t.Fatalf("box rm: exit %d, removed %d times:\n%s%s", code, f.removed, out, errb)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
@@ -260,6 +261,20 @@ func (h *Host) MergeBase(ctx context.Context, branch string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
+}
+
+func (h *Host) MainHead(ctx context.Context) (sha string, height int, err error) {
+	c := &sbGit.Cmd{Dir: h.Bare}
+	if sha, err = c.Output(ctx, "rev-parse", "--verify", "refs/heads/main"); err != nil {
+		return "", 0, err
+	}
+	sha = strings.TrimSpace(sha)
+	count, err := c.Output(ctx, "rev-list", "--count", sha)
+	if err != nil {
+		return "", 0, err
+	}
+	height, err = strconv.Atoi(strings.TrimSpace(count))
+	return sha, height, err
 }
 
 func (h *Host) SyncWorkToMain(ctx context.Context) error {
