@@ -46,22 +46,38 @@ func TestTheRequiredBuildCheckFailsUnlessTheGoTestsAndThePackagingPassed(t *test
 	}
 }
 
-func TestTheGoTestsRunTheSameWayOnAPullRequestAndOnMain(t *testing.T) {
-	pr := jobBlocks(readRepoFile(t, ".github/workflows/pr.yml"))["go-tests"]
-	main := jobBlocks(readRepoFile(t, ".github/workflows/main.yml"))["go-tests"]
-	if onlyOnPRs := "    if: github.event_name == 'pull_request'\n"; strings.TrimSpace(strings.Replace(pr, onlyOnPRs, "", 1)) != strings.TrimSpace(main) {
-		t.Errorf("the go-tests jobs of pr.yml and main.yml differ:\n%s\n---\n%s", pr, main)
+func TestOnlyPullRequestsUseDejaVuAndMainRunsEveryGoTest(t *testing.T) {
+	workflows := workflowFiles(t)
+	for name, wf := range workflows {
+		if name == "pr.yml" || name == "deleted-branches.yml" {
+			continue
+		}
+		if strings.Contains(strings.ToLower(wf), "nwylynko/deja-vu") {
+			t.Errorf("%s uses Déjà vu's action, but only pull requests may leave out tests", name)
+		}
+		if name == "release-cli.yml" { // npm trusted publishing
+			wf = strings.Replace(wf, jobBlocks(wf)["npm"], "", 1)
+		}
+		if strings.Contains(wf, "id-token") || strings.Contains(wf, "write-all") {
+			t.Errorf("%s can log in to Déjà vu, but only pull requests may leave out tests", name)
+		}
+	}
+	// The empty token keeps every test running even if the job's image has the dejavu command and a token.
+	for _, want := range []string{"run: make gotest\n", "DEJAVU_TOKEN: \"\"\n"} {
+		if main := jobBlocks(workflows["main.yml"])["go-tests"]; !strings.Contains(main+"\n", want) {
+			t.Errorf("main.yml job \"go-tests\" must contain %q, so that main runs every Go test", want)
+		}
 	}
 	for _, want := range []string{"ref: ${{ github.event.pull_request.head.sha || github.sha }}", "run: make gotest"} {
-		if !strings.Contains(pr, want) {
-			t.Errorf("job \"go-tests\" no longer contains %q", want)
+		if !strings.Contains(jobBlocks(workflows["pr.yml"])["go-tests"], want) {
+			t.Errorf("pr.yml job \"go-tests\" no longer contains %q", want)
 		}
 	}
 }
 
 func TestOnlyJobsThatTalkToDejaVuCanLogInToItAndReleasesNeverDo(t *testing.T) {
 	allowed := map[string]bool{
-		"pr.yml go-tests": true, "main.yml go-tests": true, "deleted-branches.yml report": true,
+		"pr.yml go-tests": true, "deleted-branches.yml report": true,
 		"release-cli.yml npm": true, // npm trusted publishing
 	}
 	for name, wf := range workflowFiles(t) {

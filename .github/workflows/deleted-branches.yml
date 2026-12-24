@@ -12,4 +12,4 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: NWylynko/deja-vu/deleted-branch@65fa8b596cd35fecc52b73cecf64d943762616ce # v0.2.0
+      - uses: NWylynko/deja-vu/deleted-branch@57ee9193b2e4f3e8a36d361ea7560b70bd98ceef # v0.3.0

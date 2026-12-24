@@ -119,7 +119,7 @@ jobs:
           persist-credentials: false
 
       - name: Fail at once if a test already failed on this code
-        uses: NWylynko/deja-vu@65fa8b596cd35fecc52b73cecf64d943762616ce # v0.2.0
+        uses: NWylynko/deja-vu@57ee9193b2e4f3e8a36d361ea7560b70bd98ceef # v0.3.0
         with:
           suites: go
 
