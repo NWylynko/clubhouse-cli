@@ -28,6 +28,26 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.20.0
+
+### Improved
+
+- When Codex builds the first version of a project, everyone in the session now sees each command and file edit as it happens, as they already did with Claude Code and Grok. Before, they saw one line that didn't change until it finished. This needs Codex 0.139.0 or newer.
+- `club dev-setup` is gone, and running it now tells you to use `club dev`, which installs and starts your branch's dev server for you instead of printing the commands.
+- When club runs Grok to merge, fix or set up a project, Grok no longer runs the hooks you set up for Claude Code or Cursor. Hooks in `~/.grok/hooks` still run, because Grok has no way to skip them for one run.
+
+### Fixed
+
+- `club box add` now stops within a few seconds and says so when its box is removed while it is still starting. Before, it kept waiting for up to 10 minutes.
+- Ctrl-C now ends `club box run` straight away and stops the command on the box, along with everything it started, such as a dev server behind `npm run dev`. The command also stops if your laptop closes or loses its connection for about a minute. The box needs this version of `club` too: on an older box, some of it can keep running.
+- On a Mac with `TMPDIR` set to a folder of your own, project commands that club runs in the sandbox can use macOS's own temp folder again. Before, tools that ignore `TMPDIR`, such as `mktemp`, failed with "Operation not permitted".
+- With telemetry on, `club` is less likely to lose the last things it recorded when it stops just as the telemetry service turns a request away. It now tries once more before giving up.
+- `club` now waits up to 30 seconds when Clubhouse has been idle and is still waking up, and tells you that is what it is waiting for. Before, commands like `club`, `club end`, `club resume` and rejoining a session could fail after about 10 seconds, sometimes blaming your internet connection.
+
+### Additive — an already-installed client is unaffected
+
+- An old client keeps working: a box now sends a small "still here" message while a `club box run` command runs, which an old client skips, and it only expects answers from a client that has sent one.
+
 ## v1.19.2
 
 ### Improved
