@@ -263,7 +263,11 @@ the checks here need: Go, golangci-lint, gitleaks, and Node 22 in `/opt/node-22`
 - **A tool's version is also named where the repo uses it** (`go.mod`, the
   Makefile, the workflows). `scripts/devimage_test.go` fails if they differ.
 - **When the cluster moves to a new ADM release,** change `BASE` to that release's
-  `adm-code` tag and digest. That also brings Claude Code. Nothing rebuilds the image by itself.
+  `adm-code` tag and digest, in a PR of its own. That brings Debian's and Chromium's
+  updates and Claude Code. The manager bot (clubhouse-dev) has it done after each
+  `adm update`, then moves the services repo's image, which builds on this one.
+  Nothing rebuilds the image by itself: `dev-image-age.yml` checks daily and fails
+  once the ADM release is 10 days old.
 - **Which build am I in?** `cat /etc/clubhouse-cli-dev-image`. An image built on
   this one adds a `digest=` line there with the digest its `FROM` names.
 - Releases aren't built in it.

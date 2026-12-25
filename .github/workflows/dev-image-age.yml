@@ -1,0 +1,27 @@
+name: dev-image-age
+
+# Fails when dev-image/ is built on an ADM release that is 10 or more days old, as ADM itself warns.
+# "The dev image" in AGENTS.md says who then moves it. It only reads.
+on:
+  schedule:
+    - cron: "30 13 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/dev-image-age.yml
+
+permissions: {}
+
+jobs:
+  age:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check-dev-image-age.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
