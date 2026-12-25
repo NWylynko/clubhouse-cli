@@ -1,6 +1,9 @@
 package scripts_test
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -51,6 +54,38 @@ func TestTheDevImagesBasesArePinnedByDigest(t *testing.T) {
 		if base != "${BASE}" && !regexp.MustCompile(`@sha256:[0-9a-f]{64}$`).MatchString(base) {
 			t.Errorf("dev-image/Dockerfile: pin %s by digest", base)
 		}
+	}
+}
+
+func TestTheDevImageAgeCheckFailsFromTenDaysOrWhenTheAgeIsUnknown(t *testing.T) {
+	requireSh(t)
+	release := matches(readRepoFile(t, "dev-image/Dockerfile"), `(?m)^ARG BASE=\S+/adm-code:(sha-[0-9a-f]+)@`)
+	if len(release) != 1 {
+		t.Fatalf("no ADM release in BASE: %q", release)
+	}
+	for _, c := range []struct {
+		name, gh string
+		passes   bool
+	}{
+		{"new", "echo 0", true},
+		{"nine days", "echo 9", true},
+		{"ten days", "echo 10", false},
+		{"no such release", "exit 1", false},
+		{"no answer", "true", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bin := t.TempDir()
+			stub := "#!/bin/sh\ncase \"$2\" in */agentic-dev-machines/releases/tags/" + release[0] + ") " + c.gh + " ;; *) echo \"asked for $2\" >&2; exit 1 ;; esac\n"
+			if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("bash", filepath.Join(repoRoot(t), "scripts", "check-dev-image-age.sh"))
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != c.passes {
+				t.Errorf("passed: %v, want %v\n%s", err == nil, c.passes, out)
+			}
+		})
 	}
 }
 
