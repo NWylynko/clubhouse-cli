@@ -28,6 +28,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.19.2
+
+### Improved
+
+- If you're signed in, clubhouse.sh now keeps a history of the sessions you start or join, for 90 days after each one ends. It's shown only to you, on the "My sessions" page, where you can delete it.
+
 ## v1.19.1
 
 ### Improved
