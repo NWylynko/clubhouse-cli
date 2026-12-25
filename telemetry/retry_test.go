@@ -19,6 +19,8 @@ type ingest struct {
 	status  atomic.Int32
 	attempt atomic.Int32
 	srv     *httptest.Server
+
+	beforeRefusing func()
 }
 
 func newIngest(t *testing.T) *ingest {
@@ -34,6 +36,9 @@ func newIngest(t *testing.T) *ingest {
 			return
 		}
 		if in.refuse.Load() != 0 {
+			if in.beforeRefusing != nil {
+				in.beforeRefusing()
+			}
 			w.WriteHeader(int(in.status.Load()))
 			return
 		}
@@ -249,5 +254,53 @@ func TestCloseDeliversWhatIsQueuedWhenTheIngestIsUp(t *testing.T) {
 	em.Close()
 	if got := in.names(); !equal(got, []string{"a", "b"}) {
 		t.Fatalf("ingest received %v by Close, want [a b]", got)
+	}
+}
+
+func TestCloseTriesOnceMoreWhenItInterruptsARefusedAttempt(t *testing.T) {
+	in := newIngest(t)
+	in.refuse.Store(1)
+	refusing := make(chan struct{})
+	in.beforeRefusing = func() { <-refusing }
+	em := retryingEmitter(in, 100)
+	em.Emit("a", Event{})
+	in.waitAttempts(1)
+	em.Emit("b", Event{})
+
+	done := make(chan struct{})
+	go func() { em.Close(); close(done) }()
+	<-em.stop
+	in.refuse.Store(0)
+	close(refusing)
+	<-done
+
+	if got := in.names(); !equal(got, []string{"a", "b"}) {
+		t.Fatalf("ingest received %v by Close, want [a b]", got)
+	}
+	if d := em.Dropped(); d != 0 {
+		t.Fatalf("Dropped() = %d after Close delivered everything, want 0", d)
+	}
+}
+
+func TestCloseDoesNotTryAHungIngestAgain(t *testing.T) {
+	in := newIngest(t)
+	in.refuse.Store(1)
+	hung := make(chan struct{})
+	in.beforeRefusing = func() { <-hung }
+	defer close(hung)
+	em := New(Config{
+		URL: in.srv.URL, Service: "test", Timeout: time.Second,
+		RetryMin: 5 * time.Millisecond, RetryMax: 20 * time.Millisecond,
+	})
+	em.Emit("a", Event{})
+	in.waitAttempts(1)
+	em.Emit("b", Event{})
+	em.Close()
+
+	if n := in.attempt.Load(); n != 1 {
+		t.Fatalf("Close made %d attempts at a hung ingest, want only the one already under way", n)
+	}
+	if d := em.Dropped(); d != 2 {
+		t.Fatalf("Dropped() = %d after closing with the ingest hung, want 2", d)
 	}
 }

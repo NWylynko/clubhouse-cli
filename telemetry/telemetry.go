@@ -251,7 +251,8 @@ func (e *Emitter) deliver() {
 	for {
 		batch := e.take()
 		if len(batch) > 0 {
-			ok, retry, why := e.send(batch)
+			lastTry := e.isClosed()
+			ok, retry, timedOut, why := e.send(batch)
 			switch {
 			case ok:
 				if failures > 0 {
@@ -260,7 +261,7 @@ func (e *Emitter) deliver() {
 				failures = 0
 			case !retry:
 				e.discard(batch, why)
-			case e.isClosed():
+			case lastTry || timedOut && e.isClosed():
 				e.abandon(batch, why)
 				return
 			default:
@@ -359,16 +360,16 @@ func (e *Emitter) abandon(batch []Envelope, why string) {
 	e.log.Warnf("stopping with the ingest refusing (%s) — %d envelope(s) undelivered", why, len(batch)+left)
 }
 
-func (e *Emitter) send(batch []Envelope) (ok, retry bool, why string) {
+func (e *Emitter) send(batch []Envelope) (ok, retry, timedOut bool, why string) {
 	body, err := json.Marshal(batch)
 	if err != nil {
-		return false, false, "encoding failed: " + err.Error()
+		return false, false, false, "encoding failed: " + err.Error()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), e.cfg.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.cfg.URL, bytes.NewReader(body))
 	if err != nil {
-		return false, false, "building the request failed: " + err.Error()
+		return false, false, false, "building the request failed: " + err.Error()
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if e.cfg.Key != "" {
@@ -379,14 +380,14 @@ func (e *Emitter) send(batch []Envelope) (ok, retry bool, why string) {
 	}
 	resp, err := e.http.Do(req)
 	if err != nil {
-		return false, true, err.Error()
+		return false, true, errors.Is(err, context.DeadlineExceeded), err.Error()
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode >= 300 {
-		return false, retryable(resp.StatusCode), resp.Status
+		return false, retryable(resp.StatusCode), false, resp.Status
 	}
-	return true, false, ""
+	return true, false, false, ""
 }
 
 func retryable(status int) bool {
