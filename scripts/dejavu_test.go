@@ -63,7 +63,8 @@ func TestOnlyPullRequestsUseDejaVuAndMainRunsEveryGoTest(t *testing.T) {
 		}
 	}
 	// The empty token keeps every test running even if the job's image has the dejavu command and a token.
-	for _, want := range []string{"run: make gotest\n", "DEJAVU_TOKEN: \"\"\n"} {
+	// -count=1 does the same for Go's own cache of test results, which setup-go carries between runs.
+	for _, want := range []string{"run: make gotest\n", "DEJAVU_TOKEN: \"\"\n", "GOFLAGS: -count=1\n"} {
 		if main := jobBlocks(workflows["main.yml"])["go-tests"]; !strings.Contains(main+"\n", want) {
 			t.Errorf("main.yml job \"go-tests\" must contain %q, so that main runs every Go test", want)
 		}

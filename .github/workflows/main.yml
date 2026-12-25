@@ -24,3 +24,4 @@ jobs:
         run: make gotest
         env:
           DEJAVU_TOKEN: ""
+          GOFLAGS: -count=1
