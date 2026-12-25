@@ -88,3 +88,25 @@ func TestTheDevImageAgeCheckFailsFromTenDaysOrWhenTheAgeIsUnknown(t *testing.T) 
 		})
 	}
 }
+
+func TestTheChecksRunInOneBuildOfTheDevImageAndInstallNoTools(t *testing.T) {
+	pinned := `ghcr\.io/nwylynko/clubhouse-cli-dev-image:(sha-[0-9a-f]{12}@sha256:[0-9a-f]{64})\n`
+	workflows := workflowFiles(t)
+	builds := matches(workflows["pr.yml"]+workflows["main.yml"], pinned)
+	if len(builds) != 1 || len(matches(workflows["main.yml"], pinned)) != 1 {
+		t.Errorf("pr.yml and main.yml must name the same build of the dev image, by tag and digest: %q", builds)
+	}
+	for _, c := range []struct{ workflow, job string }{
+		{"pr.yml", "lint"}, {"pr.yml", "go-tests"}, {"pr.yml", "package"}, {"main.yml", "go-tests"},
+	} {
+		job := jobBlocks(workflows[c.workflow])[c.job]
+		if !strings.Contains(job, "\n    container:") {
+			t.Errorf("%s job %q must run in the dev image", c.workflow, c.job)
+		}
+		for _, installs := range []string{"actions/setup-", "npm install", "apt-get", "go install"} {
+			if strings.Contains(job, installs) {
+				t.Errorf("%s job %q installs a tool (%s): put it in dev-image/Dockerfile", c.workflow, c.job, installs)
+			}
+		}
+	}
+}

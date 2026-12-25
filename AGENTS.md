@@ -78,7 +78,8 @@ Also here:
 - `scripts/dejavu_test.go` — the required `build` check fails unless the Go tests
   passed, only pull requests use Déjà vu, main runs every Go test, and no workflow
   but `pr.yml` reuses Go's cached test results.
-- `scripts/devimage_test.go` — the dev image has the tool versions the repo uses.
+- `scripts/devimage_test.go` — the dev image has the tool versions the repo uses,
+  and the checks run in one build of it.
 - `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion`,
   `internal/releasenotes` — the wire tripwire, the ledger parser, the release
   derivation, the release notes and their PR check. See below.
@@ -268,6 +269,10 @@ the checks here need: Go, golangci-lint, gitleaks, and Node 22 in `/opt/node-22`
   `adm update`, then moves the services repo's image, which builds on this one.
   Nothing rebuilds the image by itself: `dev-image-age.yml` checks daily and fails
   once the ADM release is 10 days old.
+- **`pr.yml` and `main.yml` run in the published image, by digest,** also on a PR
+  that changes it. So a check that needs a new tool takes two PRs: first the image,
+  then the new tag and digest (the `publish` job prints them) in both workflows,
+  together with the check. Don't install tools in those jobs.
 - **Which build am I in?** `cat /etc/clubhouse-cli-dev-image`. An image built on
   this one adds a `digest=` line there with the digest its `FROM` names.
 - Releases aren't built in it.
