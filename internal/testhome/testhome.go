@@ -10,8 +10,9 @@ import (
 	"time"
 )
 
-// Main runs a package's tests under a throwaway CLUB_HOME and fails the run if
-// the real ~/.club/sessions changed while they ran. Call it from TestMain.
+// Main runs a package's tests under a throwaway CLUB_HOME. It fails the run if
+// the real ~/.club/sessions changed while they ran, or if a test tried to
+// contact the live site. Call it from TestMain.
 func Main(m *testing.M) {
 	os.Exit(Run(m))
 }
@@ -39,8 +40,24 @@ func Run(m *testing.M) int {
 		}
 	}
 
+	guard, err := startLiveSiteGuard()
+	if err == nil {
+		err = guard.setenv()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "testhome:", err)
+		return 1
+	}
+
 	code := m.Run()
 
+	if refused := guard.stop(); refused != "" {
+		fmt.Fprintf(os.Stderr, "\ntesthome: these tests tried to contact the live site, and were refused:\n%s\n"+
+			"Point the test at a local server instead, for example by setting update.SiteURL.\n", refused)
+		if code == 0 {
+			code = 1
+		}
+	}
 	if after := snapshot(real); after != before {
 		fmt.Fprintf(os.Stderr, "\ntesthome: the real %s changed while these tests ran:\n  before: %s\n  after:  %s\n"+
 			"A test (here, or in a package running at the same time) resolved CLUB_HOME to the real home.\n"+
