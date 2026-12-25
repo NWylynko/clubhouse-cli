@@ -66,6 +66,9 @@ func isReleasedVersion(v string) bool {
 }
 
 func Check(ctx context.Context, current string) string {
+	if !isReleasedVersion(current) {
+		return ""
+	}
 	latest, err := Latest(ctx)
 	if err != nil {
 		log.Debugf("version check: %v", err)
