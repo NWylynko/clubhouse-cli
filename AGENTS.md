@@ -76,7 +76,8 @@ Also here:
   check and the gitleaks `secrets` job. **A PR that touches
   `.github/workflows/**` stays red until a maintainer applies the label.**
 - `scripts/dejavu_test.go` — the required `build` check fails unless the Go tests
-  passed, only pull requests use Déjà vu, and main runs every Go test.
+  passed, only pull requests use Déjà vu, main runs every Go test, and no workflow
+  but `pr.yml` reuses Go's cached test results.
 - `scripts/devimage_test.go` — the dev image has the tool versions the repo uses,
   and the checks run in one build of it.
 - `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion`,
@@ -85,8 +86,8 @@ Also here:
 
 `make test` runs all of it (`go test ./...`) and then `make lint`. PR CI runs the
 tests (`make gotest`) and the lint (`make lint`) as separate jobs, and `main.yml`
-runs every test on main after each merge, without Déjà vu. A push without a PR
-runs no Go tests.
+runs every test on main after each merge, without Déjà vu or Go's cached test
+results. A push without a PR runs no Go tests.
 
 **Tests that passed on a commit aren't run again on it.** `make gotest` goes
 through `scripts/dejavu` ([Déjà vu](https://github.com/NWylynko/deja-vu)):
@@ -99,7 +100,8 @@ through `scripts/dejavu` ([Déjà vu](https://github.com/NWylynko/deja-vu)):
   isn't to blame, use GitHub's "Re-run jobs", or here
   `scripts/dejavu run --suite go --rerun -- go test ./...`. An empty commit
   doesn't help.
-- **For a release, skip nothing:** run it without `DEJAVU_TOKEN`.
+- **For a release, skip nothing:** run it without `DEJAVU_TOKEN` and with
+  `GOFLAGS=-count=1`, or Go reuses its own cached results (`(cached)` in the output).
 - **Change together:** the Go version in `go.mod` and `dejavu.json`, and the
   deja-vu commit in the workflows and `scripts/dejavu`.
   `scripts/dejavu_test.go` checks both.

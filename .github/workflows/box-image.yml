@@ -36,6 +36,8 @@ jobs:
         run: make fetch-git
       - name: Build, vet and run the public guards
         run: make test
+        env:
+          GOFLAGS: -count=1
 
   publish:
     needs: check

@@ -81,7 +81,8 @@ same code, in an agent's workspace or in CI (see [`AGENTS.md`](./AGENTS.md)).
   `go-tests` and `package` both succeeded. The push run's job has another name.
 - **Main runs every Go test.** `main.yml` doesn't use the action, can't log in, and
   sets `DEJAVU_TOKEN` to empty, so nothing is left out even if its image ever has
-  the `dejavu` command.
+  the `dejavu` command. `GOFLAGS: -count=1` keeps Go from reusing its own cached
+  test results, which `setup-go` carries from one run to the next.
 - **Releases don't use it.**
 
 ### What these rules don't cover

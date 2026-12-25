@@ -63,7 +63,8 @@ func TestOnlyPullRequestsUseDejaVuAndMainRunsEveryGoTest(t *testing.T) {
 		}
 	}
 	// The empty token keeps every test running even if the job's image has the dejavu command and a token.
-	for _, want := range []string{"run: make gotest\n", "DEJAVU_TOKEN: \"\"\n"} {
+	// -count=1 does the same for Go's own cache of test results, which setup-go carries between runs.
+	for _, want := range []string{"run: make gotest\n", "DEJAVU_TOKEN: \"\"\n", "GOFLAGS: -count=1\n"} {
 		if main := jobBlocks(workflows["main.yml"])["go-tests"]; !strings.Contains(main+"\n", want) {
 			t.Errorf("main.yml job \"go-tests\" must contain %q, so that main runs every Go test", want)
 		}
@@ -128,5 +129,32 @@ func TestDejaVuUsesOneVersionAndTheGoVersionInGoMod(t *testing.T) {
 	}
 	if want := "scripts/dejavu run --suite go -- $(GO) " + strings.Join(suite.Command[1:], " "); !strings.Contains(readRepoFile(t, "Makefile"), want) {
 		t.Errorf("make gotest must run %q, the command dejavu.json has", want)
+	}
+}
+
+// setup-go carries Go's own cache of test results between runs, also from main to a release tag.
+func TestOnlyPullRequestsMayReuseGosCachedTestResults(t *testing.T) {
+	runsGoTests := regexp.MustCompile(`\b(go test|make test|make gotest)\b`)
+	found := map[string]bool{}
+	for name, wf := range workflowFiles(t) {
+		if name == "pr.yml" {
+			continue
+		}
+		for job, block := range jobBlocks(wf) {
+			for _, step := range strings.Split(block, "\n      - ") {
+				if !runsGoTests.MatchString(step) {
+					continue
+				}
+				found[name] = true
+				if !strings.Contains(step+"\n", "\n          GOFLAGS: -count=1\n") {
+					t.Errorf("%s: job %q runs Go tests without `GOFLAGS: -count=1`, so Go can leave out tests it has cached", name, job)
+				}
+			}
+		}
+	}
+	for _, name := range []string{"main.yml", "box-image.yml"} {
+		if !found[name] {
+			t.Errorf("found no step in %s that runs the Go tests", name)
+		}
 	}
 }
