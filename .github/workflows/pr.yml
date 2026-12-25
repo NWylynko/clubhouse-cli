@@ -134,7 +134,7 @@ jobs:
           persist-credentials: false
 
       - name: Fail at once if a test already failed on this code
-        uses: NWylynko/deja-vu@57ee9193b2e4f3e8a36d361ea7560b70bd98ceef # v0.3.0
+        uses: NWylynko/deja-vu@5d6b917ccfd33ef75bc1789414b4690fd23238fd # v0.4.0
         env:
           # The checkout belongs to the runner's user, and this runs as root.
           GIT_CONFIG_COUNT: "1"
