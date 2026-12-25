@@ -204,6 +204,15 @@ func NewRootCmd() *cobra.Command {
 		},
 	}
 
+	devSetupCmd := &cobra.Command{
+		Use:                "dev-setup",
+		Hidden:             true,
+		DisableFlagParsing: true,
+		RunE: func(*cobra.Command, []string) error {
+			return errors.New("`club dev-setup` was removed. Use `club dev`: it installs and starts your branch's dev server in the sandbox, and prints its URL.")
+		},
+	}
+
 	conductorCmd := &cobra.Command{
 		Use:    "conductor",
 		Short:  "Run the conductor fleet against the session's git (internal)",
@@ -285,7 +294,7 @@ func NewRootCmd() *cobra.Command {
 		RunE:  runUpdate,
 	}
 
-	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newBriefCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevCmd(), newDevSetupCmd(), newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd(), newResumeCmd(), newDemoCmd(), newShareCmd(), newDoctorCmd())
+	root.AddCommand(hostCmd, join, syncCmd, push, pull, repoint, runCmd, conductorCmd, daemon, elect, take, handOff, services, newStatusCmd(), newBriefCmd(), newMembersCmd(), newAccessCmd(), newTelemetryCmd(), newReportCmd(), newFeedbackCmd(), mon, newBoxCmd(), newOpenCmd(), newExportCmd(), newHarnessVerbCmd(harness.Claude), newHarnessVerbCmd(harness.Codex), newSiteCmd(), newDevCmd(), devSetupCmd, newStacksCmd(), updateCmd, newLoginCmd(), newLogoutCmd(), newWhoAmICmd(), newAuthCmd(), newLeaveCmd(), newEndCmd(), newResumeCmd(), newDemoCmd(), newShareCmd(), newDoctorCmd())
 	return root
 }
 

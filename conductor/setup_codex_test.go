@@ -30,7 +30,7 @@ while [ "$#" -gt 0 ]; do
         'approval_policy="never"') approvals=1 ;;
       esac
       shift 2 ;;
-    --skip-git-repo-check) shift ;;
+    --json|--skip-git-repo-check) shift ;;
     --*) echo "error: unexpected argument '$1' found" >&2; exit 2 ;;
     *) prompt="$1"; shift ;;
   esac

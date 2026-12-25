@@ -1,0 +1,37 @@
+name: main
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  go-tests:
+    runs-on: ubuntu-latest
+    # The image agents work in. "The dev image" in AGENTS.md says who updates it.
+    container:
+      image: ghcr.io/nwylynko/clubhouse-cli-dev-image:sha-d01c3bb789a0@sha256:692cefb06e965b227ac95d8cecbb778309fb165919c681561a6db5715869229f
+      options: --init --sysctl net.ipv6.conf.all.disable_ipv6=0
+    defaults:
+      run:
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: GitHub starts a container as root; a workspace's user is node
+        shell: bash
+        run: |
+          cat /etc/clubhouse-cli-dev-image
+          install -d /workspace
+          chown -R node:node . /workspace /var/lib/adm-node-cache /var/lib/adm-scratch
+
+      - name: Build, vet and run every test (CLI suite and fake-control-plane flows)
+        run: make gotest
+        env:
+          DEJAVU_TOKEN: ""
+          GOFLAGS: -count=1

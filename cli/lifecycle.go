@@ -88,6 +88,9 @@ func runEnd(cmd *cobra.Command, _ []string) error {
 			return nil
 		}
 	}
+	if err := controlClient(cmd).EnsureAwake(cmd.Context()); err != nil {
+		return fmt.Errorf("end %s: %w", pin, err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	err = controlClient(cmd).EndSession(ctx, pin)

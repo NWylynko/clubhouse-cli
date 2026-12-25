@@ -1,0 +1,5 @@
+{
+  "suites": {
+    "go": { "command": ["go", "test", "./..."], "language": "go@1.26.12" }
+  }
+}

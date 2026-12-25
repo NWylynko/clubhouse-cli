@@ -1,0 +1,83 @@
+name: dev-image
+
+# Builds the image agents work in and runs the checks in it. Publishes it from main only.
+# SECURITY.md § CI and release rules. Nothing people install is built here.
+on:
+  pull_request:
+    paths: &inputs
+      - dev-image/**
+      - .github/workflows/dev-image.yml
+  push:
+    branches: [main]
+    paths: *inputs
+
+permissions: {}
+
+# On main, one at a time, so that `latest` is the newest.
+concurrency:
+  group: dev-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dev-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # As a file, which keeps the base's layers as they are, so a machine that has ADM's image
+      # downloads only what this one adds.
+      - name: Build
+        run: |
+          docker buildx build --provenance=false \
+            --build-arg "REVISION=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --output "type=docker,oci-mediatypes=true,dest=$RUNNER_TEMP/dev-image.tar,name=clubhouse-cli-dev-image:latest" \
+            dev-image
+          ls -lh "$RUNNER_TEMP/dev-image.tar"
+      - run: docker load --input "$RUNNER_TEMP/dev-image.tar"
+      - name: The publishing job can read the file
+        run: skopeo inspect --format '{{.Digest}}' "oci-archive:$RUNNER_TEMP/dev-image.tar"
+      - run: dev-image/smoke-test clubhouse-cli-dev-image:latest
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: dev-image
+          path: ${{ runner.temp }}/dev-image.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  # Publishes the file that passed, and runs nothing from the repository.
+  publish:
+    needs: dev-image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dev-image
+          path: ${{ runner.temp }}
+      - name: Publish as latest and sha-<commit>
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/nwylynko/clubhouse-cli-dev-image
+          tag="sha-${GITHUB_SHA::12}"
+          skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          skopeo copy --preserve-digests --digestfile digest \
+            "oci-archive:$RUNNER_TEMP/dev-image.tar" "docker://$image:$tag"
+          skopeo copy --preserve-digests "docker://$image:$tag" "docker://$image:latest"
+          echo "\`$image:$tag@$(cat digest)\`" | tee -a "$GITHUB_STEP_SUMMARY"

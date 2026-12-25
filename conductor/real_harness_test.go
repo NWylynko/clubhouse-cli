@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 	"github.com/nwylynko/clubhouse-cli/conductor"
 	sbGit "github.com/nwylynko/clubhouse-cli/git"
 	"github.com/nwylynko/clubhouse-cli/harness"
-	"github.com/nwylynko/clubhouse-cli/logx"
 )
 
 func realAgent(t *testing.T) (string, *harness.Client) {
@@ -122,11 +120,10 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 	}
 
 	lines := logLines(t)
-	early := agentOutputBeforeExit(t)
 	board := &conductor.StateBoard{}
 	setup := &conductor.Setup{
 		Host: host, ID: sbGit.SessionIdentity("conductor", pin),
-		Agent: early.wrap(conductor.HarnessScaffolder(brain)), Harness: name, States: board,
+		Agent: conductor.HarnessScaffolder(brain), Harness: name, States: board,
 	}
 	sampled := make(chan []string, 1)
 	stop := make(chan struct{})
@@ -153,19 +150,11 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 	if err != nil {
 		t.Fatalf("real %s scaffold: %v", name, err)
 	}
-	if name == string(harness.Codex) {
-		n := early.count()
-		if n == 0 {
-			t.Fatalf("harness %q printed nothing until it exited — the argv is asking for a format that buffers until exit", name)
-		}
-		t.Logf("harness %q printed %d line(s) while it was still running", name, n)
-	} else {
-		if len(activities) < 2 {
-			t.Fatalf("harness %q reported no progress while it worked (%d activities: %v) — "+
-				"the argv is asking for a format that buffers until exit", name, len(activities), activities)
-		}
-		t.Logf("harness %q reported %d activities: %v", name, len(activities), activities)
+	if len(activities) < 2 {
+		t.Fatalf("harness %q reported no progress while it worked (%d activities: %v) — "+
+			"the argv is asking for a format that buffers until exit", name, len(activities), activities)
 	}
+	t.Logf("harness %q reported %d activities: %v", name, len(activities), activities)
 
 	files := mainFiles(t, host)
 	if !has(files, ".club/setup.done") {
@@ -200,54 +189,6 @@ func TestRealHarnessScaffoldsFromABrief(t *testing.T) {
 		}
 		t.Logf("setup ran in %s's own sandbox", name)
 	}
-}
-
-type earlyOutput struct {
-	mu      sync.Mutex
-	start   time.Time
-	seen    []time.Time
-	counted int
-}
-
-func agentOutputBeforeExit(t *testing.T) *earlyOutput {
-	t.Helper()
-	e := &earlyOutput{}
-	t.Cleanup(logx.AddSink(func(ts time.Time, level, component, _ string) {
-		if level != "info" || component != "setup" {
-			return
-		}
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		if !e.start.IsZero() {
-			e.seen = append(e.seen, ts)
-		}
-	}))
-	return e
-}
-
-func (e *earlyOutput) wrap(agent conductor.Scaffolder) conductor.Scaffolder {
-	return func(ctx context.Context, dir, prompt string, onActivity func(string)) error {
-		e.mu.Lock()
-		e.start, e.seen = time.Now(), nil
-		e.mu.Unlock()
-		err := agent(ctx, dir, prompt, onActivity)
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		exit := time.Now()
-		for _, ts := range e.seen {
-			if exit.Sub(ts) >= time.Second {
-				e.counted++
-			}
-		}
-		e.start, e.seen = time.Time{}, nil
-		return err
-	}
-}
-
-func (e *earlyOutput) count() int {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.counted
 }
 
 func writeCommitPush(t *testing.T, ctx context.Context, c *sbGit.Cmd, dir, rel, body, msg, branch string) {

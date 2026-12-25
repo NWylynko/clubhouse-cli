@@ -1,9 +1,11 @@
 package boxexec
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
+	"time"
 )
 
 const (
@@ -16,6 +18,15 @@ const (
 	msgStderr = 0x11
 	msgExit   = 0x12
 	msgError  = 0x13
+
+	// Both ways. The box sends it first; a client answers with its own from then
+	// on. An older client skips it, and an older box never sends it.
+	msgAlive = 0x20
+)
+
+var (
+	aliveEvery = 5 * time.Second
+	aliveGone  = time.Minute
 )
 
 func writeFrame(w io.Writer, payload []byte) error {
@@ -130,4 +141,19 @@ func readExit(body []byte) (int, error) {
 		return -1, fmt.Errorf("boxexec: truncated exit code")
 	}
 	return int(binary.BigEndian.Uint32(body[:4])), nil
+}
+
+func sendAlive(ctx context.Context, write func(byte, []byte) error) error {
+	t := time.NewTicker(aliveEvery)
+	defer t.Stop()
+	for {
+		if err := write(msgAlive, nil); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		}
+	}
 }

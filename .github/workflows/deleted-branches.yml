@@ -1,0 +1,15 @@
+name: deleted-branches
+
+on: delete
+
+permissions: {}
+
+jobs:
+  report:
+    if: github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - uses: NWylynko/deja-vu/deleted-branch@5d6b917ccfd33ef75bc1789414b4690fd23238fd # v0.4.0

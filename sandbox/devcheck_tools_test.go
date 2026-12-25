@@ -132,12 +132,18 @@ func withLogin(serve http.HandlerFunc) *httptest.Server {
 // privateGems is a gem server with a login that knows one gem, foo.
 func privateGems() *httptest.Server {
 	info := fmt.Sprintf("---\n1.0.0 |checksum:%064d\n", 0)
+	versions := fmt.Sprintf("created_at: 2026-01-01T00:00:00Z\n---\nfoo 1.0.0 %x\n", md5.Sum([]byte(info)))
+	// Bundler 1.17, which macOS ships, refuses a body whose ETag isn't its MD5.
+	send := func(w http.ResponseWriter, body string) {
+		w.Header().Set("ETag", fmt.Sprintf(`"%x"`, md5.Sum([]byte(body))))
+		_, _ = io.WriteString(w, body)
+	}
 	return withLogin(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/versions":
-			fmt.Fprintf(w, "created_at: 2026-01-01T00:00:00Z\n---\nfoo 1.0.0 %x\n", md5.Sum([]byte(info)))
+			send(w, versions)
 		case "/info/foo":
-			_, _ = io.WriteString(w, info)
+			send(w, info)
 		default:
 			http.NotFound(w, r)
 		}

@@ -2,8 +2,10 @@ package sandbox
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 type Filesystem struct {
@@ -31,8 +33,21 @@ func ClaudeConfigDir(home string) string {
 	return filepath.Join(home, ".claude")
 }
 
-func TempDirs() []string {
-	return uniqueClean([]string{"/tmp", os.TempDir()})
+func TempDirs(goos string) []string {
+	dirs := []string{"/tmp", os.TempDir()}
+	if goos == "darwin" {
+		dirs = append(dirs, darwinUserTempDir())
+	}
+	return uniqueClean(dirs)
+}
+
+var darwinUserTempDir = func() string {
+	out, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
+	dir := strings.TrimSpace(string(out))
+	if err != nil || !filepath.IsAbs(dir) {
+		return ""
+	}
+	return dir
 }
 
 func srtPackage(srt string) string {

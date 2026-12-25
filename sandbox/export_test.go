@@ -64,3 +64,9 @@ func DevPolicyFileForTest(spec DevSpec) ([]byte, error) {
 	}
 	return os.ReadFile(file)
 }
+
+func SetDarwinUserTempDirForTest(f func() string) (restore func()) {
+	prev := darwinUserTempDir
+	darwinUserTempDir = f
+	return func() { darwinUserTempDir = prev }
+}

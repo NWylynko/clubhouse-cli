@@ -75,12 +75,36 @@ Also here:
   per-job grants, releases only on `v*` tags, the `workflows-reviewed` label
   check and the gitleaks `secrets` job. **A PR that touches
   `.github/workflows/**` stays red until a maintainer applies the label.**
+- `scripts/dejavu_test.go` — the required `build` check fails unless the Go tests
+  passed, only pull requests use Déjà vu, main runs every Go test, and no workflow
+  but `pr.yml` reuses Go's cached test results.
+- `scripts/devimage_test.go` — the dev image has the tool versions the repo uses,
+  and the checks run in one build of it.
 - `internal/wiresnapshot`, `internal/wirechanges`, `internal/nextversion`,
   `internal/releasenotes` — the wire tripwire, the ledger parser, the release
   derivation, the release notes and their PR check. See below.
 
 `make test` runs all of it (`go test ./...`) and then `make lint`. PR CI runs the
-tests (`make gotest`) and the lint (`make lint`) as separate jobs.
+tests (`make gotest`) and the lint (`make lint`) as separate jobs, and `main.yml`
+runs every test on main after each merge, without Déjà vu or Go's cached test
+results. A push without a PR runs no Go tests.
+
+**Tests that passed on a commit aren't run again on it.** `make gotest` goes
+through `scripts/dejavu` ([Déjà vu](https://github.com/NWylynko/deja-vu)):
+
+- **To have your passes count in CI,** commit first, then run `make gotest` with
+  the `dejavu` command on `PATH`, `DEJAVU_TOKEN` set and exactly the Go version in
+  `go.mod`. With uncommitted changes or another version, nothing is recorded.
+- **Without the command or a token** every test runs, as plain `go test` would.
+- **A recorded failure fails the next run at once,** here and in CI. If the code
+  isn't to blame, use GitHub's "Re-run jobs", or here
+  `scripts/dejavu run --suite go --rerun -- go test ./...`. An empty commit
+  doesn't help.
+- **For a release, skip nothing:** run it without `DEJAVU_TOKEN` and with
+  `GOFLAGS=-count=1`, or Go reuses its own cached results (`(cached)` in the output).
+- **Change together:** the Go version in `go.mod` and `dejavu.json`, and the
+  deja-vu commit in the workflows and `scripts/dejavu`.
+  `scripts/dejavu_test.go` checks both.
 
 `make lint` is golangci-lint (errcheck, govet, ineffassign, staticcheck), pinned
 in the Makefile and configured in `.golangci.yml`. errcheck skips `_test.go`
@@ -224,6 +248,30 @@ installer). To bump the git version: change `GIT_VERSION`/`GIT_SHA256` in
 `.github/workflows/bundled-git-darwin.yml`, run it (Actions → Run workflow; it
 publishes a never-latest `bundled-git-v<ver>` prerelease), then pin its
 SHA256SUMS in `fetch-bundled-git.sh`. There is no system-git fallback.
+
+### The dev image
+
+`ghcr.io/nwylynko/clubhouse-cli-dev-image` is ADM's coding image plus every tool
+the checks here need: Go, golangci-lint, gitleaks, and Node 22 in `/opt/node-22`
+(the `node` on `PATH` is ADM's own, don't replace it). In a workspace on it,
+`make test` installs no tools. It is public: never build it with a secret.
+
+- **To change it,** edit `dev-image/Dockerfile`, commit, then run
+  `docker build -t clubhouse-cli-dev-image dev-image` and
+  `dev-image/smoke-test clubhouse-cli-dev-image`. `dev-image.yml` does the same on
+  the PR and publishes nothing. After the merge it publishes the image that passed,
+  as `latest` and `sha-<commit>`, and prints its digest.
+- **A tool's version is also named where the repo uses it** (`go.mod`, the
+  Makefile, the workflows). `scripts/devimage_test.go` fails if they differ.
+- **When the cluster moves to a new ADM release,** change `BASE` to that release's
+  `adm-code` tag and digest. That also brings Claude Code. Nothing rebuilds the image by itself.
+- **`pr.yml` and `main.yml` run in the published image, by digest,** also on a PR
+  that changes it. So a check that needs a new tool takes two PRs: first the image,
+  then the new tag and digest (the `publish` job prints them) in both workflows,
+  together with the check. Don't install tools in those jobs.
+- **Which build am I in?** `cat /etc/clubhouse-cli-dev-image`. An image built on
+  this one adds a `digest=` line there with the digest its `FROM` names.
+- Releases aren't built in it.
 
 `CONTROL_URL` stamps the default control plane at link time. It is empty here on
 purpose: a clean checkout has no deployment to name, so a local build keeps its

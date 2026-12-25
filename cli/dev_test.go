@@ -19,6 +19,24 @@ import (
 	"github.com/nwylynko/clubhouse-cli/session"
 )
 
+func savedSessionWithWorkTree(t *testing.T, pin string, files map[string]string) {
+	t.Helper()
+	t.Setenv("CLUB_HOME", t.TempDir())
+	t.Setenv("CLUB_PIN", "")
+	work := session.ForPin(pin).Work
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for rel, body := range files {
+		if err := os.WriteFile(filepath.Join(work, rel), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := (session.Session{PIN: pin, Role: session.RoleClient, Branch: "client/alice"}).Save(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestClubDevOnAProjectWithNoDevServerSaysHowToCheckItInstead(t *testing.T) {
 	savedSessionWithWorkTree(t, "gdv123", map[string]string{"project.godot": "config_version=5\n"})
 	code, out, errb := run("dev", "--pin", "gdv123")
@@ -41,17 +59,6 @@ func TestClubDevTakesOnlySandboxOffAndNeverRemembersIt(t *testing.T) {
 	}
 	if c := sandbox.Remembered(os.Getenv("CLUB_HOME")); c != sandbox.NoChoice {
 		t.Fatalf("club dev --sandbox off was remembered for the machine: %v", c)
-	}
-}
-
-func TestDevSetupIsHiddenAndPointsAtClubDev(t *testing.T) {
-	_, help, _ := run("--help")
-	if strings.Contains(help, "dev-setup") || !strings.Contains(help, "  dev ") {
-		t.Fatalf("help should list dev and not dev-setup:\n%s", help)
-	}
-	savedSessionWithWorkTree(t, "dsp123", map[string]string{"package.json": `{"scripts":{"dev":"vite"}}`})
-	if _, out, _ := run("dev-setup", "--pin", "dsp123"); !strings.HasPrefix(out, "`club dev` runs this for you") {
-		t.Fatalf("club dev-setup should start by pointing at club dev:\n%s", out)
 	}
 }
 

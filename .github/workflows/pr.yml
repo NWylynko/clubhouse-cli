@@ -93,36 +93,80 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    # The image agents work in. "The dev image" in AGENTS.md says who updates it.
+    container: &dev-image
+      image: ghcr.io/nwylynko/clubhouse-cli-dev-image:sha-d01c3bb789a0@sha256:692cefb06e965b227ac95d8cecbb778309fb165919c681561a6db5715869229f
+      options: --init --sysctl net.ipv6.conf.all.disable_ipv6=0
+    defaults:
+      run:
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
+      - &as-node
+        name: GitHub starts a container as root; a workspace's user is node
+        shell: bash
+        run: |
+          cat /etc/clubhouse-cli-dev-image
+          install -d /workspace
+          chown -R node:node . /workspace /var/lib/adm-node-cache /var/lib/adm-scratch
 
       - name: golangci-lint (errcheck, govet, ineffassign, staticcheck; version pinned in the Makefile)
         run: make lint
 
-  build:
+  go-tests:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    container: *dev-image
+    defaults:
+      run:
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Fail at once if a test already failed on this code
+        uses: NWylynko/deja-vu@5d6b917ccfd33ef75bc1789414b4690fd23238fd # v0.4.0
+        env:
+          # The checkout belongs to the runner's user, and this runs as root.
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: safe.directory
+          GIT_CONFIG_VALUE_0: "*"
+        with:
+          suites: go
+
+      - *as-node
+      - name: Let node run dejavu, if it was installed
+        shell: bash
+        run: if dejavu=$(command -v dejavu); then chown -R node:node "$(dirname "$dejavu")"; fi
+
+      - name: Build, vet and run the tests that haven't passed on this code (CLI suite and fake-control-plane flows)
+        run: make gotest
+
+  package:
+    runs-on: ubuntu-latest
+    container: *dev-image
+    defaults:
+      run:
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
+      - *as-node
 
       - name: Fetch bundled git (all arches)
         run: make fetch-git-all
-
-      - name: Build, vet and run the tests (CLI suite and fake-control-plane flows)
-        run: make gotest
 
       - name: Cross-compile the full release matrix
         run: make release
@@ -136,21 +180,38 @@ jobs:
           ./dist/club-linux-amd64 --version
           ./dist/club-linux-amd64 --help >/dev/null
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
       - name: Test the npm wrapper and pack it
         working-directory: npm
         run: |
+          PATH=/opt/node-22/bin:$PATH
           npm test
           npm pack --dry-run
 
       - name: Test the agent plugin's hooks
-        run: node --test plugin/test/*.test.js
+        run: /opt/node-22/bin/node --test plugin/test/*.test.js
 
       - name: Validate the agent plugin and its marketplace
         run: |
-          npm install -g @anthropic-ai/claude-code
           claude plugin validate .
           claude plugin validate ./plugin
+
+  # The check main requires. go-tests runs on pull requests only.
+  build:
+    name: ${{ github.event_name == 'pull_request' && 'build' || 'build (push run, Go tests run on the PR)' }}
+    if: always()
+    needs: [go-tests, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: The Go tests and the packaging passed
+        env:
+          EVENT: ${{ github.event_name }}
+          GO_TESTS: ${{ needs.go-tests.result }}
+          PACKAGE: ${{ needs.package.result }}
+        run: |
+          echo "$EVENT run: go-tests $GO_TESTS, package $PACKAGE"
+          case "$EVENT $GO_TESTS $PACKAGE" in
+            "pull_request success success" | "push skipped success") ;;
+            *) echo "::error::go-tests or package didn't pass" >&2; exit 1 ;;
+          esac

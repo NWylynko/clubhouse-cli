@@ -2,9 +2,11 @@ package harness_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -133,6 +135,101 @@ func TestClaudeStreamBecomesReadableProgress(t *testing.T) {
 	}
 }
 
+// Recorded from codex-cli 0.180.0 with gpt-6-luna; 0.139.0 sends the same
+// command_execution and file_change items without the tool_call around them.
+const codexStream = `Reading additional input from stdin. Close stdin to start the turn.
+{"type":"thread.started","thread_id":"t1"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"**Planning the app**"}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"I will list files."}}
+{"type":"item.started","item":{"id":"item_2","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_3","type":"command_execution","command":"/bin/bash -lc 'cd WORK && npm install'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_3","type":"command_execution","command":"/bin/bash -lc 'cd WORK && npm install'","aggregated_output":"added 3 packages\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_4","type":"file_change","changes":[{"path":"WORK/a.txt","kind":"update"},{"path":"WORK/src/app.js","kind":"add"},{"path":"WORK/old.js","kind":"delete"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_4","type":"file_change","changes":[{"path":"WORK/a.txt","kind":"update"},{"path":"WORK/src/app.js","kind":"add"},{"path":"WORK/old.js","kind":"delete"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_5","type":"agent_message","text":"All done."}}
+{"type":"turn.completed","usage":{"input_tokens":4,"output_tokens":4}}
+`
+
+func codexEvents(t *testing.T, src string) []harness.Event {
+	t.Helper()
+	defer harness.StubVersion("0.180.0")()
+	defer harness.StubCodexSandbox("")()
+	dir := t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	var events []harness.Event
+	c := &harness.Client{
+		Name: harness.Codex, Bin: "codex",
+		OnEvent: func(e harness.Event) { events = append(events, e) },
+		RunAgent: func(_ context.Context, _ string, _ []string, _ string, w io.Writer) error {
+			_, err := io.WriteString(w, strings.ReplaceAll(src, "WORK", dir))
+			return err
+		},
+	}
+	if err := c.Agent(context.Background(), dir, "go", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	return events
+}
+
+func TestCodexStreamBecomesActivity(t *testing.T) {
+	var lines, activity []string
+	for _, e := range codexEvents(t, codexStream) {
+		lines = append(lines, e.Line())
+		if a := e.Activity(); a != "" {
+			activity = append(activity, a)
+		}
+	}
+	want := []string{"shell cd . && npm install", "edit a.txt", "edit src/app.js", "delete old.js"}
+	if !slices.Equal(activity, want) {
+		t.Errorf("activity = %q, want %q", activity, want)
+	}
+	wantLines := []string{
+		"Reading additional input from stdin. Close stdin to start the turn.",
+		"· Planning the app",
+		"I will list files.",
+		"▸ shell  cd . && npm install",
+		"▸ edit   a.txt",
+		"▸ edit   src/app.js",
+		"▸ delete old.js",
+		"All done.",
+	}
+	if !slices.Equal(lines, wantLines) {
+		t.Errorf("lines =\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(wantLines, "\n"))
+	}
+}
+
+func TestCodexSaysWhyItFailed(t *testing.T) {
+	events := codexEvents(t, `{"type":"error","message":"Reconnecting... 1/5"}
+{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}
+`)
+	if len(events) != 2 || events[0].Text != "Reconnecting... 1/5" || events[1].Text != "You've hit your usage limit." {
+		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestCodexCommandsAreShownWithoutTheirShellWrapper(t *testing.T) {
+	for reported, want := range map[string]string{
+		`/bin/bash -lc 'ls -la'`:            "ls -la",
+		`/bin/zsh -lc ls`:                   "ls",
+		`bash -c "echo 'hi' \"$x\""`:        `echo 'hi' "$x"`,
+		`/bin/bash -lc 'echo '"'"'hi'"'"''`: "echo 'hi'",
+		`npm run build`:                     "npm run build",
+	} {
+		b, err := json.Marshal(reported)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := codexEvents(t, `{"type":"item.started","item":{"id":"i","type":"command_execution","command":`+string(b)+`}}`)
+		if len(events) != 1 || events[0].Text != want {
+			t.Errorf("%s shown as %+v, want %q", reported, events, want)
+		}
+	}
+}
+
 func TestCodexPlainOutputPassesThrough(t *testing.T) {
 	got := render(t, harness.Codex, "running npm install\ndone\n")
 	if len(got) != 2 || got[0] != "running npm install" || got[1] != "done" {
@@ -163,6 +260,9 @@ func TestAgentArgsAskForAFormatThatStreams(t *testing.T) {
 			t.Errorf("%s asks for buffered text output, which delivers nothing until exit: %s", n, joined)
 		}
 		if n == harness.Codex {
+			if !strings.Contains(joined, "--json") {
+				t.Errorf("codex does not request its events: %s", joined)
+			}
 			continue
 		}
 		if !strings.Contains(joined, "--output-format stream-json") {

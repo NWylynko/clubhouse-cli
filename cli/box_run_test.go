@@ -7,7 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -16,9 +19,10 @@ import (
 	"github.com/nwylynko/clubhouse-cli/sessionnet"
 )
 
-func TestBoxRunExitsWithTheRemoteCodeWhileStdinStaysOpen(t *testing.T) {
+func sessionWithBox(t *testing.T) (controlURL string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
+	t.Cleanup(cancel)
 	t.Cleanup(sessionnet.CloseForwarders)
 	relay := sessionnet.NewRelay()
 	relay.AllowUnauthenticated = true
@@ -43,7 +47,11 @@ func TestBoxRunExitsWithTheRemoteCodeWhileStdinStaysOpen(t *testing.T) {
 		})
 	}))
 	t.Cleanup(cp.Close)
+	return cp.URL
+}
 
+func TestBoxRunExitsWithTheRemoteCodeWhileStdinStaysOpen(t *testing.T) {
+	control := sessionWithBox(t)
 	stdin, typing, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +63,7 @@ func TestBoxRunExitsWithTheRemoteCodeWhileStdinStaysOpen(t *testing.T) {
 	var out, errOut bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- Run([]string{"box", "run", "--control", cp.URL, "--pin", "box123", "--", "sh", "-c", "read line; echo got $line; exit 42"}, &out, &errOut)
+		done <- Run([]string{"box", "run", "--control", control, "--pin", "box123", "--", "sh", "-c", "read line; echo got $line; exit 42"}, &out, &errOut)
 	}()
 	if _, err := typing.WriteString("hello\n"); err != nil {
 		t.Fatal(err)
@@ -67,5 +75,81 @@ func TestBoxRunExitsWithTheRemoteCodeWhileStdinStaysOpen(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("club box run is still attached after the remote command finished")
+	}
+}
+
+type watchedOutput struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (w *watchedOutput) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
+}
+
+func (w *watchedOutput) firstLine() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	line, _, ok := strings.Cut(w.buf.String(), "\n")
+	if !ok {
+		return ""
+	}
+	return line
+}
+
+func TestASignalEndsBoxRunAndStopsTheRemoteCommand(t *testing.T) {
+	for _, tc := range []struct {
+		sig  syscall.Signal
+		code int
+	}{{syscall.SIGINT, 130}, {syscall.SIGTERM, 143}} {
+		t.Run(tc.sig.String(), func(t *testing.T) {
+			control := sessionWithBox(t)
+			null, err := os.Open(os.DevNull)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := os.Stdin
+			os.Stdin = null
+			t.Cleanup(func() { os.Stdin = old; _ = null.Close() })
+
+			var out, errOut watchedOutput
+			done := make(chan int, 1)
+			go func() {
+				done <- Run([]string{"box", "run", "--control", control, "--pin", "box123", "--", "sh", "-c", "echo $$; exec sleep 60"}, &out, &errOut)
+			}()
+			deadline := time.Now().Add(10 * time.Second)
+			for out.firstLine() == "" {
+				if time.Now().After(deadline) {
+					t.Fatal("the remote command never started")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			pid, err := strconv.Atoi(out.firstLine())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Kill(os.Getpid(), tc.sig); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case code := <-done:
+				if code != tc.code {
+					t.Fatalf("exit code %d, want %d", code, tc.code)
+				}
+			case <-time.After(3 * time.Second):
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+				t.Fatal("club box run is still attached 3s after the signal")
+			}
+			deadline = time.Now().Add(10 * time.Second)
+			for syscall.Kill(pid, 0) == nil {
+				if time.Now().After(deadline) {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+					t.Fatal("the remote command is still running")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
 	}
 }

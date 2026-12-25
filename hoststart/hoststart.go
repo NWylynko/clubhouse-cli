@@ -209,9 +209,10 @@ func Start(ctx context.Context, opt Options) (r *Running, err error) {
 	boxMemberID := ""
 
 	log.Infof("control plane %s — connecting", client.Base)
-	hCtx, hCancel := context.WithTimeout(ctx, 10*time.Second)
-	health, herr := client.Health(hCtx)
-	hCancel()
+	health, herr := client.Wake(ctx)
+	if errors.Is(herr, controlplane.ErrUpgradeRequired) {
+		return nil, herr
+	}
 	if herr != nil {
 		return nil, fmt.Errorf("control plane %s unreachable: %w", client.Base, herr)
 	}
