@@ -95,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     # The image agents work in. "The dev image" in AGENTS.md says who updates it.
     container: &dev-image
-      image: ghcr.io/nwylynko/clubhouse-cli-dev-image:sha-9a960be14380@sha256:21eb3fdbd45547fddd9d40bc6d1f878dea9b45220fcc663674b472b4908e6e74
+      image: ghcr.io/nwylynko/clubhouse-cli-dev-image:sha-d01c3bb789a0@sha256:692cefb06e965b227ac95d8cecbb778309fb165919c681561a6db5715869229f
       options: --init --sysctl net.ipv6.conf.all.disable_ipv6=0
     defaults:
       run:
