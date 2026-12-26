@@ -114,6 +114,15 @@ func inSession(cp *fakecontrol.Server, pin, name string) bool {
 	return false
 }
 
+// quitConsole waits for the question. Two keys that reach club in one read count
+// as one key that it doesn't know.
+func (c *terminal) quitConsole(key string) {
+	c.t.Helper()
+	c.press(key)
+	c.shows("[y/N]")
+	c.press("y")
+}
+
 var waysToStop = map[string]func(c *terminal, m *machine, pin string){
 	"SIGTERM": func(c *terminal, _ *machine, _ string) { c.signal(syscall.SIGTERM) },
 	"SIGINT":  func(c *terminal, _ *machine, _ string) { c.signal(syscall.SIGINT) },
@@ -122,8 +131,8 @@ var waysToStop = map[string]func(c *terminal, m *machine, pin string){
 			c.t.Errorf("club leave: %v\n%s", err, out)
 		}
 	},
-	"q":      func(c *terminal, _ *machine, _ string) { c.press("q", "y") },
-	"ctrl-c": func(c *terminal, _ *machine, _ string) { c.press("\x03", "y") },
+	"q":      func(c *terminal, _ *machine, _ string) { c.quitConsole("q") },
+	"ctrl-c": func(c *terminal, _ *machine, _ string) { c.quitConsole("\x03") },
 }
 
 func TestAClubShowingItsConsoleCanBeStopped(t *testing.T) {

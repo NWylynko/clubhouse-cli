@@ -121,6 +121,12 @@ func (m *machine) terminal(dir string, args ...string) *terminal {
 
 func (m *machine) npx(dir string, args ...string) *terminal {
 	m.t.Helper()
+	ctx, stop := context.WithCancel(context.Background())
+	return onTerminal(m.t, m.npxCommand(ctx, dir, args...), stop)
+}
+
+func (m *machine) npxCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	m.t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		m.t.Skip("no node on PATH")
@@ -142,11 +148,10 @@ func (m *machine) npx(dir string, args ...string) *terminal {
 	if err != nil {
 		m.t.Fatal(err)
 	}
-	ctx, stop := context.WithCancel(context.Background())
 	cmd := m.command(ctx, dir, args...)
 	cmd.Path, cmd.Args = node, append([]string{node, wrapper}, args...)
 	cmd.Env = append(cmd.Env, "CLUB_VERSION="+tag, "npm_command=exec")
-	return onTerminal(m.t, cmd, stop)
+	return cmd
 }
 
 func asAPerson(m *machine) *machine {
@@ -251,29 +256,6 @@ func gitIn(t *testing.T, dir string, args ...string) {
 	}
 }
 
-type dirWatch struct{ fd int }
-
-func watchOpens(t *testing.T, dirs []string) *dirWatch {
-	t.Helper()
-	fd, err := unix.InotifyInit1(unix.IN_NONBLOCK | unix.IN_CLOEXEC)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = unix.Close(fd) })
-	for _, d := range dirs {
-		if _, err := unix.InotifyAddWatch(fd, d, unix.IN_OPEN|unix.IN_ONLYDIR); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return &dirWatch{fd: fd}
-}
-
-func (w *dirWatch) opened() bool {
-	buf := make([]byte, 64<<10)
-	n, err := unix.Read(w.fd, buf)
-	return err == nil && n > 0
-}
-
 func bigFolder(t *testing.T, dir string) []string {
 	t.Helper()
 	var dirs []string
@@ -298,21 +280,24 @@ func TestTheFormOpensInAVeryLargeFolderWithoutWalkingIt(t *testing.T) {
 	m := asAPerson(newMachine(t, cp, "host"))
 	plain, repo := t.TempDir(), newRepo(t, map[string]string{"index.js": "x\n"})
 	for name, dir := range map[string]string{"no repo": plain, "repo": repo, "home folder": m.userHome()} {
-		watch := watchOpens(t, bigFolder(t, dir))
-		for how, open := range map[string]func(string, ...string) *terminal{"club": m.terminal, "npx": m.npx} {
+		folders := bigFolder(t, dir)
+		for how, command := range map[string]func(context.Context, string, ...string) *exec.Cmd{"club": m.command, "npx": m.npxCommand} {
 			t.Run(name+" "+how, func(t *testing.T) {
-				c := open(dir)
+				trace := traceOpens(t)
+				ctx, stop := context.WithCancel(context.Background())
+				c := onTerminal(t, trace.of(command(ctx, dir)), stop)
 				c.options()
-				if watch.opened() {
+				if trace.openedAny(folders) {
 					t.Error("the folder was walked before the form appeared")
 				}
 				c.quit()
 			})
 		}
 		if name == "no repo" {
-			out, _ := m.club(dir, "share", "--agent")
-			if !watch.opened() {
-				t.Fatalf("club share counts the files, so the watch should have seen it walk:\n%s", out)
+			trace := traceOpens(t)
+			out, _ := trace.of(m.command(t.Context(), dir, "share", "--agent")).CombinedOutput()
+			if !trace.openedAny(folders) {
+				t.Fatalf("club share counts the files, so the trace should have seen it walk:\n%s", out)
 			}
 		}
 	}
@@ -331,15 +316,16 @@ func TestClubShareRefusesTheHomeFolderBeforeWalkingIt(t *testing.T) {
 			sub := filepath.Join(home, "stuff")
 			writeFile(t, filepath.Join(sub, "a.txt"), "a\n")
 			prepare(home)
-			watch := watchOpens(t, []string{sub})
 			for _, args := range [][]string{{"share"}, {"share", "--agent"}, {"share", "--yes"}} {
-				out, err := m.club(home, args...)
+				trace := traceOpens(t)
+				raw, err := trace.of(m.command(t.Context(), home, args...)).CombinedOutput()
+				out := string(raw)
 				if err == nil || !strings.Contains(out, "home folder") {
 					t.Errorf("club %v in the home folder: err %v, want a refusal\n%s", args, err, out)
 				}
-			}
-			if watch.opened() {
-				t.Error("the home folder was walked")
+				if trace.openedAny([]string{sub}) {
+					t.Errorf("club %v walked the home folder", args)
+				}
 			}
 		})
 	}
