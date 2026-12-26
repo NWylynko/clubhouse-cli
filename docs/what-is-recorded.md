@@ -242,6 +242,10 @@ to one of those five words, never the full `User-Agent`. The site's other pages
 are not recorded. If the telemetry service does not answer within two seconds,
 that request's record is dropped and nothing counts it.
 
+These records can wait in the telemetry service for up to about a day before
+they reach its database, or longer if they can't be written then. A record the
+service refuses is dropped.
+
 ## When you run `club feedback`
 
 `club feedback` sends what you type to the control plane you are using, which
@@ -364,6 +368,7 @@ quietly re-enable you.
 - There is no way to read records back out of the telemetry service over HTTP.
   It accepts records and answers a health check; that is its entire interface.
 - Nothing is sold, shared or sent anywhere else. It goes to one database
-  belonging to whoever runs the control plane.
+  belonging to whoever runs the control plane. Only the records from
+  clubhouse.sh can wait in the telemetry service first, as described above.
 - Feedback is the one thing that reaches a third party, and only because you
   sent it: `club feedback` becomes an issue in the operator's Linear workspace.
