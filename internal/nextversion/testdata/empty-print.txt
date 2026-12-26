@@ -30,30 +30,38 @@ Maintenance release: nothing you'll notice changed.
 
 ## The sequence
 
-A tag publishes at once and can't be undone, so it goes last, on the release PR's
-merge commit. Push only the tag, never main.
+A tag publishes at once and can't be undone, so it goes last, on the commit that
+was tested. Push only the tag, never main.
 
-1. Open the release PR from a branch off the latest main:
+1. Make the release commit on a branch off the latest main:
 
 ```sh
 make next-version-consume
 git add -A && git commit -m "release v0.1.1"
 ```
 
-2. Run the private services repo's full suite against the PR's head. It must be green.
-3. The manager bot squash-merges the PR.
-4. Check that the merge commit's tree is the tested one (this prints nothing):
+2. Run the private services repo's full suite on exactly that commit. It must be green.
+3. Push the tested commit unchanged and open the release PR, with the line
+   `Release note: none` in its description:
 
 ```sh
-git fetch origin
-git diff --exit-code <tested-commit> <merge-commit>
+git push origin <tested-commit>:refs/heads/release/v0.1.1
+```
+
+4. The manager bot merges the PR with a merge commit, never a squash or a rebase:
+   those make a new commit, which nothing tested. main may have moved meanwhile.
+
+```sh
+gh pr merge release/v0.1.1 --merge --match-head-commit <tested-commit>
 ```
 
 5. Wait for the manager bot's go-ahead.
-6. Tag the merge commit and push the tag:
+6. Check that the tested commit is on main, tag it and push the tag:
 
 ```sh
-git tag -a v0.1.1 -m "v0.1.1" <merge-commit>
+git fetch origin
+git merge-base --is-ancestor <tested-commit> origin/main &&
+  git tag -a v0.1.1 -m "v0.1.1" <tested-commit>
 git push origin v0.1.1
 ```
 

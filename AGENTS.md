@@ -159,8 +159,8 @@ Two things live across the repo line and are easy to trip over:
   the deployed control plane's property and lives privately. That repo pairs it
   against this repo's `CHANGELOG.md` when it bumps its
   `require github.com/nwylynko/clubhouse-cli` pin. Which means a `breaking` entry
-  here is **not deployable on its own** — it is tagged, then pinned, then the
-  floor moves to meet it.
+  here is **not deployable on its own** — it is tagged, and then the pin and the
+  floor move together, in one commit there.
 
 `CHANGELOG.md` prints a breaking bullet as `- floor vX.Y.Z — <sentence>`. That
 `floor ` prefix is a **cross-repo contract**, not formatting: the private repo
@@ -179,13 +179,37 @@ fetch gets `checksum mismatch: SECURITY ERROR` that nobody can clear.
 So a failed validation on a tagged commit burns the number forever: the
 changelog grows a hole and a `retract` lives in `go.mod` for good.
 
-**The order is: release PR → private `make test` green against its head → the
-manager bot squash-merges it → check the merge commit's tree is the tested one →
-the manager bot's go-ahead → tag the merge commit → `git push origin vX.Y.Z`.**
-Push only the tag, never `main`, and never on a red or unfinished check.
+**The order is: release commit → the private full suite green on exactly that
+commit → push it unchanged as `release/vX.Y.Z` and open the PR → the manager bot
+merges it with a merge commit → the manager bot's go-ahead → tag the tested
+commit → `git push origin vX.Y.Z`.** `make next-version` prints the commands.
+
+- **A merge commit, never a squash or a rebase, for a release PR.** Those make a
+  new commit that nothing tested. With a merge commit the tag sits on the tested
+  one, and `main` may move while the suite runs. Other PRs are squash-merged.
+- **Push only the tag,** never `main`, and never on a red or unfinished check.
+- **Merged but not tagged yet?** Tag that version before starting the next one.
+- **The PR says only that the private suite passed on that commit:** no link, log
+  or test name from the private repo.
+
 `make test` here runs the CLI's own tests and the flows against
 the fake control plane. It catches most CLI regressions on the PR, but it never
 touches the real server, so it is not the gate.
+
+**Releases follow the services repo's ship windows** (03:00, 09:00, 15:00 and
+21:00 UTC): at most one tag per window, and none without a pending note or wire
+entry, unless something is broken for users right now. A PR here merges on its own
+checks. The private suite runs once, on the release commit, and not once per PR.
+
+**A merge to `main` changes nothing for users.** The site serves `install.sh`,
+`update.sh`, `TRUST.md`, `docs/what-is-recorded.md` and `CHANGELOG.md` from the
+latest release, so an urgent fix to any of them needs a release. When what the
+servers record changes, release in the same window as the services ship, or the
+public page is behind.
+
+**Never publish a GitHub release by hand before its binaries are uploaded.**
+`install.sh` downloads from the latest release, so every install fails until they
+are there. `release-cli.yml` publishes last.
 
 The same tag fires both workflows, so the CLI release and the box image are one
 release rather than two things that can drift. **Publishing is not gated** — the
