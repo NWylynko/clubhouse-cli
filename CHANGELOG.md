@@ -28,6 +28,13 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.20.2
+
+### Improved
+
+- The page about what is recorded now says that a `club` that is too old is recorded once a day, with a count, instead of on every try.
+- When Clubhouse turns `club` away because it is too old, `club` now asks again about every 10 minutes instead of every few seconds. Git sync keeps working for up to an hour, as before, so you can finish what you are pushing.
+
 ## v1.20.1
 
 ### Improved
