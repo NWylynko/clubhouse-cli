@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -34,8 +35,20 @@ type openTrace struct {
 	file string
 }
 
+// ptraceRefused is true only when the kernel says no. A trace that fails in any
+// other way, or stays empty, is a failed test.
+var ptraceRefused = sync.OnceValue(func() bool {
+	cmd := exec.Command(os.Args[0], os.Args[0], os.Args[0], "-test.list=^$")
+	cmd.Env = append(os.Environ(), traceOpensEnv+"="+os.DevNull)
+	var exit *exec.ExitError
+	return errors.As(cmd.Run(), &exit) && exit.ExitCode() == refusedExit
+})
+
 func traceOpens(t *testing.T) *openTrace {
 	t.Helper()
+	if ptraceRefused() {
+		t.Skip("this machine refuses ptrace, so nothing can tell what club opens")
+	}
 	return &openTrace{t: t, file: filepath.Join(t.TempDir(), "opened")}
 }
 
@@ -69,6 +82,8 @@ const (
 	ptraceGetSyscallInfo = 0x420e
 	syscallEntry         = 1
 	syscallExit          = 2
+
+	refusedExit = 126
 )
 
 func opensAFile(nr uint64) bool {
@@ -80,6 +95,9 @@ func runTracingOpens(list, path string, args []string) int {
 	code, err := traced(list, path, args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "trace opens:", err)
+		if errors.Is(err, unix.EPERM) {
+			return refusedExit
+		}
 		return 125
 	}
 	return code
