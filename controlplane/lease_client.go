@@ -102,7 +102,7 @@ func (c *Client) leaseCall(ctx context.Context, method, path string, body any) (
 		}
 		rdr = bytes.NewReader(b)
 	}
-	req, err := newVersionedRequest(ctx, method, c.Base+path, rdr)
+	req, err := c.newRequestUnlessRefused(ctx, method, c.Base+path, rdr)
 	if err != nil {
 		return out, err
 	}
@@ -118,7 +118,7 @@ func (c *Client) leaseCall(ctx context.Context, method, path string, body any) (
 	b, _ := io.ReadAll(res.Body)
 	switch {
 	case res.StatusCode == http.StatusUpgradeRequired:
-		return out, upgradeRequired(path, b)
+		return out, c.refusedAsTooOld(path, b)
 	case res.StatusCode == 409:
 		return out, fmt.Errorf("%w: %s", ErrLeaseHeld, strings.TrimSpace(trimLeaseErr(string(b))))
 	case res.StatusCode == 204:

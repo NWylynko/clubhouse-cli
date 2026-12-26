@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,7 +15,9 @@ import (
 
 func TestA426BecomesTheOneUpgradeSentenceOnEveryClientPath(t *testing.T) {
 	t.Setenv("CLUB_HOME", t.TempDir())
+	var asked atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
 		http.Error(w, "club is too old for this control plane\n\n"+
 			"  your version: 0.0.0-dev\n  minimum:      v9.4.0\n\n"+
 			"Fix: re-run install.sh to upgrade club, then rejoin the session.\n",
@@ -24,8 +27,7 @@ func TestA426BecomesTheOneUpgradeSentenceOnEveryClientPath(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c := controlplane.NewClient(srv.URL)
-	c.RememberMembership("upgrd1", "m-old", "secret-old")
+	var c *controlplane.Client
 
 	claimErr := func() error {
 		_, err := c.Claim(ctx, controlplane.ClaimRequest{PIN: "upgrd1", MemberName: "host"})
@@ -58,7 +60,13 @@ func TestA426BecomesTheOneUpgradeSentenceOnEveryClientPath(t *testing.T) {
 		{"a lease claim", leaseErr},
 		{"the knock", knockErr},
 	} {
+		c = controlplane.NewClient(srv.URL)
+		c.RememberMembership("upgrd1", "m-old", "secret-old")
+		asked.Store(0)
 		err := tc.call()
+		if n := asked.Load(); n != 1 {
+			t.Fatalf("%s: asked %d times, want once", tc.door, n)
+		}
 		if err == nil {
 			t.Fatalf("%s: a 426 produced no error at all", tc.door)
 		}

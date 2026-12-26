@@ -205,7 +205,7 @@ func (c *Client) watchOnce(ctx context.Context, pin string, since int64, st *str
 	}
 	reqCtx, dropSilent := context.WithCancel(ctx)
 	defer dropSilent()
-	req, err := newVersionedRequest(reqCtx, http.MethodGet,
+	req, err := c.newRequestUnlessRefused(reqCtx, http.MethodGet,
 		fmt.Sprintf("%s/v1/sessions/%s/events?since=%d", c.Base, pin, since), nil)
 	if err != nil {
 		return since, err
@@ -219,7 +219,7 @@ func (c *Client) watchOnce(ctx context.Context, pin string, since int64, st *str
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusUpgradeRequired {
 		b, _ := io.ReadAll(res.Body)
-		return since, upgradeRequired("the session stream", b)
+		return since, c.refusedAsTooOld("the session stream", b)
 	}
 	if res.StatusCode == 404 {
 		return since, fmt.Errorf("%w", ErrNoSession)

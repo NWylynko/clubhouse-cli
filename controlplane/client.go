@@ -61,6 +61,7 @@ type Client struct {
 	WakeFirst         bool
 	wakeMu            sync.Mutex
 	wakeTried         atomic.Bool
+	refusedAt         time.Time
 	Account           func(context.Context) (string, error)
 }
 
@@ -931,7 +932,7 @@ func (c *Client) FlushBuffer(ctx context.Context) {
 	c.buf = nil
 	c.mu.Unlock()
 	for _, w := range buf {
-		req, err := newVersionedRequest(ctx, w.method, c.Base+w.path, bytes.NewReader(w.body))
+		req, err := c.newRequestUnlessRefused(ctx, w.method, c.Base+w.path, bytes.NewReader(w.body))
 		if err != nil {
 			continue
 		}
@@ -965,6 +966,25 @@ func upgradeRequired(path string, body []byte) error {
 		controlClientLog.Debugf("%s refused this build: %s", path, strings.ReplaceAll(detail, "\n", " "))
 	}
 	return ErrUpgradeRequired
+}
+
+const askAgainAfterRefusal = 10 * time.Minute
+
+func (c *Client) refusedAsTooOld(path string, body []byte) error {
+	c.mu.Lock()
+	c.refusedAt = time.Now()
+	c.mu.Unlock()
+	return upgradeRequired(path, body)
+}
+
+func (c *Client) newRequestUnlessRefused(ctx context.Context, method, url string, body io.Reader) (*http.Request, error) {
+	c.mu.Lock()
+	refused := !c.refusedAt.IsZero() && time.Since(c.refusedAt) < askAgainAfterRefusal
+	c.mu.Unlock()
+	if refused {
+		return nil, ErrUpgradeRequired
+	}
+	return newVersionedRequest(ctx, method, url, body)
 }
 
 func newVersionedRequest(ctx context.Context, method, url string, body io.Reader) (*http.Request, error) {
@@ -1011,7 +1031,7 @@ func (c *Client) doRequest(ctx context.Context, method, path, pinHint string, wi
 		}
 		rdr = bytes.NewReader(b)
 	}
-	req, err := newVersionedRequest(ctx, method, c.Base+path, rdr)
+	req, err := c.newRequestUnlessRefused(ctx, method, c.Base+path, rdr)
 	if err != nil {
 		return err
 	}
@@ -1033,7 +1053,7 @@ func (c *Client) doRequest(ctx context.Context, method, path, pinHint string, wi
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
 	if res.StatusCode == http.StatusUpgradeRequired {
-		return upgradeRequired(path, b)
+		return c.refusedAsTooOld(path, b)
 	}
 	if res.StatusCode == http.StatusServiceUnavailable && strings.HasPrefix(path, "/v1/auth/") {
 		return ErrAccountsUnavailable

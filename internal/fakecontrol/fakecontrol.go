@@ -28,6 +28,9 @@ type Server struct {
 	relay    string
 	before   func(r *http.Request)
 	failures map[string]string
+
+	clientsTooOld   bool
+	dropConnections func()
 }
 
 type record struct {
@@ -69,13 +72,18 @@ func Start(t testing.TB) *Server {
 	mux.HandleFunc("/", s.unhandled)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		before := s.before
+		before, tooOld := s.before, s.clientsTooOld
 		s.mu.Unlock()
 		if before != nil {
 			before(r)
 		}
+		if tooOld && r.URL.Path != "/healthz" {
+			http.Error(w, "club is too old for this control plane", http.StatusUpgradeRequired)
+			return
+		}
 		mux.ServeHTTP(w, r)
 	}))
+	s.dropConnections = srv.CloseClientConnections
 	t.Cleanup(srv.Close)
 	t.Cleanup(s.wake)
 	s.URL = srv.URL
@@ -95,6 +103,15 @@ func (s *Server) UseRelay() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.relay = relay.URL()
+}
+
+// RefuseClientsAsTooOld is a deploy that raised the minimum version: every
+// open connection drops, and every request from now on is answered 426.
+func (s *Server) RefuseClientsAsTooOld() {
+	s.mu.Lock()
+	s.clientsTooOld = true
+	s.mu.Unlock()
+	s.dropConnections()
 }
 
 // Before runs fn ahead of every request, which waits for it.
