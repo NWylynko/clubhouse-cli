@@ -28,6 +28,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.20.1
+
+### Improved
+
+- The page about what is recorded now says that records from clubhouse.sh can wait up to about a day before they reach the database.
+
 ## v1.20.0
 
 ### Improved
