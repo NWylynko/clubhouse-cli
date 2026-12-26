@@ -70,7 +70,8 @@ session's permanent id, and the member id of the machine involved.
 exceptions, recorded nowhere: `/healthz`, the automated liveness probe its own
 container runs every two seconds, everything under `/v1/operator/`, the
 operator API's routes, `/v1/feedback`, where `club feedback` posts, and a
-managed box's report about itself (all three below):
+managed box's report about itself (all three below). Repeated requests from a
+`club` that is too old are counted instead (also below):
 
 | name | what it is |
 | --- | --- |
@@ -79,6 +80,15 @@ managed box's report about itself (all three below):
 | `control.stream.open` / `control.stream.close` | a member holding the live session stream, and how long it lasted. No body is recorded for these |
 | `control.stream.overflow` | a member that fell too far behind and had its stream ended |
 | `control.broadcast` | one push to the members watching a session, with how many were listening |
+
+**A `club` that is too old is recorded once a day, not on every try.** The
+control plane refuses requests from a version below its minimum. The first
+refused request from an address and version is recorded like any other. For the
+next 24 hours, further ones from the same address and version are only counted,
+and the next one recorded after that carries the count. The count is kept in
+memory: a restart of the control plane loses it, and the next refused request is
+then recorded as a first one. If very many different ones ask at the same time,
+some are still recorded on every try.
 
 **Operator routes are excluded from recording, not redacted.** Requests carry the
 operator key in the `X-Club-Operator-Key` header, and headers are otherwise
