@@ -89,8 +89,9 @@ there, and the guard that pairs it against these floors runs there too, when
 that repo bumps its `require github.com/nwylynko/clubhouse-cli` pin onto the
 release your entry ships in. Two consequences worth knowing before you file one:
 
-- a `breaking` entry here is **not deployable on its own**. It is tagged, then
-  pinned, then the floor moves to meet it. Until then the deployment still
+- a `breaking` entry here is **not deployable on its own**. It is tagged, and
+  then that repo moves its pin and the floor in one commit, once its drain check
+  says nobody active is below the floor. Until then the deployment still
   accepts the clients your entry says are refused — which is fine, because the
   wire it accepts them on is the one it is still running.
 - an empty floor constant (today's shipped value) refuses nobody, so it is below
