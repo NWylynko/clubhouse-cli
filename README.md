@@ -141,6 +141,10 @@ This is the public half of Clubhouse: exactly the code that runs on your device,
 
 [`TRUST.md`](./TRUST.md) explains what you're trusting: what the relay can and can't see, what a cloud box holds, and what runs on your machine. Telemetry is **off by default** (`club telemetry on` to opt in) and never records your code; [`docs/what-is-recorded.md`](./docs/what-is-recorded.md) lists every field. To report a security problem, see [`SECURITY.md`](./SECURITY.md).
 
+## Help
+
+Stuck, or have a question? Email nick@clubhouse.sh, or run `club feedback`.
+
 ## Building and contributing
 
 Go 1.26 or later:

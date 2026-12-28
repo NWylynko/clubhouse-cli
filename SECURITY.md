@@ -1,6 +1,6 @@
 # Security
 
-Report a vulnerability to **nick@wylynko.com**. Say what you found, how to
+Report a vulnerability to **nick@clubhouse.sh**. Say what you found, how to
 reproduce it, and which version (`club --version`) — you will get a reply
 from a person, and a fix lands on `main` and in the next release rather than in
 a private branch: this project fixes forward.

@@ -188,4 +188,5 @@ proof the client works — that proof runs privately, before every tag.
 Contributions are welcome and land as a round trip through that private
 validation.
 
-Found something this page gets wrong? [`SECURITY.md`](./SECURITY.md).
+A question about this page? Email nick@clubhouse.sh. Found something it gets
+wrong? [`SECURITY.md`](./SECURITY.md).
