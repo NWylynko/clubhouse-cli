@@ -28,6 +28,11 @@ npm install -g clubhouse.sh
 
 or, without npm, `curl -fsSL https://clubhouse.sh | sh`. Either gives you the `club` command.
 
+## Help
+
+Stuck, or have a question? Email nick@clubhouse.sh, or run `club feedback` (`npx clubhouse.sh feedback` if you
+haven't installed it).
+
 ## What this package is
 
 A thin wrapper. It downloads the `club` release binary for your platform (macOS or Linux, x64 or
