@@ -28,6 +28,12 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.20.3
+
+### Improved
+
+- The telemetry service will clear the contents of recorded requests, log lines and agent steps once they are more than 30 days old, and keep only the basic records. Before, it kept everything. `docs/what-is-recorded.md` says from which day, and lists what stays.
+
 ## v1.20.2
 
 ### Improved
