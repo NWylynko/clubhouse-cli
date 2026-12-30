@@ -21,12 +21,16 @@ detail for people who want it.
    The one exception is signing in to a Clubhouse account: sign-in requests are recorded
    without their bodies and without their `Authorization` header, and the account
    token header is left out of every recorded request (below). Those tokens last
-   for months, and nothing deletes this database.
+   for months.
 
-2. **There is no retention window.** Nothing deletes anything, ever. There is no
-   TTL, no rotation and no pruning job. That is a decision, not an omission: the
-   control plane forgets a session three hours after it stops being used, and
-   this database is where the history goes instead.
+2. **Contents are cleared after 30 days. The basic records stay.**
+   From 1 January 2027, a daily job clears the contents of records that are more
+   than 30 days old, counted from when they reached the database: request
+   headers, request and response bodies, log lines and the text of your agent's
+   steps. It does not happen to the minute, and a backlog, such as everything
+   recorded before that day, can take several days. The record itself is never
+   deleted: what happened, when, in which session, and from which IP address
+   (the full list is below). Until that day, everything is kept.
 
 3. **A client sends nothing unless you turn it on.** A laptop records nothing
    until a human runs `club telemetry on`. The default is off on every
@@ -255,6 +259,39 @@ that request's record is dropped and nothing counts it.
 These records can wait in the telemetry service for up to about a day before
 they reach its database, or longer if they can't be written then. A record the
 service refuses is dropped.
+
+## What is cleared, and what stays
+
+From the day named at the top of this page, a job runs once a day in the
+telemetry service. It takes the records that reached the database more than 30
+days ago, oldest first, and stops after about five minutes. The next day's run
+continues where it stopped. So contents are usually cleared 30 days after we receive
+them plus up to a day, and later than that while there is a backlog or when a
+run fails.
+
+**Cleared:** the headers, the body, and every other detail of the record that is
+not in the list below. For `client.log`, `client.harness` and `client.report`
+the body is the log line, the text of the step and the report itself. For
+`client.box.sample` it is the whole sample.
+
+**Kept, with no end date:**
+
+- the record's name, its times, the service and version that produced it, the
+  session's pin and permanent id, and the member id;
+- the IP address, method, route, status, duration and size of a request, and the
+  id that ties its records together;
+- the level and subsystem of a log line, whether a body was cut, and how many
+  records were lost before this one;
+- which service a relay record is about and how it went, which tool and what
+  kind of step an agent's record is about, and the program, country and invite
+  pin of a request to clubhouse.sh;
+- three facts taken from the contents before they are cleared: whether the
+  request reported a sync, whether it reported a merge, and which version of
+  `club` joined a session;
+- the date the contents were cleared.
+
+Clearing changes the live database. The database's host can restore an earlier
+state for a limited time, and that state still has the contents.
 
 ## When you run `club feedback`
 
