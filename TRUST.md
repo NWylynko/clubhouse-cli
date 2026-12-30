@@ -60,8 +60,8 @@ is the only durability there is.
 
 ## What the services record
 
-Telemetry records a lot, verbatim, forever, and the page that says exactly what
-is [`docs/what-is-recorded.md`](./docs/what-is-recorded.md) — copied here
+Telemetry records a lot, verbatim, and the page that says exactly what, and how
+long it is kept, is [`docs/what-is-recorded.md`](./docs/what-is-recorded.md) — copied here
 byte-for-byte from the private repo, where a test holds each of its claims to
 the shipped code, and where a second test keeps this copy identical to it.
 The short version: **a laptop records nothing until a human runs `Clubhouse
