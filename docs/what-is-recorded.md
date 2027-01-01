@@ -291,7 +291,11 @@ the body is the log line, the text of the step and the report itself. For
 - the date the contents were cleared.
 
 Clearing changes the live database. The database's host can restore an earlier
-state for a limited time, and that state still has the contents.
+state for a limited time, and that state still has the contents. We can also keep
+our own backups of the telemetry and control plane databases: data deleted from
+a live database, such as an ended session's PIN record, your session history or
+your account, can stay in them for about 30 days more. Telemetry records go into
+those backups without the contents that this job clears.
 
 ## When you run `club feedback`
 
@@ -414,8 +418,8 @@ quietly re-enable you.
   are described above. What is described above is what happens.
 - There is no way to read records back out of the telemetry service over HTTP.
   It accepts records and answers a health check; that is its entire interface.
-- Nothing is sold, shared or sent anywhere else. It goes to one database
-  belonging to whoever runs the control plane. Only the records from
+- Nothing is sold, shared or sent anywhere else. It goes to one database and its
+  backups, belonging to whoever runs the control plane. Only the records from
   clubhouse.sh can wait in the telemetry service first, as described above.
 - Feedback is the one thing that reaches a third party, and only because you
   sent it: `club feedback` becomes an issue in the operator's Linear workspace.
