@@ -28,6 +28,16 @@ that broke you is the version to upgrade to.
 
 Releases before this file existed are in `git tag` only.
 
+## v1.21.0
+
+### Improved
+
+- `club services` and the console now say when a hosted box is parked, which means it's stopped until someone is back in the session. `club box add` and `club box rm` work on a parked box too.
+
+### Additive — an already-installed client is unaffected
+
+- An old client keeps working: a session's box can now be in the state `parked`, which an old client shows as a box that exists, and a box now reports its `main` in the field other members already use.
+
 ## v1.20.3
 
 ### Improved
