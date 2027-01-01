@@ -95,14 +95,18 @@ through `scripts/dejavu` ([Déjà vu](https://github.com/NWylynko/deja-vu)):
 
 - **To have your passes count in CI,** commit first, then run `make gotest` with
   the `dejavu` command on `PATH`, `DEJAVU_TOKEN` set and exactly the Go version in
-  `go.mod`. With uncommitted changes or another version, nothing is recorded.
-- **Without the command or a token** every test runs, as plain `go test` would.
+  `go.mod`. Nothing is recorded with another version, uncommitted changes, or a
+  file that only your machine ignores (`.git/info/exclude`, your own gitignore).
+- **If nothing can be recorded,** every test still runs, and the last line says why.
 - **A recorded failure fails the next run at once,** here and in CI. If the code
   isn't to blame, use GitHub's "Re-run jobs", or here
   `scripts/dejavu run --suite go --rerun -- go test ./...`. An empty commit
   doesn't help.
-- **For a release, skip nothing:** run it without `DEJAVU_TOKEN` and with
-  `GOFLAGS=-count=1`, or Go reuses its own cached results (`(cached)` in the output).
+- **For a release, skip nothing:** run `make fetch-git`, then plain
+  `go test -count=1 ./...` instead of `make gotest`. Without `-count=1`, Go can reuse
+  its own cached results (`(cached)` in the output). Through `scripts/dejavu`, only
+  `--no-skip` leaves nothing out. Never count on a missing or empty `DEJAVU_TOKEN`:
+  outside GitHub, the script can get a token by itself.
 - **Change together:** the Go version in `go.mod` and `dejavu.json`, and the
   deja-vu commit in the workflows and `scripts/dejavu`.
   `scripts/dejavu_test.go` checks both.

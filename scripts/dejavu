@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copied from NWylynko/deja-vu at 5d6b917ccfd33ef75bc1789414b4690fd23238fd (dejavu 0.4.0).
+# Copied from NWylynko/deja-vu at 601fcc2755b05229c79c3696ff7b982dcce1df60 (dejavu 0.5.0).
 # Change it together with the workflows that use that commit.
 #
 # Runs tests through `dejavu`, without trusting it. Each project commits this file.
@@ -16,40 +16,83 @@
 # If the repository has a `.dev-image` file, with one line such as `example.com/shop-dev:1@sha256:...`,
 # `run` uses `dejavu` only where the variable DEV_IMAGE names the same digest. A suite that never runs
 # in that image needs `run --outside-dev-image`, always.
+#
+# The login: a job on GitHub has its own. Anywhere else, unless DEJAVU_TOKEN is set, this runs the
+# project's own `scripts/dejavu-token`, if there is one. It prints the repository's token and nothing else.
+# Only `dejavu` gets the token, and whatever that command prints is never shown.
+#
+# If nothing can be recorded, every test still runs, and the last line says why. On GitHub that line is a
+# notice, and there is also one that says how many tests were left out and how many ran.
 set -u
 
-# Seconds `dejavu` may be busy without waiting for a program it started, such as `go test`.
+# Seconds `dejavu` may be busy without waiting for a program it started, such as `go test`. Also the
+# seconds that scripts/dejavu-token gets.
 hang_limit=${DEJAVU_HANG_LIMIT:-30}
 
 case "${1:-} $* " in
   run\ *" -- "*) ;;
   check\ *) ;;
-  status\ *) exec dejavu "$@" ;;
+  status\ *) ;;
   *) echo "usage: scripts/dejavu run --suite NAME -- COMMAND, or check --suites NAME,NAME, or status" >&2; exit 64 ;;
 esac
 
 # Takes our own option out, because `dejavu` doesn't know it. After `--` it belongs to the test command.
 outside_dev_image=no
+suite=
 if [ "$1" = run ]; then
   ours=yes
+  previous=
   left=$#
   while [ "$left" -gt 0 ]; do
     argument=$1
     shift
     left=$((left - 1))
     [ "$argument" != "--" ] || ours=no
+    [ "$ours $previous" != "yes --suite" ] || suite=$argument
+    previous=$argument
     if [ "$ours $argument" = "yes --outside-dev-image" ]; then outside_dev_image=yes; else set -- "$@" "$argument"; fi
   done
 fi
 
 report=
+
+# The last line, after the tests.
+closing_line() {
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    printf '::notice title=Déjà vu::%s\n' "$(printf '%s' "$1" | sed 's/%/%25/g')" >&2
+  elif [ "$2" = always ]; then
+    printf 'scripts/dejavu: %s\n' "$1" >&2
+  fi
+}
+
+# plain REASON ARGUMENTS: only the test command, because of REASON.
+recorded="Nothing was recorded"
 plain() {
+  reason=$1
+  shift
   [ -z "$report" ] || rm -rf "$report"
-  if [ "$1" = check ]; then echo run; exit 0; fi
+  if [ "$1" = check ]; then
+    echo "scripts/dejavu: $reason" >&2
+    echo run
+    exit 0
+  fi
+  echo "scripts/dejavu: $reason. So every test runs, without dejavu." >&2
   while [ "$1" != "--" ]; do shift; done
   shift
   unset DEJAVU_TOKEN DEJAVU_URL DEJAVU_HANG_LIMIT ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
-  exec "$@"
+  # In the background, a shell without job control makes a program ignore SIGINT and SIGQUIT, and the tests
+  # would inherit that. Where `env` can't undo it, as on a Mac, the line has to come before the tests.
+  if ! env --default-signal=INT,QUIT true 2>/dev/null; then
+    closing_line "$recorded for suite \`$suite\`: $reason." always
+    exec "$@"
+  fi
+  env --default-signal=INT,QUIT -- "$@" <&0 &
+  tests=$!
+  trap 'trap "" INT TERM HUP; kill_tree "$tests"; exit 130' INT TERM HUP
+  wait "$tests"
+  status=$?
+  closing_line "$recorded for suite \`$suite\`: $reason." always
+  exit "$status"
 }
 
 is_running() {
@@ -100,8 +143,42 @@ interrupted() {
   exit 130
 }
 
+# Makes sure that `dejavu` has a login, or sets `reason`.
+log_in() {
+  [ -z "${DEJAVU_TOKEN:-}" ] || return 0
+  if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then return 0; fi
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    reason="GitHub gave this job no login"
+    return 1
+  fi
+  top=$(git rev-parse --show-toplevel 2>/dev/null)
+  if [ -z "$top" ] || ! [ -e "$top/scripts/dejavu-token" ]; then
+    reason="there is no DEJAVU_TOKEN, and the project has no scripts/dejavu-token"
+    return 1
+  fi
+  # KILL also stops what the command started, and nothing can ignore it.
+  { DEJAVU_TOKEN=$(timeout -s KILL "$hang_limit" "$top/scripts/dejavu-token" < /dev/null); } 2>/dev/null
+  status=$?
+  random=${DEJAVU_TOKEN#dejavu_}
+  case "$status $random" in
+    "137 "*) reason="scripts/dejavu-token was stopped after $hang_limit seconds" ;;
+    "0 " | "0 $DEJAVU_TOKEN" | "0 "*[!0-9a-f]*) reason="scripts/dejavu-token failed: what it printed isn't a token" ;;
+    "0 "*)
+      export DEJAVU_TOKEN
+      return 0 ;;
+    *) reason="scripts/dejavu-token failed with exit status $status" ;;
+  esac
+  unset DEJAVU_TOKEN
+  return 1
+}
+
+if [ "$1" = status ]; then
+  log_in || echo "scripts/dejavu: $reason" >&2
+  exec dejavu "$@"
+fi
+
 for needed in dejavu ps awk; do
-  command -v "$needed" >/dev/null || plain "$@"
+  command -v "$needed" >/dev/null || plain "the command \`$needed\` isn't installed" "$@"
 done
 
 # Prints the digest if there is exactly one line, and it names an image with a full digest.
@@ -110,25 +187,20 @@ image_digest() {
     END { if (NR == 1 && length(digest) == 71) print digest }' 2>/dev/null
 }
 
-not_in_dev_image() {
-  echo "scripts/dejavu: $1. So every test runs, and nothing is saved." >&2
-  shift
-  plain "$@"
-}
-
 if [ "$1" = run ] && [ "$outside_dev_image" = no ]; then
   top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] ||
-    not_in_dev_image "Git doesn't say where the repository starts, so its .dev-image can't be found" "$@"
+    plain "Git doesn't say where the repository starts, so its .dev-image can't be found" "$@"
   if [ -e "$top/.dev-image" ] || [ -L "$top/.dev-image" ]; then
     named=$(cat "$top/.dev-image" 2>/dev/null | image_digest)
-    [ -n "$named" ] || not_in_dev_image ".dev-image isn't one line that names an image with its full sha256 digest" "$@"
+    [ -n "$named" ] || plain ".dev-image isn't one line that names an image with its full sha256 digest" "$@"
     running=$(printf '%s\n' "${DEV_IMAGE:-}" | image_digest)
-    [ -n "$running" ] || not_in_dev_image "the code names the image $named, and DEV_IMAGE doesn't say which one this is" "$@"
-    [ "$running" = "$named" ] || not_in_dev_image "this is the image $running, but the code names $named" "$@"
+    [ -n "$running" ] || plain "the code names the image $named, and DEV_IMAGE doesn't say which one this is" "$@"
+    [ "$running" = "$named" ] || plain "this is the image $running, but the code names $named" "$@"
   fi
 fi
 
-report=$(mktemp -d) || plain "$@"
+log_in || plain "$reason" "$@"
+{ report=$(mktemp -d) && [ -d "$report" ]; } || plain "there is no temporary folder" "$@"
 
 if [ "$1" = check ]; then
   DEJAVU_REPORT_DIR="$report" dejavu "$@" > "$report/answer" &
@@ -177,9 +249,26 @@ if [ "$(printf '%s\n' "$verdict" | wc -l)" -eq 1 ] && printf '%s\n' "$verdict" |
 fi
 
 if [ "$trusted" = yes ]; then
+  # Why nothing was recorded, if `dejavu` left that: one line, and not too long to read. Before 0.5.0 it never did.
+  file=$report/not-recorded
+  reason=
+  if [ -e "$file" ] || [ -L "$file" ]; then
+    reason="dejavu gave a reason that can't be shown"
+    if [ -f "$file" ] && [ "$(head -c 1001 "$file" | wc -lc | awk '{ print ($1 == 1 && $2 > 1 && $2 <= 1000) }')" = 1 ]; then
+      reason=$(LC_ALL=C tr -c '[:print:]\n' '?' < "$file")
+    fi
+  fi
+  ran=${verdict#* ran=}
+  case "$verdict" in
+    *" ran=0 skipped=0") closing_line "Suite \`$suite\`: a test had already failed on this code, so nothing ran." github ;;
+    *" skipped=0") # Without any recorded pass, the reason says it all.
+      [ -n "$reason" ] || closing_line "Suite \`$suite\`: no test was left out, and ${ran% *} ran." github ;;
+    *) closing_line "Suite \`$suite\`: left out ${verdict##*=} tests that had already passed on this code, and ${ran% *} ran." github ;;
+  esac
+  [ -z "$reason" ] || closing_line "$recorded for suite \`$suite\`: $reason." always
   rm -rf "$report"
   exit "$status"
 fi
-echo "scripts/dejavu: no usable verdict from dejavu (exit status $status), so the plain command runs" >&2
 stop_all
-plain "$@"
+recorded="It isn't certain that anything was recorded" # It may have saved something before it broke.
+plain "no usable verdict from dejavu (exit status $status)" "$@"
