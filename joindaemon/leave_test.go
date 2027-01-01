@@ -62,14 +62,12 @@ func TestAMemberWhoseFirstLeaveFailsIsStillOut(t *testing.T) {
 }
 
 func TestALeaveThatKeepsFailingIsLoggedAndDoesNotHoldUpTheMember(t *testing.T) {
-	refused := httptest.NewServer(http.NotFoundHandler())
-	refused.Close()
 	failing := httptest.NewServer(&leavingControl{failures: -1})
 	t.Cleanup(failing.Close)
 
 	for name, tc := range map[string]struct{ url, cause string }{
 		"the control plane answers 500": {failing.URL, "database is restarting"},
-		"nothing is listening":          {refused.URL, "control plane unreachable"},
+		"nothing is listening":          {"http://127.0.0.1:1", "control plane unreachable"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			log, took := closeAndLog(t, tc.url)
