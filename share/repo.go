@@ -97,6 +97,27 @@ func Shareable(ctx context.Context, dir string) (Repo, bool) {
 	return r, GuardFolder(r.Dir) == nil && GuardFolder(r.Root) == nil
 }
 
+// RepoFolder is the folder above dir that looks like a repo someone could
+// share, or "". It only looks for .git, so Shareable still has to agree.
+func RepoFolder(dir string) string {
+	if GuardFolder(dir) != nil {
+		return ""
+	}
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			if GuardFolder(dir) != nil {
+				return ""
+			}
+			return dir
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return ""
+		}
+		dir = up
+	}
+}
+
 func (r Repo) RecentBranches(ctx context.Context, n int) []string {
 	out := []string{r.DefaultBranch()}
 	refs, err := sbGit.Output(ctx, r.Root, "for-each-ref", "--sort=-committerdate",
@@ -319,13 +340,13 @@ func GuardFolder(dir string) error {
 		return err
 	}
 	home, _ := os.UserHomeDir()
-	if abs == filepath.Dir(abs) || (home != "" && sameFolder(home, abs)) {
+	if abs == filepath.Dir(abs) || (home != "" && SameFolder(home, abs)) {
 		return fmt.Errorf("%w: %s is your home folder or the disk root — cd into the project folder first", ErrNotAProjectFolder, abs)
 	}
 	return nil
 }
 
-func sameFolder(a, b string) bool {
+func SameFolder(a, b string) bool {
 	if filepath.Clean(a) == filepath.Clean(b) {
 		return true
 	}

@@ -51,6 +51,7 @@ type Plan struct {
 	Repo                   RepoOffer
 	ShareRepo              bool
 	ShareBranch            string
+	LoginsChecked          bool
 }
 
 type RepoOffer struct {
@@ -72,6 +73,9 @@ func (p *Plan) SetAllAgents(a Agent) { p.Merger, p.Watcher, p.Setup = a, a, a }
 
 const (
 	QAgents  = "agents"
+	QMerger  = "merger"
+	QWatcher = "watcher"
+	QSetup   = "setup"
 	QBrief   = "brief"
 	QStarter = "starter"
 	QBox     = "box"
@@ -80,22 +84,26 @@ const (
 	QMirror  = "mirror"
 )
 
+// Detect asks the installed agent CLIs for their login and picks the first usable one.
 func Detect(seedDir string) Plan {
-	var p Plan
-	avail := harness.Available()
-	logins := harness.CheckLogins(context.Background(), avail)
-	for _, a := range avail {
-		if a.Present && logins[a.Name].State != harness.LoggedOut {
-			p.SetAllAgents(Agent{Harness: string(a.Name)})
-			break
-		}
-	}
-	p.Seeded = seedDir != ""
+	return detected(seedDir, harness.CheckLogins(context.Background(), harness.Available()))
+}
+
+// Guess is Detect without asking anyone: the first installed agent CLI.
+func Guess(seedDir string) Plan { return detected(seedDir, nil) }
+
+func detected(seedDir string, logins map[harness.Name]harness.Login) Plan {
+	p := Plan{Seeded: seedDir != ""}
+	p.SetAllAgents(firstUsable(logins))
 	return p
 }
 
 func Ask(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remembered Remembered) (Plan, error) {
 	f := newForm(base, asked, remembered)
+	if agents := f.get(QAgents); agents != nil {
+		agents.markLoggedOut(harness.CheckLogins(context.Background(), harness.Available()))
+		agents.sel = agents.suggested(f.plan.Merger)
+	}
 	f.get("mode").sel = len(f.get("mode").options) - 2
 	s := bufio.NewScanner(in)
 	s.Buffer(make([]byte, 0, 4096), 1<<20)

@@ -224,7 +224,7 @@ func runHost(cmd *cobra.Command, _ []string) error {
 		stop()
 		return shareFromForm(cmd, plan)
 	}
-	if cmd.Name() != "_host" && testHooks().SetupAgent == nil {
+	if cmd.Name() != "_host" && testHooks().SetupAgent == nil && !plan.LoginsChecked {
 		if err := preflightHarnessLogin(ctx, plan); err != nil {
 			return err
 		}

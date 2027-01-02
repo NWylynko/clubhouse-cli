@@ -391,6 +391,7 @@ func TestTheFormOffersToShareOnlyWhereThereIsAProjectRepo(t *testing.T) {
 func TestNpxOpensTheSameFormAsClub(t *testing.T) {
 	t.Parallel()
 	cp := fakecontrol.Start(t)
+	holdHealth(t, cp)
 	m := asAPerson(newMachine(t, cp, "host"))
 	repo := newRepo(t, map[string]string{"index.js": "x\n"})
 	screen := func(c *terminal) string {
@@ -431,7 +432,7 @@ func TestSharingFromTheFormSharesTheRepoAndAsksNothingMore(t *testing.T) {
 
 	c := host.terminal(repo)
 	c.shows("Share this repo (" + filepath.Base(repo) + ")")
-	c.shows("[ share this repo ]")
+	c.shows("Branch                  feature")
 	c.press(toStart, keyEnter)
 	c.shows("sharing feature · 1 file · left out: .env")
 	pin := c.pin(cp)
