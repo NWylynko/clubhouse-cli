@@ -39,6 +39,13 @@ type Login struct {
 
 func (l Login) Fix() string { return LoginFix(l.Harness, l.Bin) }
 
+func LoginCommand(n Name) string {
+	if n == Claude {
+		return "claude auth login"
+	}
+	return string(n) + " login"
+}
+
 func LoginFix(n Name, bin string) string {
 	switch n {
 	case Claude:

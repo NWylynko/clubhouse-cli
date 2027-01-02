@@ -118,29 +118,24 @@ func IsAvailable(name string) bool {
 	return false
 }
 
-func SuggestedModels(n Name) []string {
-	switch Name(strings.ToLower(string(n))) {
-	case Claude:
-		return []string{"opus", "fable", "sonnet", "haiku"}
-	case Codex:
-		return []string{"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"}
-	case Grok:
-		return []string{"grok-4.7", "composer-2.5", "claude-opus-5-5", "claude-sonnet-5-5", "gpt-6.2-sol", "gpt-6.2-astra", "gemini-4-carbon"}
-	default:
-		return nil
-	}
+type Helper struct {
+	Harness      Name
+	Short, Model string
+	Cheaper      bool
 }
 
-func CheapModel(n Name) string {
-	switch n {
-	case Claude:
-		return "sonnet"
-	case Codex:
-		return "gpt-6-luna"
-	case Grok:
-		return "grok-4.7"
-	}
-	return ""
+func (h Helper) Label() string { return string(h.Harness) + "/" + h.Short }
+
+var Helpers = []Helper{
+	{Harness: Claude, Short: "opus", Model: "opus"},
+	{Harness: Claude, Short: "sonnet", Model: "sonnet", Cheaper: true},
+	{Harness: Codex, Short: "sol", Model: "gpt-6.2-sol"},
+	{Harness: Codex, Short: "luna", Model: "gpt-6-luna", Cheaper: true},
+	{Harness: Grok, Short: "grok", Model: "grok-4.7", Cheaper: true},
+}
+
+func IsCheaper(n Name, model string) bool {
+	return slices.ContainsFunc(Helpers, func(h Helper) bool { return h.Harness == n && h.Model == model && h.Cheaper })
 }
 
 func defaultBin(n Name) string {

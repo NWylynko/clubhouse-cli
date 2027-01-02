@@ -51,7 +51,7 @@ the same:
   the code never leaves machines your team owns. The relay still carries only ciphertext.
 
 The optional GitHub mirror is opt-in: it is used only when you pass `--mirror` or leave an
-address in the form's "github backup" field. Sharing a repo never pushes to its `origin`. An
+address in the form's "Sync to a GitHub repo" field. Sharing a repo never pushes to its `origin`. An
 address with a user name or password in it is refused: club uses `GITHUB_TOKEN` instead. It
 pushes to *your* GitHub, over *your* credentials, from whichever member serves git, and only
 ever adds commits: if the mirror's `main` has commits the session doesn't, club leaves it alone
