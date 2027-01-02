@@ -173,7 +173,7 @@ func (q *prompter) line(def string) string {
 
 func (q *prompter) write(fl *field) {
 	fmt.Fprintf(q.out, "\n  %s\n", fl.label)
-	def := fl.text
+	def := fl.text.value()
 	if fl.typing != "" && def == "" {
 		def = fl.placeholder
 	}
@@ -184,7 +184,7 @@ func (q *prompter) write(fl *field) {
 		fmt.Fprintf(q.out, "  %s\n", fl.example)
 	}
 	if ans := q.line(def); ans != "" {
-		fl.text = ans
+		fl.text.set(ans)
 	}
 }
 

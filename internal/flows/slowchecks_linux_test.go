@@ -137,7 +137,7 @@ func TestTheSetupScreenKeepsTheAnswersUntilTheServerAndTheAgentAreReady(t *testi
 
 	c := host.terminal(t.TempDir())
 	c.shows("can't reach Clubhouse right now")
-	c.press(keyEnter, keyEnter, "a plant tracker")
+	c.press(keyEnter, keyEnter, "a plnt tracker", keyWordLeft, keyLeft, keyLeft, keyLeft, "a")
 	claude.answer()
 	c.shows("log in: claude auth login")
 
