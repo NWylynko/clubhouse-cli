@@ -11,34 +11,10 @@ import (
 )
 
 func preflightHarnessLogin(ctx context.Context, plan firstrun.Plan) error {
-	chosen := map[harness.Name]bool{}
-	for _, a := range plan.Agents() {
-		if n := harness.Name(strings.ToLower(strings.TrimSpace(a.Harness))); n != "" && harness.IsAvailable(string(n)) {
-			chosen[n] = true
-		}
-	}
-	needsBuilder := len(chosen) == 0 && plan.Brief != ""
-	if len(chosen) == 0 && !needsBuilder {
-		return nil
-	}
-	var avail []harness.Availability
-	for _, a := range harness.Available() {
-		if chosen[a.Name] || needsBuilder {
-			avail = append(avail, a)
-		}
-	}
-	logins := harness.CheckLogins(ctx, avail)
-
-	var out []harness.Login
-	usable := false
-	for _, l := range logins {
-		if l.State == harness.LoggedOut {
-			out = append(out, l)
-		} else {
-			usable = true
-		}
-	}
-	if len(out) == 0 || (needsBuilder && usable) {
+	out := firstrun.MissingLogins(plan, func(avail []harness.Availability) map[harness.Name]harness.Login {
+		return harness.CheckLogins(ctx, avail)
+	})
+	if len(out) == 0 {
 		return nil
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Harness < out[j].Harness })

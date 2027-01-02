@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -76,9 +77,20 @@ type field struct {
 	example     string
 	more        string
 	err         string
+	touched     bool
 }
 
 type form struct {
+	ctx       context.Context
+	checks    Checks
+	waiting   map[check]bool
+	logins    map[harness.Name]harness.Login
+	serverErr error
+	guessed   map[string]bool
+	starting  bool
+	pressed   Plan
+	stopped   string
+
 	plan          Plan
 	fields        []*field
 	focus         int
@@ -100,8 +112,17 @@ func (f *form) run(in io.Reader, out io.Writer) error {
 	return err
 }
 
-func Form(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remembered Remembered) (Plan, error) {
+// Form opens the setup screen at once and runs the checks behind it. The plan
+// it returns is checked: nothing it needs is logged out, full or unreachable.
+func Form(ctx context.Context, in io.Reader, out io.Writer, base Plan, asked map[string]bool, remembered Remembered, checks Checks) (Plan, error) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	f := newForm(base, asked, remembered)
+	f.ctx, f.checks = ctx, checks
+	return f.ask(in, out)
+}
+
+func (f *form) ask(in io.Reader, out io.Writer) (Plan, error) {
 	if err := f.run(in, out); err != nil {
 		return f.plan, err
 	}
@@ -139,7 +160,10 @@ func newForm(p Plan, asked map[string]bool, remembered Remembered) *form {
 	if remembered.Exists {
 		p = remembered.apply(p, asked)
 	}
-	f := &form{plan: p, boxAnswered: asked[QBox]}
+	f := &form{plan: p, boxAnswered: asked[QBox], waiting: map[check]bool{}, guessed: map[string]bool{}}
+	for _, role := range []string{QMerger, QWatcher, QSetup} {
+		f.guessed[role] = asked[QAgents] && !asked[role]
+	}
 
 	mode := &field{key: "mode", kind: kindChoice, options: []option{
 		{value: modeStart, label: "Start a new session"},
@@ -149,14 +173,9 @@ func newForm(p Plan, asked map[string]bool, remembered Remembered) *form {
 		mode.options = append([]option{{value: modeShare, label: "Share this repo (" + filepath.Base(p.Repo.Root) + ")"}}, mode.options...)
 	}
 	f.fields = append(f.fields, mode, pinField())
-	if len(p.Repo.Branches) > 1 {
+	if p.Repo.Root != "" {
 		branch := &field{key: shareBranch, label: "Branch", kind: kindChoice}
-		for _, b := range p.Repo.Branches {
-			branch.options = append(branch.options, option{value: b, label: b})
-		}
-		if p.Repo.MoreBranches {
-			branch.more = "another one: " + update.Club("share --branch <name>")
-		}
+		branch.offerBranches(p.Repo)
 		f.fields = append(f.fields, branch)
 	}
 
@@ -206,48 +225,74 @@ func newForm(p Plan, asked map[string]bool, remembered Remembered) *form {
 	return f
 }
 
+func (fl *field) offerBranches(r RepoOffer) {
+	fl.options, fl.more = nil, ""
+	for _, b := range r.Branches {
+		fl.options = append(fl.options, option{value: b, label: b})
+	}
+	if r.MoreBranches {
+		fl.more = "another one: " + update.Club("share --branch <name>")
+	}
+}
+
 func agentField(was Agent) *field {
 	fl := &field{key: QAgents, label: "Helper Agents", kind: kindChoice}
-	avail := harness.Available()
-	logins := harness.CheckLogins(context.Background(), avail)
-	cheaper := -1
-	for _, a := range avail {
+	for _, a := range harness.Available() {
 		if !a.Present {
 			continue
-		}
-		off := ""
-		if logins[a.Name].State == harness.LoggedOut {
-			off = "log in: " + harness.LoginCommand(a.Name)
 		}
 		known := was.Model == "" || was.Harness != string(a.Name)
 		for _, h := range harness.Helpers {
 			if h.Harness != a.Name {
 				continue
 			}
-			if h.Cheaper && off == "" && cheaper < 0 {
-				cheaper = len(fl.options)
-			}
 			known = known || h.Model == was.Model
-			fl.options = append(fl.options, option{label: h.Label(), off: off, agent: Agent{Harness: string(h.Harness), Model: h.Model}})
+			fl.options = append(fl.options, option{label: h.Label(), agent: Agent{Harness: string(h.Harness), Model: h.Model}})
 		}
 		if !known {
-			fl.options = append(fl.options, option{label: was.String(), off: off, agent: was})
+			fl.options = append(fl.options, option{label: was.String(), agent: was})
 		}
 	}
-	if cheaper < 0 {
+	fl.offerNone()
+	fl.sel = fl.suggested(was)
+	return fl
+}
+
+// offerNone adds "none" when it is the only entry left to pick.
+func (fl *field) offerNone() {
+	if !slices.ContainsFunc(fl.options, func(o option) bool { return o.off == "" }) {
 		fl.options = append(fl.options, option{label: Agent{}.String()})
-		cheaper = len(fl.options) - 1
 	}
-	fl.sel = cheaper
+}
+
+func (fl *field) markLoggedOut(logins map[harness.Name]harness.Login) {
+	for i, o := range fl.options {
+		n := harness.Name(o.agent.Harness)
+		fl.options[i].off = ""
+		if n != "" && logins[n].State == harness.LoggedOut {
+			fl.options[i].off = "log in: " + harness.LoginCommand(n)
+		}
+	}
+	fl.offerNone()
+}
+
+// suggested is last time's agent if it can be used, or else the first cheaper one.
+func (fl *field) suggested(was Agent) int {
+	sel := slices.IndexFunc(fl.options, func(o option) bool {
+		return o.off == "" && harness.IsCheaper(harness.Name(o.agent.Harness), o.agent.Model)
+	})
+	if sel < 0 {
+		sel = len(fl.options) - 1
+	}
 	for i, o := range fl.options {
 		if o.off != "" || o.agent.Harness != was.Harness {
 			continue
 		}
 		if o.agent.Model == was.Model || was.Model == "" && harness.IsCheaper(harness.Name(o.agent.Harness), o.agent.Model) {
-			fl.sel = i
+			sel = i
 		}
 	}
-	return fl
+	return sel
 }
 
 func (f *form) get(key string) *field {
@@ -281,7 +326,7 @@ func (f *form) visible(fl *field) bool {
 	}
 	switch fl.key {
 	case shareBranch:
-		return f.sharing()
+		return f.sharing() && len(fl.options) > 1
 	case QBox:
 		return f.sharing() || f.plan.Seeded
 	case QBrief, QMirror:
@@ -293,18 +338,24 @@ func (f *form) visible(fl *field) bool {
 func (f *form) move(d int) {
 	for i := f.focus + d; i >= 0 && i < len(f.fields); i += d {
 		if f.visible(f.fields[i]) {
+			f.fields[f.focus].touched = true
 			f.focus = i
 			return
 		}
 	}
 }
 
-func (f *form) Init() tea.Cmd { return nil }
+func (f *form) Init() tea.Cmd {
+	if f.get("mode") == nil {
+		return nil
+	}
+	return tea.Batch(f.begin(checkRepo), f.begin(checkLogins), f.begin(checkServer))
+}
 
 func (f *form) step(fl *field, d int) {
 	for s := fl.sel + d; s >= 0 && s < len(fl.options); s += d {
 		if fl.options[s].off == "" {
-			fl.sel = s
+			fl.sel, fl.touched = s, true
 			return
 		}
 	}
@@ -326,8 +377,7 @@ func (f *form) submit() (tea.Model, tea.Cmd) {
 		f.focus = f.indexOfKey(QMirror)
 		return f, nil
 	}
-	f.done = true
-	return f, tea.Quit
+	return f, f.start()
 }
 
 func (f *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -338,6 +388,8 @@ func (f *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return f.click(m)
 	case tea.KeyMsg:
 		return f.key(m)
+	case repoChecked, loginsChecked, serverChecked:
+		return f, f.learn(msg)
 	}
 	return f, nil
 }
@@ -350,13 +402,15 @@ func (f *form) click(m tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return f, nil
 	}
 	h := f.hits[m.Y]
+	f.fields[f.focus].touched = true
 	f.focus = h.field
 	fl := f.fields[h.field]
 	if fl.kind == kindButton {
 		return f.submit()
 	}
+	f.starting, f.stopped = false, ""
 	if h.option >= 0 && m.X >= h.from && fl.options[h.option].off == "" {
-		fl.sel = h.option
+		fl.sel, fl.touched = h.option, true
 	}
 	return f, nil
 }
@@ -365,6 +419,9 @@ var lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " 
 
 func (f *form) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	fl := f.fields[f.focus]
+	if k.Type != tea.KeyEnter {
+		f.starting, f.stopped = false, ""
+	}
 	switch k.Type {
 	case tea.KeyCtrlC, tea.KeyEsc, tea.KeyCtrlD:
 		return f, tea.Quit
@@ -481,14 +538,18 @@ func (f *form) View() string {
 			f.drawField(&body, i)
 		}
 	}
-	body.text("")
-	for _, l := range wrap("↑/↓ choose · enter next · esc to quit", f.columns()-2) {
+	keys := wrap("↑/↓ choose · enter next · esc to quit", f.columns()-2)
+	f.drawStatus(&body)
+	if f.fitsWithWordmark(len(body.lines) + 1 + len(keys)) {
+		body.text("")
+	}
+	for _, l := range keys {
 		body.text("  " + formDim.Render(l))
 	}
 
 	var c canvas
 	c.text("")
-	if f.height == 0 || len(body.lines)+len(wordmark)+2 <= f.height {
+	if f.fitsWithWordmark(len(body.lines)) {
 		for i, l := range wordmark {
 			if i == len(wordmark)-1 {
 				l += formAccent.Render(wordmarkDot)
@@ -503,9 +564,36 @@ func (f *form) View() string {
 	return strings.Join(append(c.lines, body.lines...), "\n")
 }
 
+func (f *form) fitsWithWordmark(body int) bool {
+	return f.height == 0 || body+len(wordmark)+2 <= f.height
+}
+
+// drawStatus keeps to the button's line when it can, so that the screen doesn't move.
+func (f *form) drawStatus(c *canvas) {
+	waiting, trouble := f.status()
+	button := len(c.lines) - 1
+	if beside := "   " + waiting; waiting != "" && lipgloss.Width(c.lines[button]+beside) <= f.columns() {
+		c.lines[button] += formDim.Render(beside)
+		waiting = ""
+	}
+	for _, l := range wrap(waiting, f.columns()-2) {
+		if l != "" {
+			c.text("  " + formDim.Render(l))
+		}
+	}
+	for _, l := range wrap(trouble, f.columns()-2) {
+		if l != "" {
+			c.text("  " + formError.Render(l))
+		}
+	}
+}
+
 func (f *form) drawMode(c *canvas, i int) {
 	fl := f.fields[i]
 	for j, o := range fl.options {
+		if o.off != "" {
+			o.label += "   " + o.off
+		}
 		line := "  " + formDim.Render(o.label)
 		switch {
 		case j == fl.sel && i == f.focus:
@@ -610,6 +698,9 @@ func (f *form) drawField(c *canvas, i int) {
 			switch {
 			case fl.options[j].off != "":
 				add(line, formDim.Render, j)
+				if j == fl.sel {
+					rows[at].bullet = formAccent.Render("● ")
+				}
 			case j == fl.sel:
 				add(line, formAccent.Render, j)
 				rows[at].bullet = formAccent.Render("● ")
@@ -622,7 +713,7 @@ func (f *form) drawField(c *canvas, i int) {
 			add(fl.more, formDim.Render, -1)
 		}
 	default:
-		add(fl.options[fl.sel].label, plain, -1)
+		add(fl.chosen(), plain, -1)
 	}
 	if fl.err != "" {
 		add(fl.err, formError.Render, -1)
@@ -643,6 +734,14 @@ func (f *form) drawField(c *canvas, i int) {
 		}
 		c.add(gap+r.bullet+r.text, hit{field: i, option: r.option, from: col - 2})
 	}
+}
+
+func (fl *field) chosen() string {
+	o := fl.options[fl.sel]
+	if o.off != "" {
+		return o.label + "   " + o.off
+	}
+	return o.label
 }
 
 func optionLines(fl *field) []string {
@@ -700,7 +799,7 @@ func (f *form) result() Plan {
 	}
 	if f.sharing() {
 		p.ShareRepo = true
-		if b := f.get(shareBranch); b != nil {
+		if b := f.get(shareBranch); f.visible(b) {
 			p.ShareBranch = b.options[b.sel].value
 		}
 		return p

@@ -25,6 +25,17 @@ var errNoAnswerYet = errors.New("no answer yet")
 
 // Wake waits for a control plane that may be asleep to answer.
 func (c *Client) Wake(ctx context.Context) (Health, error) {
+	return c.wake(ctx, func() {
+		controlClientLog.Infof("waking Clubhouse up… this can take up to %d seconds", int(wakeLimit.Seconds()))
+	})
+}
+
+// WakeQuietly is Wake for a caller that says itself what it waits for.
+func (c *Client) WakeQuietly(ctx context.Context) (Health, error) {
+	return c.wake(ctx, func() {})
+}
+
+func (c *Client) wake(ctx context.Context, sayWaking func()) (Health, error) {
 	ctx, cancel := context.WithTimeout(ctx, wakeLimit)
 	defer cancel()
 	var connected atomic.Bool
@@ -36,7 +47,7 @@ func (c *Client) Wake(ctx context.Context) (Health, error) {
 	defer giveUp.Stop()
 	say := time.AfterFunc(wakeSayAfter, func() {
 		if connected.Load() {
-			controlClientLog.Infof("waking Clubhouse up… this can take up to %d seconds", int(wakeLimit.Seconds()))
+			sayWaking()
 		}
 	})
 	defer say.Stop()

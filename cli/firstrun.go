@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,11 +22,13 @@ import (
 	"github.com/nwylynko/clubhouse-cli/harness"
 	"github.com/nwylynko/clubhouse-cli/hoststart"
 	"github.com/nwylynko/clubhouse-cli/joindaemon"
+	"github.com/nwylynko/clubhouse-cli/logx"
 	"github.com/nwylynko/clubhouse-cli/runfile"
 	"github.com/nwylynko/clubhouse-cli/session"
 	"github.com/nwylynko/clubhouse-cli/share"
 	"github.com/nwylynko/clubhouse-cli/starter"
 	"github.com/nwylynko/clubhouse-cli/trust"
+	"github.com/nwylynko/clubhouse-cli/update"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -54,24 +57,31 @@ func isCharDevice(f *os.File) bool {
 }
 
 func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, error) {
-	plan := firstrun.Detect(seedDir)
+	onScreen := interactive(cmd) && isCharDevice(os.Stdin) && isCharDevice(os.Stdout)
+	var plan firstrun.Plan
+	if onScreen {
+		plan = firstrun.Guess(seedDir)
+	} else {
+		plan = firstrun.Detect(seedDir)
+	}
 	asked := map[string]bool{}
 
 	conductorFlag, _ := cmd.Flags().GetString("conductor")
 	modelFlag, _ := cmd.Flags().GetString("model")
 	if conductorFlag != "" {
 		plan.SetAllAgents(firstrun.Agent{Harness: conductorFlag, Model: modelFlag})
+		asked[firstrun.QMerger], asked[firstrun.QWatcher], asked[firstrun.QSetup] = true, true, true
 	}
 	perRole := false
-	for flag, set := range map[string]*firstrun.Agent{
-		"agent-merger": &plan.Merger, "agent-watcher": &plan.Watcher, "agent-setup": &plan.Setup,
+	for role, set := range map[string]*firstrun.Agent{
+		firstrun.QMerger: &plan.Merger, firstrun.QWatcher: &plan.Watcher, firstrun.QSetup: &plan.Setup,
 	} {
-		v, _ := cmd.Flags().GetString(flag)
+		v, _ := cmd.Flags().GetString("agent-" + role)
 		if v == "" {
 			continue
 		}
 		perRole = true
-		*set = parseAgent(v)
+		*set, asked[role] = parseAgent(v), true
 	}
 	if conductorFlag != "" || perRole {
 		asked[firstrun.QAgents] = true
@@ -118,27 +128,33 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	if !interactive(cmd) {
 		return withStarterBrief(plan), false, starterRunsThere(cmd, plan)
 	}
-	if line := signedInLine(controlClient(cmd)); line != "" {
-		fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", line)
-	}
-	offer := make(chan firstrun.RepoOffer, 1)
-	go func() { offer <- repoOffer(cmd) }()
 	client := controlClient(cmd)
-	h, herr := client.Wake(cmd.Context())
-	if herr != nil {
-		return plan, true, notAnswering(client.Base, herr)
-	}
-	switch h.Boxes {
-	case controlplane.BoxesFull:
-		plan.BoxesOff = "all in use"
-	case controlplane.BoxesOff:
-		plan.BoxesOff = "off"
-	}
 	var err error
-	if isCharDevice(os.Stdin) && isCharDevice(os.Stdout) {
-		plan.Repo = <-offer
-		plan, err = firstrun.Form(os.Stdin, cmd.OutOrStdout(), plan, asked, firstrun.Recall())
+	if onScreen {
+		checks := firstrun.Checks{Server: func(ctx context.Context) (string, error) {
+			h, err := client.WakeQuietly(ctx)
+			if errors.Is(err, controlplane.ErrUpgradeRequired) {
+				return "", plainError("this club is too old for Clubhouse. Press esc, run `" + updateCommand() + "`, then run club again.")
+			}
+			if err != nil {
+				return "", notAnswering(client.Base, err)
+			}
+			return boxesUnavailable(h), nil
+		}}
+		if root := folderToOffer(cmd); root != "" {
+			plan.Repo.Root = root
+			checks.Repo = func(ctx context.Context) (firstrun.RepoOffer, bool) { return repoOffer(ctx, root) }
+		}
+		release := holdLogs()
+		plan, err = firstrun.Form(cmd.Context(), os.Stdin, cmd.OutOrStdout(), plan, asked, firstrun.Recall(), checks)
+		release()
+		plan.LoginsChecked = true
 	} else {
+		h, herr := client.Wake(cmd.Context())
+		if herr != nil {
+			return plan, true, notAnswering(client.Base, herr)
+		}
+		plan.BoxesOff = boxesUnavailable(h)
 		plan, err = firstrun.Ask(cmd.InOrStdin(), cmd.OutOrStdout(), plan, asked, firstrun.Recall())
 	}
 	if err != nil {
@@ -158,9 +174,38 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	return withStarterBrief(plan), true, nil
 }
 
+func boxesUnavailable(h controlplane.Health) string {
+	switch h.Boxes {
+	case controlplane.BoxesFull:
+		return "all in use"
+	case controlplane.BoxesOff:
+		return "off"
+	}
+	return ""
+}
+
+func updateCommand() string {
+	dir, err := update.BinaryDir()
+	if err != nil {
+		return "club update"
+	}
+	return update.UpdateCommand(dir)
+}
+
+// holdLogs keeps log lines off the setup screen and prints them after it.
+func holdLogs() (release func()) {
+	var held bytes.Buffer
+	out := logx.SetOutput(&held)
+	return func() {
+		logx.SetOutput(out)
+		_, _ = held.WriteTo(out)
+	}
+}
+
 const offeredBranches = 6
 
-func repoOffer(cmd *cobra.Command) firstrun.RepoOffer {
+// folderToOffer is the repo folder club runs in, found without running git.
+func folderToOffer(cmd *cobra.Command) string {
 	plain := cmd.Name() != "_host"
 	cmd.Flags().Visit(func(f *pflag.Flag) {
 		switch f.Name {
@@ -171,21 +216,27 @@ func repoOffer(cmd *cobra.Command) firstrun.RepoOffer {
 	})
 	wd, err := os.Getwd()
 	if !plain || err != nil || pinFromCwd() != "" {
-		return firstrun.RepoOffer{}
+		return ""
 	}
+	return share.RepoFolder(wd)
+}
+
+func repoOffer(ctx context.Context, root string) (firstrun.RepoOffer, bool) {
+	log := logx.New("share")
 	if _, err := sbGit.Bin(); err != nil {
-		return firstrun.RepoOffer{}
+		log.Errorf("can't look at %s: %v", root, err)
+		return firstrun.RepoOffer{}, false
 	}
-	ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	repo, ok := share.Shareable(ctx, wd)
-	if !ok {
-		return firstrun.RepoOffer{}
+	repo, ok := share.Shareable(ctx, root)
+	if !ok || !share.SameFolder(repo.Root, root) {
+		return firstrun.RepoOffer{}, false
 	}
 	return firstrun.RepoOffer{
 		Root: repo.Root, Unborn: !repo.HasCommits,
 		Branches: repo.RecentBranches(ctx, offeredBranches), MoreBranches: len(repo.Branches) > offeredBranches,
-	}
+	}, true
 }
 
 func withStarterBrief(plan firstrun.Plan) firstrun.Plan {

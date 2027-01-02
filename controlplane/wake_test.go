@@ -227,3 +227,19 @@ func TestAWakeItsCallerGaveUpOnIsTriedAgain(t *testing.T) {
 		t.Fatalf("sent %q, want %s", got(), want)
 	}
 }
+
+func TestAQuietWakeLogsNothingHoweverLongItTakes(t *testing.T) {
+	quickWake(t, 10*time.Second, 5*time.Second)
+	out := logged(t)
+	longEnough := make(chan struct{})
+	c, _ := controlPlane(t, func(w http.ResponseWriter, r *http.Request) {
+		<-longEnough
+		healthy(w, r)
+	})
+	if _, err := c.wake(context.Background(), func() { close(longEnough) }); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "" {
+		t.Errorf("a quiet wake logged:\n%s", out)
+	}
+}

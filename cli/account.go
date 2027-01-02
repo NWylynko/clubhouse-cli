@@ -133,13 +133,3 @@ func nameOr(name string) string {
 	}
 	return name
 }
-
-// SignedInLine is the first-run wizard's one quiet line. It reads only what is
-// saved on this computer, so it never waits on the network or prompts.
-func signedInLine(client *controlplane.Client) string {
-	saved, _, ok := account.Open(client).Status()
-	if !ok {
-		return ""
-	}
-	return "signed in as " + nameOr(saved.DisplayName)
-}

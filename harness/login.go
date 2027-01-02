@@ -132,6 +132,7 @@ func checkLogin(ctx context.Context, n Name, bin string) Login {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.WaitDelay = time.Second // a child of the CLI can hold its output open after it is killed
 	runErr := cmd.Run()
 	if ctx.Err() != nil {
 		return l

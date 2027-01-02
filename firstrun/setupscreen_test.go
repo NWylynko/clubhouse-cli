@@ -268,7 +268,7 @@ func TestThePromptSaysWhatToBuildAndTakesAPaste(t *testing.T) {
 // screenAt draws the setup screen at a terminal size, after some key presses.
 func screenAt(t *testing.T, width, height int, p firstrun.Plan, keys ...tea.KeyType) (tea.Model, []string) {
 	t.Helper()
-	m := firstrun.NewFormForTest(p, map[string]bool{}, firstrun.Remembered{})
+	m := firstrun.SettledFormForTest(p, map[string]bool{}, firstrun.Remembered{})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: height})
 	for _, k := range keys {
 		m, _ = m.Update(tea.KeyMsg{Type: k})
@@ -403,9 +403,10 @@ func TestFlagsWinOverLastTime(t *testing.T) {
 	last.Brief = "last time's idea"
 	base := firstrun.Detect("")
 	base.SetAllAgents(firstrun.Agent{Harness: "codex"})
-	asked := map[string]bool{firstrun.QAgents: true, firstrun.QBox: true, firstrun.QStarter: true}
+	asked := map[string]bool{firstrun.QAgents: true, firstrun.QBox: true, firstrun.QStarter: true,
+		firstrun.QMerger: true, firstrun.QWatcher: true, firstrun.QSetup: true}
 	var out strings.Builder
-	p, err := firstrun.Form(strings.NewReader(startThis), &out, base, asked, lastTime(last, true))
+	p, err := firstrun.FormAfterChecks(strings.NewReader(startThis), &out, base, asked, lastTime(last, true))
 	if err != nil || p.Box || p.Merger != (firstrun.Agent{Harness: "codex"}) || p.Brief != "" {
 		t.Errorf("want codex, laptops and an empty project as the flags said, got %+v, %v", p, err)
 	}

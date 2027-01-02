@@ -28,7 +28,7 @@ func fill(t *testing.T, keys string, base firstrun.Plan, r firstrun.Remembered) 
 	done := make(chan result, 1)
 	go func() {
 		var out strings.Builder
-		p, err := firstrun.Form(strings.NewReader(keys), &out, base, map[string]bool{}, r)
+		p, err := firstrun.FormAfterChecks(strings.NewReader(keys), &out, base, map[string]bool{}, r)
 		done <- result{p, out.String(), err}
 	}()
 	select {
