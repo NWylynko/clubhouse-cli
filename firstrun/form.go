@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -71,7 +72,8 @@ type field struct {
 	kind        fieldKind
 	options     []option
 	sel         int
-	text        string
+	text        *textBox
+	top         int
 	placeholder string
 	typing      string
 	example     string
@@ -149,11 +151,11 @@ func JoinForm(in io.Reader, out io.Writer, problem string) (string, error) {
 		fmt.Fprint(out, "\n  no worries — nothing was joined. run `club join <pin>` when you have one.\n\n")
 		return "", ErrCancelled
 	}
-	return f.fields[0].text, nil
+	return f.fields[0].text.value(), nil
 }
 
 func pinField() *field {
-	return &field{key: "pin", label: "PIN", kind: kindText, placeholder: "the code on your teammate's screen, like kx7m2p"}
+	return &field{key: "pin", label: "PIN", kind: kindText, text: newTextBox(""), placeholder: "the code on your teammate's screen, like kx7m2p"}
 }
 
 func newForm(p Plan, asked map[string]bool, remembered Remembered) *form {
@@ -200,7 +202,7 @@ func newForm(p Plan, asked map[string]bool, remembered Remembered) *form {
 	}
 
 	if !asked[QBrief] {
-		prompt := &field{key: QBrief, label: "Initial Prompt", kind: kindText, text: p.Brief}
+		prompt := &field{key: QBrief, label: "Initial Prompt", kind: kindText, text: newTextBox(p.Brief)}
 		s, started := starter.Lookup(p.Starter)
 		switch {
 		case p.Seeded:
@@ -217,7 +219,7 @@ func newForm(p Plan, asked map[string]bool, remembered Remembered) *form {
 	}
 
 	if !asked[QMirror] {
-		f.fields = append(f.fields, &field{key: QMirror, label: "Sync to a GitHub repo", kind: kindText, text: p.MirrorURL,
+		f.fields = append(f.fields, &field{key: QMirror, label: "Sync to a GitHub repo", kind: kindText, text: newTextBox(p.MirrorURL),
 			placeholder: "off", typing: "paste the repo's URL"})
 	}
 
@@ -364,15 +366,15 @@ func (f *form) step(fl *field, d int) {
 func (f *form) submit() (tea.Model, tea.Cmd) {
 	if f.joining() {
 		pin := f.get("pin")
-		code, err := ParsePIN(pin.text)
+		code, err := ParsePIN(pin.text.value())
 		if err != "" {
 			pin.err = err
 			f.focus = f.indexOfKey("pin")
 			return f, nil
 		}
-		pin.text = code
+		pin.text.set(code)
 	}
-	if m := f.get(QMirror); m != nil && f.visible(m) && durability.BackupAddressHasLogin(m.text) {
+	if m := f.get(QMirror); m != nil && f.visible(m) && durability.BackupAddressHasLogin(m.text.value()) {
 		m.err = "leave out the login and set GITHUB_TOKEN instead"
 		f.focus = f.indexOfKey(QMirror)
 		return f, nil
@@ -415,8 +417,6 @@ func (f *form) click(m tea.MouseMsg) (tea.Model, tea.Cmd) {
 	return f, nil
 }
 
-var lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
-
 func (f *form) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	fl := f.fields[f.focus]
 	if k.Type != tea.KeyEnter {
@@ -432,13 +432,13 @@ func (f *form) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeyUp:
 		if fl.kind == kindChoice {
 			f.step(fl, -1)
-		} else {
+		} else if fl.kind != kindText || !fl.text.upDown(-1) {
 			f.move(-1)
 		}
 	case tea.KeyDown:
 		if fl.kind == kindChoice {
 			f.step(fl, 1)
-		} else {
+		} else if fl.kind != kindText || !fl.text.upDown(1) {
 			f.move(1)
 		}
 	case tea.KeyEnter:
@@ -446,22 +446,9 @@ func (f *form) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return f.submit()
 		}
 		f.move(1)
-	case tea.KeyBackspace:
-		if fl.kind == kindText && fl.text != "" {
-			r := []rune(fl.text)
-			fl.text = string(r[:len(r)-1])
-		}
-	case tea.KeyCtrlU:
+	default:
 		if fl.kind == kindText {
-			fl.text = ""
-		}
-	case tea.KeySpace:
-		if fl.kind == kindText {
-			fl.text += " "
-		}
-	case tea.KeyRunes:
-		if fl.kind == kindText {
-			fl.text += lineBreaks.Replace(string(k.Runes))
+			fl.text.press(k)
 		}
 	}
 	if (fl.key == "pin" || fl.key == QMirror) && k.Type != tea.KeyEnter {
@@ -518,33 +505,34 @@ func (f *form) columns() int {
 	return defaultWidth
 }
 
+func (f *form) column() int {
+	if f.columns() < narrowWidth {
+		return stackColumn
+	}
+	return valueColumn
+}
+
+// textRoom leaves a column for the cursor after the last letter.
+func (f *form) textRoom() int {
+	return max(f.columns()-f.column()-1, 1)
+}
+
 func wrap(s string, width int) []string {
 	return strings.Split(ansi.Wrap(s, max(width, 1), ""), "\n")
 }
 
 func (f *form) View() string {
-	var body canvas
-	for i, fl := range f.fields {
-		if !f.visible(fl) {
-			continue
-		}
-		switch {
-		case fl.key == "mode":
-			f.drawMode(&body, i)
-		case fl.kind == kindButton:
-			f.drawNotices(&body)
-			f.drawButton(&body, i)
-		default:
-			f.drawField(&body, i)
+	const withoutWordmark = 3
+	for _, fl := range f.fields {
+		if fl.kind == kindText {
+			fl.text.width = f.textRoom()
 		}
 	}
-	keys := wrap("↑/↓ choose · enter next · esc to quit", f.columns()-2)
-	f.drawStatus(&body)
-	if f.fitsWithWordmark(len(body.lines) + 1 + len(keys)) {
-		body.text("")
-	}
-	for _, l := range keys {
-		body.text("  " + formDim.Render(l))
+	body := f.drawBody(math.MaxInt)
+	if over := len(body.lines) + withoutWordmark - f.height; f.height > 0 && over > 0 {
+		if p := f.get(QBrief); p != nil && f.visible(p) {
+			body = f.drawBody(max(1, len(p.text.rows())-over))
+		}
 	}
 
 	var c canvas
@@ -562,6 +550,33 @@ func (f *form) View() string {
 	c.text("")
 	f.hits = append(c.hits, body.hits...)
 	return strings.Join(append(c.lines, body.lines...), "\n")
+}
+
+func (f *form) drawBody(textRows int) canvas {
+	var body canvas
+	for i, fl := range f.fields {
+		if !f.visible(fl) {
+			continue
+		}
+		switch {
+		case fl.key == "mode":
+			f.drawMode(&body, i)
+		case fl.kind == kindButton:
+			f.drawNotices(&body)
+			f.drawButton(&body, i)
+		default:
+			f.drawField(&body, i, textRows)
+		}
+	}
+	keys := wrap("↑/↓ choose · enter next · esc to quit", f.columns()-2)
+	f.drawStatus(&body)
+	if f.fitsWithWordmark(len(body.lines) + 1 + len(keys)) {
+		body.text("")
+	}
+	for _, l := range keys {
+		body.text("  " + formDim.Render(l))
+	}
+	return body
 }
 
 func (f *form) fitsWithWordmark(body int) bool {
@@ -647,16 +662,14 @@ func cloudOffLine(p Plan) string {
 	return "Cloud dev containers are " + p.BoxesOff + ", so this session runs on your laptops."
 }
 
-func (f *form) drawField(c *canvas, i int) {
+// drawField shows at most textRows lines of a text, the ones around its cursor.
+func (f *form) drawField(c *canvas, i, textRows int) {
 	fl, focused := f.fields[i], i == f.focus
 	type row struct {
 		bullet, text string
 		option       int
 	}
-	col := valueColumn
-	if f.columns() < narrowWidth {
-		col = stackColumn
-	}
+	col := f.column()
 	room := f.columns() - col
 	var rows []row
 	add := func(text string, style func(...string) string, option int) {
@@ -667,12 +680,16 @@ func (f *form) drawField(c *canvas, i int) {
 	plain := func(s ...string) string { return strings.Join(s, " ") }
 
 	switch {
-	case fl.kind == kindText && fl.text != "" && focused:
-		room--
-		add(fl.text, plain, -1)
-		rows[len(rows)-1].text += formCursor.Render(" ")
-	case fl.kind == kindText && fl.text != "":
-		add(fl.text, plain, -1)
+	case fl.kind == kindText && fl.text.value() != "":
+		lines, cursorRow := fl.text.draw()
+		if !focused {
+			lines = fl.text.rows()
+		}
+		shown := min(len(lines), textRows)
+		fl.top = min(max(fl.top, cursorRow-shown+1), cursorRow, len(lines)-shown)
+		for _, l := range lines[fl.top : fl.top+shown] {
+			rows = append(rows, row{bullet: "  ", text: l, option: -1})
+		}
 	case fl.kind == kindText && focused:
 		text := fl.placeholder
 		if fl.typing != "" {
@@ -767,9 +784,11 @@ func (f *form) summary() string {
 		if fl.kind == kindButton || !f.visible(fl) {
 			continue
 		}
-		value := fl.text
+		var value string
 		if fl.kind == kindChoice {
 			value = fl.options[fl.sel].label
+		} else {
+			value = fl.text.value()
 		}
 		switch {
 		case fl.key == "mode":
@@ -783,7 +802,7 @@ func (f *form) summary() string {
 
 func (f *form) result() Plan {
 	if f.joining() {
-		return Plan{JoinPIN: f.get("pin").text}
+		return Plan{JoinPIN: f.get("pin").text.value()}
 	}
 	p := f.plan
 	if a := f.get(QAgents); a != nil && a.sel != f.agentWas {
@@ -805,10 +824,10 @@ func (f *form) result() Plan {
 		return p
 	}
 	if b := f.get(QBrief); b != nil {
-		p.Brief = strings.TrimSpace(b.text)
+		p.Brief = strings.TrimSpace(b.text.value())
 	}
 	if m := f.get(QMirror); m != nil {
-		p.MirrorURL = strings.TrimSpace(m.text)
+		p.MirrorURL = strings.TrimSpace(m.text.value())
 	}
 	return p
 }

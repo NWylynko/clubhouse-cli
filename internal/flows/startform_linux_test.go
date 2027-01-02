@@ -26,10 +26,12 @@ const (
 	optNew   = "Start a new session"
 	optJoin  = "Join a live session"
 
-	keyDown  = "\x1b[B"
-	keyEnter = "\r"
-	keyEsc   = "\x1b"
-	toStart  = "\t\t\t\t\t\t\t\t\t\t\t\t"
+	keyDown     = "\x1b[B"
+	keyLeft     = "\x1b[D"
+	keyEnter    = "\r"
+	keyEsc      = "\x1b"
+	keyWordLeft = "\x1b[1;5D"
+	toStart     = "\t\t\t\t\t\t\t\t\t\t\t\t"
 )
 
 func openPTY(t *testing.T) (master, tty *os.File) {
