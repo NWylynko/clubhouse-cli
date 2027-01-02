@@ -10,6 +10,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nwylynko/clubhouse-cli/controlplane"
 	"github.com/nwylynko/clubhouse-cli/durability"
@@ -21,28 +22,38 @@ import (
 var ErrCancelled = errors.New("setup cancelled")
 
 const (
-	langEmpty    = "empty"
-	langDescribe = "describe"
-
 	modeStart = "start"
 	modeJoin  = "join"
 	modeShare = "share"
 
 	shareBranch = "branch"
-	shareBox    = "share-box"
+
+	defaultWidth = 80
+	narrowWidth  = 64
+	valueColumn  = 26
+	stackColumn  = 6
 )
 
+var wordmark = []string{
+	"       ██        ██",
+	"▄████  ██ ██  ██ █████▄",
+	"██     ██ ██  ██ ██  ██",
+	"▀████  ██ ▀█████ █████▀ ",
+}
+
+const wordmarkDot = "██"
+
 var (
-	formTitle    = lipgloss.NewStyle().Bold(true)
-	formDim      = lipgloss.NewStyle().Faint(true)
-	formFocus    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
-	formChosen   = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
-	formDisabled = lipgloss.NewStyle().Faint(true).Strikethrough(true)
-	formError    = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+	formAccent = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Light: "#1b7a4b", Dark: "#5cc48f"})
+	formTitle  = lipgloss.NewStyle().Bold(true)
+	formDim    = lipgloss.NewStyle().Faint(true)
+	formCursor = lipgloss.NewStyle().Reverse(true)
+	formError  = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 )
 
 type option struct {
-	value, label, off, note string
+	value, label, off string
+	agent             Agent
 }
 
 type fieldKind int
@@ -61,20 +72,21 @@ type field struct {
 	sel         int
 	text        string
 	placeholder string
-	hint        string
+	typing      string
+	example     string
+	more        string
 	err         string
 }
 
 type form struct {
-	plan       Plan
-	asked      map[string]bool
-	remembered bool
-	fields     []*field
-	focus      int
-	agentWas   string
-	models     map[harness.Name][]string
-	done       bool
-	hits       []hit
+	plan          Plan
+	fields        []*field
+	focus         int
+	agentWas      int
+	boxAnswered   bool
+	width, height int
+	done          bool
+	hits          []hit
 }
 
 // run shows the form until it is submitted (f.done), cancelled, or club gets a
@@ -89,35 +101,24 @@ func (f *form) run(in io.Reader, out io.Writer) error {
 }
 
 func Form(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remembered Remembered) (Plan, error) {
-	p := base
-	if remembered.Exists {
-		p = remembered.apply(p)
-	}
-	f := newForm(p, asked, remembered.Exists)
+	f := newForm(base, asked, remembered)
 	if err := f.run(in, out); err != nil {
-		return p, err
+		return f.plan, err
 	}
 	if !f.done {
 		fmt.Fprint(out, "\n  no worries — nothing was started. run `club` whenever you're ready.\n\n")
-		return p, ErrCancelled
+		return f.plan, ErrCancelled
 	}
 	fmt.Fprint(out, f.summary())
-	p = f.result()
-	if p.MirrorURL != "" && !p.ShareRepo {
-		if name, tok := MirrorCredential(); tok != "" {
-			fmt.Fprintf(out, "  ✓ %s found — mirroring from this machine (the token never leaves it)\n", name)
-		} else {
-			fmt.Fprintf(out, "  ! no GitHub token here (GITHUB_TOKEN / GH_TOKEN) — the snapshot URL is saved,\n"+
-				"    but mirroring waits until one is set\n")
-		}
-	}
+	p := f.result()
+	sayMirrorCredential(out, p)
 	return p, nil
 }
 
 func JoinForm(in io.Reader, out io.Writer, problem string) (string, error) {
 	f := &form{fields: []*field{
 		pinField(),
-		{key: "start", label: "join session", kind: kindButton},
+		{key: "start", kind: kindButton},
 	}}
 	f.fields[0].err = problem
 	if err := f.run(in, out); err != nil {
@@ -131,134 +132,122 @@ func JoinForm(in io.Reader, out io.Writer, problem string) (string, error) {
 }
 
 func pinField() *field {
-	return &field{key: "pin", label: "their PIN", kind: kindText,
-		placeholder: "e.g. kx7m2p", hint: "the 6-character code on your teammate's screen after they ran `club` — you don't make one up"}
+	return &field{key: "pin", label: "PIN", kind: kindText, placeholder: "the code on your teammate's screen, like kx7m2p"}
 }
 
-func newForm(p Plan, asked map[string]bool, remembered bool) *form {
-	f := &form{plan: p, asked: asked, remembered: remembered, agentWas: p.Merger.Harness}
+func newForm(p Plan, asked map[string]bool, remembered Remembered) *form {
+	if remembered.Exists {
+		p = remembered.apply(p, asked)
+	}
+	f := &form{plan: p, boxAnswered: asked[QBox]}
 
-	mode := &field{key: "mode", label: "I want to", kind: kindChoice, options: []option{
-		{value: modeStart, label: "start a new session in a new repo"},
-		{value: modeJoin, label: "join a live session"},
-	}, hint: "starting gives you a PIN to share · joining needs the PIN a teammate already has"}
+	mode := &field{key: "mode", kind: kindChoice, options: []option{
+		{value: modeStart, label: "Start a new session"},
+		{value: modeJoin, label: "Join a live session"},
+	}}
 	if p.Repo.Root != "" {
-		mode.options = append([]option{{value: modeShare, label: "share this repo (" + filepath.Base(p.Repo.Root) + ")"}}, mode.options...)
-		mode.hint = "sharing or starting gives you a PIN to share · joining needs the PIN a teammate already has"
+		mode.options = append([]option{{value: modeShare, label: "Share this repo (" + filepath.Base(p.Repo.Root) + ")"}}, mode.options...)
 	}
 	f.fields = append(f.fields, mode, pinField())
 	if len(p.Repo.Branches) > 1 {
-		branch := &field{key: shareBranch, label: "branch", kind: kindChoice, hint: "the branch your team starts from"}
+		branch := &field{key: shareBranch, label: "Branch", kind: kindChoice}
 		for _, b := range p.Repo.Branches {
 			branch.options = append(branch.options, option{value: b, label: b})
 		}
 		if p.Repo.MoreBranches {
-			branch.hint += " · for one that isn't listed: " + update.Club("share --branch <name>")
+			branch.more = "another one: " + update.Club("share --branch <name>")
 		}
 		f.fields = append(f.fields, branch)
 	}
 
 	if !asked[QAgents] {
-		avail := harness.Available()
-		var logins map[harness.Name]harness.Login
-		done := make(chan struct{})
-		go func() {
-			f.models = harness.ListModels(context.Background(), avail)
-			close(done)
-		}()
-		logins = harness.CheckLogins(context.Background(), avail)
-		<-done
-		agent := &field{key: QAgents, label: "agents", kind: kindChoice,
-			hint: "they set up the repo, merge everyone's work and fix dev-server errors · you still code with whatever agent you like"}
-		for _, a := range avail {
-			o := option{value: string(a.Name), label: string(a.Name)}
-			switch {
-			case !a.Present:
-				o.off = "not installed"
-			case logins[a.Name].State == harness.LoggedOut:
-				o.off = "not logged in — " + logins[a.Name].Fix()
-			}
-			agent.options = append(agent.options, o)
+		agents := agentField(p.Merger)
+		f.agentWas = agents.sel
+		if agents.options[agents.sel].agent != p.Merger {
+			f.agentWas = -1
 		}
-		agent.sel = indexOf(agent.options, p.Merger.Harness)
-		if agent.options[agent.sel].off != "" {
-			agent.sel = firstOn(agent.options)
-		}
-		if agent.options[agent.sel].off != "" {
-			agent.options = append(agent.options, option{value: "", label: "none"})
-			agent.sel = len(agent.options) - 1
-		}
-		f.fields = append(f.fields, agent,
-			&field{key: "model", label: "model", kind: kindChoice, text: p.Merger.Model,
-				hint: "their jobs are small and frequent, so the top models are overkill"})
+		f.fields = append(f.fields, agents)
 	}
 
-	if !asked[QBox] {
-		box := &field{key: QBox, label: "where", kind: kindChoice, options: []option{
-			{value: "yes", label: "on a box we host"},
-			{value: "no", label: "on our laptops"},
-		}, hint: "a box runs the dev server and keeps going when every laptop closes; laptops share the work between you"}
-		if remembered && !p.Box {
-			box.sel = 1
+	if !asked[QBox] && (p.Repo.Root != "" || p.Seeded) {
+		server := &field{key: QBox, label: "Dev Server", kind: kindChoice, options: []option{
+			{value: "yes", label: "Remote Cloud Dev Container", off: p.BoxesOff},
+			{value: "no", label: "Just on our laptops"},
+		}}
+		if !p.Box || p.BoxesOff != "" {
+			server.sel = 1
 		}
-		if p.BoxesOff != "" {
-			box.options[0].off = p.BoxesOff
-			box.sel = 1
-		}
-		f.fields = append(f.fields, box)
-		if p.Repo.Root != "" {
-			where := *box
-			where.key, where.options = shareBox, append([]option{}, box.options...)
-			if !remembered {
-				where.sel = 1
-			}
-			f.fields = append(f.fields, &where)
-		}
+		f.fields = append(f.fields, server)
 	}
 
-	switch {
-	case p.Seeded && !asked[QBrief]:
-		f.fields = append(f.fields, &field{key: QBrief, label: "turn it into", kind: kindText, text: p.Brief,
-			placeholder: "leave the repo as-is", hint: "anything here lets the setup agent make one commit on top of your repo"})
-	case !asked[QStarter] && !asked[QBrief]:
-		lang := &field{key: "language", label: "language", kind: kindChoice,
-			hint: "what the project is written in — the setup agent scaffolds it for you"}
-		lang.options = append(lang.options, option{value: langEmpty, label: "empty project"})
-		for _, l := range starter.Languages {
-			lang.options = append(lang.options, option{value: l.Key, label: l.Label})
+	if !asked[QBrief] {
+		prompt := &field{key: QBrief, label: "Initial Prompt", kind: kindText, text: p.Brief}
+		s, started := starter.Lookup(p.Starter)
+		switch {
+		case p.Seeded:
+			prompt.placeholder = "Leave empty to keep the repo as it is"
+			f.fields = append(f.fields, prompt)
+		case started:
+			prompt.placeholder = "What are you building with " + s.Label + "?"
+			f.fields = append(f.fields, prompt)
+		case !asked[QStarter]:
+			prompt.placeholder = "What are you building, and what should it run on?"
+			prompt.example = "e.g. a plant tracker on Next.js, a chat bot in Go"
+			f.fields = append(f.fields, prompt)
 		}
-		lang.options = append(lang.options, option{value: langDescribe, label: "describe it yourself"})
-		lang.sel = 0
-		if s, ok := starter.Lookup(p.Starter); ok {
-			lang.sel = indexOf(lang.options, s.Lang)
-		} else if p.Brief != "" {
-			lang.sel = len(lang.options) - 1
-		}
-		f.fields = append(f.fields, lang,
-			&field{key: QStarter, label: "framework", kind: kindChoice},
-			&field{key: QBrief, label: "building", kind: kindText, text: p.Brief})
-	case asked[QStarter] && !asked[QBrief] && p.Starter != "":
-		f.fields = append(f.fields, &field{key: QBrief, label: "building", kind: kindText, text: p.Brief,
-			placeholder: "just the starter", hint: "one line on what to build on top of the starter"})
 	}
 
 	if !asked[QMirror] {
-		f.fields = append(f.fields, &field{key: QMirror, label: "github backup", kind: kindText, text: p.MirrorURL,
-			placeholder: "off", hint: "optional git URL to snapshot to — `club export` copies your work out anytime"})
+		f.fields = append(f.fields, &field{key: QMirror, label: "Sync to a GitHub repo", kind: kindText, text: p.MirrorURL,
+			placeholder: "off", typing: "paste the repo's URL"})
 	}
 
-	f.fields = append(f.fields, &field{key: "start", label: "start session", kind: kindButton})
-	f.refresh()
+	f.fields = append(f.fields, &field{key: "start", kind: kindButton})
 	return f
 }
 
-func indexOf(opts []option, value string) int {
-	for i, o := range opts {
-		if o.value == value {
-			return i
+func agentField(was Agent) *field {
+	fl := &field{key: QAgents, label: "Helper Agents", kind: kindChoice}
+	avail := harness.Available()
+	logins := harness.CheckLogins(context.Background(), avail)
+	cheaper := -1
+	for _, a := range avail {
+		if !a.Present {
+			continue
+		}
+		off := ""
+		if logins[a.Name].State == harness.LoggedOut {
+			off = "log in: " + harness.LoginCommand(a.Name)
+		}
+		known := was.Model == "" || was.Harness != string(a.Name)
+		for _, h := range harness.Helpers {
+			if h.Harness != a.Name {
+				continue
+			}
+			if h.Cheaper && off == "" && cheaper < 0 {
+				cheaper = len(fl.options)
+			}
+			known = known || h.Model == was.Model
+			fl.options = append(fl.options, option{label: h.Label(), off: off, agent: Agent{Harness: string(h.Harness), Model: h.Model}})
+		}
+		if !known {
+			fl.options = append(fl.options, option{label: was.String(), off: off, agent: was})
 		}
 	}
-	return 0
+	if cheaper < 0 {
+		fl.options = append(fl.options, option{label: Agent{}.String()})
+		cheaper = len(fl.options) - 1
+	}
+	fl.sel = cheaper
+	for i, o := range fl.options {
+		if o.off != "" || o.agent.Harness != was.Harness {
+			continue
+		}
+		if o.agent.Model == was.Model || was.Model == "" && harness.IsCheaper(harness.Name(o.agent.Harness), o.agent.Model) {
+			fl.sel = i
+		}
+	}
+	return fl
 }
 
 func (f *form) get(key string) *field {
@@ -268,107 +257,6 @@ func (f *form) get(key string) *field {
 		}
 	}
 	return nil
-}
-
-func (f *form) toolchain() starter.Toolchain {
-	p := f.plan
-	if b := f.get(QBox); b != nil {
-		p.Box = b.options[b.sel].value == "yes"
-	}
-	return ToolchainFor(p)
-}
-
-func (f *form) refresh() {
-	tc := f.toolchain()
-	lang := f.get("language")
-	if lang != nil {
-		for i := range lang.options {
-			o := &lang.options[i]
-			o.off = ""
-			if o.value != langEmpty && o.value != langDescribe {
-				o.off = languageUnavailable(o.value, tc)
-			}
-		}
-		fw := f.get(QStarter)
-		prev := ""
-		if len(fw.options) > 0 {
-			prev = fw.options[fw.sel].value
-		} else {
-			prev = f.plan.Starter
-		}
-		fw.options = nil
-		for _, s := range starter.ForLanguage(lang.options[lang.sel].value) {
-			fw.options = append(fw.options, option{value: s.ID, label: s.Label, off: s.Unavailable(tc)})
-		}
-		fw.sel = indexOf(fw.options, prev)
-		if len(fw.options) > 0 && fw.options[fw.sel].off != "" {
-			fw.sel = firstOn(fw.options)
-		}
-		fw.hint = "which framework the setup agent starts from"
-
-		brief := f.get(QBrief)
-		switch lang.options[lang.sel].value {
-		case langEmpty:
-			brief.placeholder, brief.hint = "nothing yet", "optional — one line on what you're making"
-		case langDescribe:
-			brief.placeholder, brief.hint = "e.g. a plant tracker with photos", "describe it and the setup agent picks the stack"
-		default:
-			brief.placeholder, brief.hint = "just the starter", "optional — one line on what to build on top of the starter"
-		}
-	}
-	if m := f.get("model"); m != nil {
-		a := f.get(QAgents)
-		h := a.options[a.sel].value
-		prev := m.text
-		if len(m.options) > 0 {
-			prev = m.options[m.sel].value
-		}
-		m.options = nil
-		list := f.models[harness.Name(h)]
-		if len(list) == 0 {
-			list = harness.SuggestedModels(harness.Name(h))
-		}
-		cheap := harness.CheapModel(harness.Name(h))
-		if hasString(list, cheap) {
-			m.options = append(m.options, option{value: cheap, label: cheap, note: "recommended — plenty for these jobs without burning through your plan"})
-		}
-		for _, s := range list {
-			if s != cheap || !hasString(list, cheap) {
-				m.options = append(m.options, option{value: s, label: s})
-			}
-		}
-		if saved := f.plan.Merger.Model; saved != "" && h == f.agentWas && !hasValue(m.options, saved) && len(f.models[harness.Name(h)]) == 0 {
-			m.options = append(m.options, option{value: saved, label: saved})
-		}
-		m.sel = indexOf(m.options, prev)
-	}
-}
-
-func hasString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
-}
-
-func hasValue(opts []option, value string) bool {
-	for _, o := range opts {
-		if o.value == value {
-			return true
-		}
-	}
-	return false
-}
-
-func firstOn(opts []option) int {
-	for i, o := range opts {
-		if o.off == "" {
-			return i
-		}
-	}
-	return 0
 }
 
 func (f *form) joining() bool {
@@ -392,17 +280,12 @@ func (f *form) visible(fl *field) bool {
 		return false
 	}
 	switch fl.key {
-	case shareBranch, shareBox:
+	case shareBranch:
 		return f.sharing()
-	case QBox, "language", QBrief, QMirror:
+	case QBox:
+		return f.sharing() || f.plan.Seeded
+	case QBrief, QMirror:
 		return !f.sharing()
-	case QStarter:
-		if f.sharing() {
-			return false
-		}
-		return len(fl.options) > 0
-	case "model":
-		return len(fl.options) > 0
 	}
 	return true
 }
@@ -422,7 +305,6 @@ func (f *form) step(fl *field, d int) {
 	for s := fl.sel + d; s >= 0 && s < len(fl.options); s += d {
 		if fl.options[s].off == "" {
 			fl.sel = s
-			f.refresh()
 			return
 		}
 	}
@@ -450,6 +332,8 @@ func (f *form) submit() (tea.Model, tea.Cmd) {
 
 func (f *form) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
+	case tea.WindowSizeMsg:
+		f.width, f.height = m.Width, m.Height
 	case tea.MouseMsg:
 		return f.click(m)
 	case tea.KeyMsg:
@@ -471,12 +355,13 @@ func (f *form) click(m tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if fl.kind == kindButton {
 		return f.submit()
 	}
-	if h.option >= 0 && fl.options[h.option].off == "" {
+	if h.option >= 0 && m.X >= h.from && fl.options[h.option].off == "" {
 		fl.sel = h.option
-		f.refresh()
 	}
 	return f, nil
 }
+
+var lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
 
 func (f *form) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	fl := f.fields[f.focus]
@@ -519,7 +404,7 @@ func (f *form) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyRunes:
 		if fl.kind == kindText {
-			fl.text += string(k.Runes)
+			fl.text += lineBreaks.Replace(string(k.Runes))
 		}
 	}
 	if (fl.key == "pin" || fl.key == QMirror) && k.Type != tea.KeyEnter {
@@ -551,114 +436,229 @@ func ParsePIN(s string) (string, string) {
 	return "", "that doesn't look like a PIN — it's 6 lowercase letters and numbers, like kx7m2p"
 }
 
-type hit struct{ field, option int }
+type hit struct{ field, option, from int }
 
 type canvas struct {
 	lines []string
 	hits  []hit
 }
 
-func (c *canvas) add(line string, field, option int) {
+func (c *canvas) add(line string, h hit) {
 	c.lines = append(c.lines, line)
-	c.hits = append(c.hits, hit{field, option})
+	c.hits = append(c.hits, h)
 }
 
-func (c *canvas) text(s string) {
-	for _, l := range strings.Split(s, "\n") {
-		c.add(l, -1, -1)
+func (c *canvas) text(lines ...string) {
+	for _, l := range lines {
+		c.add(l, hit{field: -1, option: -1})
 	}
 }
 
-const indent = "                  "
+func (f *form) columns() int {
+	if f.width > 0 {
+		return f.width
+	}
+	return defaultWidth
+}
+
+func wrap(s string, width int) []string {
+	return strings.Split(ansi.Wrap(s, max(width, 1), ""), "\n")
+}
 
 func (f *form) View() string {
-	var c canvas
-	c.text("\n  " + formTitle.Render("welcome to Clubhouse.sh") + "\n")
-	if f.joining() {
-		c.text("  Clubhouse lets you, your teammates and all of your agents build one shared\n" +
-			"  project at once. to join, you need the PIN from whoever started the session.\n")
-	} else if f.sharing() {
-		c.text("  Clubhouse lets you, your teammates and all of your agents build one shared\n" +
-			"  project at once. here's the whole setup for sharing this repo — change\n" +
-			"  anything you like, then share. you'll get a PIN to share with your team.")
-		if f.plan.Repo.Unborn {
-			c.text("  nothing is committed yet, so club asks before it commits what's here.")
-		} else {
-			c.text("  only what's committed is shared. env and secret files are left out.")
-		}
-		if f.remembered {
-			c.text(formDim.Render("  (filled in from your last session on this machine)"))
-		}
-		c.text("")
-	} else {
-		c.text("  Clubhouse lets you, your teammates and all of your agents build one shared\n" +
-			"  project at once. here's the whole setup for a new session — change anything\n" +
-			"  you like, then start. you'll get a PIN to share with your team.")
-		if f.remembered {
-			c.text(formDim.Render("  (filled in from your last session on this machine)"))
-		}
-		c.text("")
-	}
+	var body canvas
 	for i, fl := range f.fields {
 		if !f.visible(fl) {
 			continue
 		}
-		focused := i == f.focus
-		if fl.key == QAgents {
-			c.text("")
-			c.text("    " + formDim.Render("clubhouse's agents — they work in the background while you build"))
-		}
-		if fl.kind == kindButton {
-			btn := "[ start session ]"
-			if f.joining() {
-				btn = "[ join session ]"
-			} else if f.sharing() {
-				btn = "[ share this repo ]"
-			}
-			if focused {
-				btn = formFocus.Render("› " + btn)
-			} else {
-				btn = "  " + btn
-			}
-			c.text("")
-			c.add("  "+btn, i, -1)
-			continue
-		}
-		cursor := "  "
-		label := fmt.Sprintf("%-14s", fl.label)
-		if focused {
-			cursor = formFocus.Render("› ")
-			label = formFocus.Render(label)
-		}
-		if focused && fl.kind == kindChoice && len(fl.options) > 1 {
-			c.add("  "+cursor+label, i, -1)
-			for j, o := range fl.options {
-				var line string
-				switch {
-				case o.off != "":
-					line = "  " + formDisabled.Render(o.label) + formDim.Render("  "+o.off)
-				case j == fl.sel:
-					line = formChosen.Render("● " + o.label)
-				default:
-					line = "○ " + o.label
-				}
-				if o.note != "" && o.off == "" {
-					line += formDim.Render("  " + o.note)
-				}
-				c.add("    "+indent+line, i, j)
-			}
-		} else {
-			c.add("  "+cursor+label+f.value(fl, focused), i, -1)
-		}
-		if fl.err != "" {
-			c.add(indent+"  "+formError.Render(fl.err), i, -1)
-		} else if focused && fl.hint != "" {
-			c.add(indent+"  "+formDim.Render(fl.hint), i, -1)
+		switch {
+		case fl.key == "mode":
+			f.drawMode(&body, i)
+		case fl.kind == kindButton:
+			f.drawNotices(&body)
+			f.drawButton(&body, i)
+		default:
+			f.drawField(&body, i)
 		}
 	}
-	c.text("\n  " + formDim.Render("↑/↓ choose · enter next · shift+tab back · or click · esc to quit"))
-	f.hits = c.hits
-	return strings.Join(c.lines, "\n")
+	body.text("")
+	for _, l := range wrap("↑/↓ choose · enter next · esc to quit", f.columns()-2) {
+		body.text("  " + formDim.Render(l))
+	}
+
+	var c canvas
+	c.text("")
+	if f.height == 0 || len(body.lines)+len(wordmark)+2 <= f.height {
+		for i, l := range wordmark {
+			if i == len(wordmark)-1 {
+				l += formAccent.Render(wordmarkDot)
+			}
+			c.text("  " + l)
+		}
+	} else {
+		c.text("  " + formTitle.Render("club") + formAccent.Render("."))
+	}
+	c.text("")
+	f.hits = append(c.hits, body.hits...)
+	return strings.Join(append(c.lines, body.lines...), "\n")
+}
+
+func (f *form) drawMode(c *canvas, i int) {
+	fl := f.fields[i]
+	for j, o := range fl.options {
+		line := "  " + formDim.Render(o.label)
+		switch {
+		case j == fl.sel && i == f.focus:
+			line = formAccent.Render("› " + o.label)
+		case j == fl.sel:
+			line = "  " + o.label
+		}
+		c.add(line, hit{field: i, option: j})
+	}
+	c.text("")
+}
+
+func (f *form) drawButton(c *canvas, i int) {
+	label := "[ start session ]"
+	if f.joining() {
+		label = "[ join session ]"
+	} else if f.sharing() {
+		label = "[ share this repo ]"
+	}
+	c.text("")
+	if i == f.focus {
+		c.add(formAccent.Render("› "+label), hit{field: i, option: -1})
+	} else {
+		c.add("  "+label, hit{field: i, option: -1})
+	}
+}
+
+func (f *form) drawNotices(c *canvas) {
+	var notices []string
+	switch {
+	case f.joining():
+	case f.sharing():
+		notices = append(notices, "Only committed files are shared, without env and secret files.")
+		if f.plan.Repo.Unborn {
+			notices = append(notices, "Nothing is committed yet, so club asks before the first commit.")
+		}
+	case f.plan.BoxesOff != "" && !f.boxAnswered && !f.plan.Seeded:
+		notices = append(notices, cloudOffLine(f.plan))
+	}
+	if len(notices) > 0 {
+		c.text("")
+	}
+	for _, n := range notices {
+		for _, l := range wrap(n, f.columns()-2) {
+			c.text("  " + l)
+		}
+	}
+}
+
+func cloudOffLine(p Plan) string {
+	return "Cloud dev containers are " + p.BoxesOff + ", so this session runs on your laptops."
+}
+
+func (f *form) drawField(c *canvas, i int) {
+	fl, focused := f.fields[i], i == f.focus
+	type row struct {
+		bullet, text string
+		option       int
+	}
+	col := valueColumn
+	if f.columns() < narrowWidth {
+		col = stackColumn
+	}
+	room := f.columns() - col
+	var rows []row
+	add := func(text string, style func(...string) string, option int) {
+		for _, l := range wrap(text, room) {
+			rows = append(rows, row{bullet: "  ", text: style(l), option: option})
+		}
+	}
+	plain := func(s ...string) string { return strings.Join(s, " ") }
+
+	switch {
+	case fl.kind == kindText && fl.text != "" && focused:
+		room--
+		add(fl.text, plain, -1)
+		rows[len(rows)-1].text += formCursor.Render(" ")
+	case fl.kind == kindText && fl.text != "":
+		add(fl.text, plain, -1)
+	case fl.kind == kindText && focused:
+		text := fl.placeholder
+		if fl.typing != "" {
+			text = fl.typing
+		}
+		add(text, plain, -1)
+		for j := range rows {
+			if j > 0 {
+				rows[j].text = formDim.Render(rows[j].text)
+				continue
+			}
+			first, rest := rows[0].text[:1], rows[0].text[1:]
+			rows[0].text = formCursor.Render(first) + formDim.Render(rest)
+		}
+		if fl.example != "" {
+			add(fl.example, formDim.Render, -1)
+		}
+	case fl.kind == kindText:
+		add(fl.placeholder, formDim.Render, -1)
+	case focused:
+		for j, line := range optionLines(fl) {
+			at := len(rows)
+			switch {
+			case fl.options[j].off != "":
+				add(line, formDim.Render, j)
+			case j == fl.sel:
+				add(line, formAccent.Render, j)
+				rows[at].bullet = formAccent.Render("● ")
+			default:
+				add(line, plain, j)
+				rows[at].bullet = "○ "
+			}
+		}
+		if fl.more != "" {
+			add(fl.more, formDim.Render, -1)
+		}
+	default:
+		add(fl.options[fl.sel].label, plain, -1)
+	}
+	if fl.err != "" {
+		add(fl.err, formError.Render, -1)
+	}
+
+	label := "  " + fl.label
+	if focused {
+		label = formAccent.Render("› " + fl.label)
+	}
+	if col == stackColumn {
+		c.add(label, hit{field: i, option: -1})
+		label = ""
+	}
+	for j, r := range rows {
+		gap := strings.Repeat(" ", col-2)
+		if j == 0 && label != "" {
+			gap = label + strings.Repeat(" ", col-4-len([]rune(fl.label)))
+		}
+		c.add(gap+r.bullet+r.text, hit{field: i, option: r.option, from: col - 2})
+	}
+}
+
+func optionLines(fl *field) []string {
+	wide := 0
+	for _, o := range fl.options {
+		wide = max(wide, len([]rune(o.label)))
+	}
+	var out []string
+	for _, o := range fl.options {
+		if o.off != "" {
+			out = append(out, fmt.Sprintf("%-*s   %s", wide, o.label, o.off))
+			continue
+		}
+		out = append(out, o.label)
+	}
+	return out
 }
 
 func (f *form) summary() string {
@@ -668,29 +668,18 @@ func (f *form) summary() string {
 		if fl.kind == kindButton || !f.visible(fl) {
 			continue
 		}
-		fmt.Fprintf(&b, "    %-14s%s\n", fl.label, f.value(fl, false))
+		value := fl.text
+		if fl.kind == kindChoice {
+			value = fl.options[fl.sel].label
+		}
+		switch {
+		case fl.key == "mode":
+			fmt.Fprintf(&b, "  %s\n", value)
+		case value != "":
+			fmt.Fprintf(&b, "  %-*s%s\n", valueColumn-2, fl.label, value)
+		}
 	}
 	return b.String()
-}
-
-func (f *form) value(fl *field, focused bool) string {
-	switch fl.kind {
-	case kindChoice:
-		return fl.options[fl.sel].label
-	case kindText:
-		if fl.text == "" {
-			if focused {
-				return "█ " + formDim.Render(fl.placeholder)
-			}
-			ph, _, _ := strings.Cut(fl.placeholder, " (")
-			return formDim.Render(ph)
-		}
-		if focused {
-			return fl.text + "█"
-		}
-		return fl.text
-	}
-	return ""
 }
 
 func (f *form) result() Plan {
@@ -698,25 +687,16 @@ func (f *form) result() Plan {
 		return Plan{JoinPIN: f.get("pin").text}
 	}
 	p := f.plan
-	if a := f.get(QAgents); a != nil {
-		h := a.options[a.sel].value
-		model := ""
-		if m := f.get("model"); len(m.options) > 0 {
-			model = m.options[m.sel].value
-		}
-		if h == "" || h != f.agentWas || model != p.Merger.Model {
-			p.SetAllAgents(Agent{Harness: h, Model: model})
-		}
+	if a := f.get(QAgents); a != nil && a.sel != f.agentWas {
+		p.SetAllAgents(a.options[a.sel].agent)
 	}
-	box := f.get(QBox)
-	if f.sharing() {
-		box = f.get(shareBox)
+	if b := f.get(QBox); b != nil && f.visible(b) {
+		p.Box = b.options[b.sel].value == "yes"
+	} else if !f.boxAnswered {
+		p.Box = p.BoxesOff == ""
 	}
-	if box != nil {
-		p.Box = box.options[box.sel].value == "yes"
-		if !p.Box {
-			p.BoxTarget = ""
-		}
+	if !p.Box && !f.boxAnswered {
+		p.BoxTarget = ""
 	}
 	if f.sharing() {
 		p.ShareRepo = true
@@ -725,18 +705,7 @@ func (f *form) result() Plan {
 		}
 		return p
 	}
-	if lang := f.get("language"); lang != nil {
-		brief := strings.TrimSpace(f.get(QBrief).text)
-		switch v := lang.options[lang.sel].value; v {
-		case langEmpty:
-			p.Starter, p.Brief = "", brief
-		case langDescribe:
-			p.Starter, p.Brief = "", brief
-		default:
-			fw := f.get(QStarter)
-			p.Starter, p.Brief = fw.options[fw.sel].value, brief
-		}
-	} else if b := f.get(QBrief); b != nil {
+	if b := f.get(QBrief); b != nil {
 		p.Brief = strings.TrimSpace(b.text)
 	}
 	if m := f.get(QMirror); m != nil {

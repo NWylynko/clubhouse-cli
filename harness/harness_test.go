@@ -248,14 +248,17 @@ func TestAvailableListsOnlyInstalledHarnesses(t *testing.T) {
 	}
 }
 
-func TestSuggestedModelsAreHintsForEveryKnownHarness(t *testing.T) {
-	for _, n := range []harness.Name{harness.Claude, harness.Codex, harness.Grok} {
-		if len(harness.SuggestedModels(n)) == 0 {
-			t.Errorf("no model hints for %s", n)
+func TestEveryHarnessHasOneCheaperHelper(t *testing.T) {
+	for _, n := range harness.All {
+		cheaper := 0
+		for _, h := range harness.Helpers {
+			if h.Harness == n && harness.IsCheaper(n, h.Model) {
+				cheaper++
+			}
 		}
-	}
-	if got := harness.SuggestedModels("nope"); got != nil {
-		t.Errorf("unknown harness should have no hints, got %v", got)
+		if cheaper != 1 {
+			t.Errorf("%s has %d cheaper helpers, want the one a new user starts on", n, cheaper)
+		}
 	}
 }
 

@@ -157,6 +157,9 @@ func startShare(ctx context.Context, cmd *cobra.Command, sit share.Situation, an
 
 	if !repo.IsRepo && ans.From == share.FromNew {
 		args := onBox(base)
+		if ans.Host == share.HostLaptop && cmd.Flags().Changed("host") {
+			args = append(args, "--box=false")
+		}
 		if ans.Stack != "" {
 			args = append(args, "--stack", ans.Stack)
 		}

@@ -22,9 +22,9 @@ import (
 )
 
 const (
-	optShare = "share this repo"
-	optNew   = "start a new session in a new repo"
-	optJoin  = "join a live session"
+	optShare = "Share this repo"
+	optNew   = "Start a new session"
+	optJoin  = "Join a live session"
 
 	keyDown  = "\x1b[B"
 	keyEnter = "\r"
@@ -397,7 +397,7 @@ func TestNpxOpensTheSameFormAsClub(t *testing.T) {
 		c.options()
 		c.quit()
 		out := plainText(c.output())
-		out = out[strings.Index(out, "welcome to"):]
+		out = out[strings.Index(out, "▄████"):]
 		return out[:strings.Index(out, "esc to quit")]
 	}
 	for name, dir := range map[string]string{"repo": repo, "plain folder": t.TempDir()} {
@@ -414,7 +414,7 @@ func TestNpxWithFlagsStillSharesWithoutTheForm(t *testing.T) {
 	c := m.npx(newRepo(t, map[string]string{"index.js": "x\n"}), "--yes")
 	c.shows("sharing main · 1 file")
 	c.pin(cp)
-	if strings.Contains(plainText(c.output()), "I want to") {
+	if strings.Contains(plainText(c.output()), "Helper Agents") {
 		t.Error("npx clubhouse.sh --yes opened the form")
 	}
 }
@@ -430,7 +430,7 @@ func TestSharingFromTheFormSharesTheRepoAndAsksNothingMore(t *testing.T) {
 	writeFile(t, filepath.Join(repo, ".env"), "KEY=1\n")
 
 	c := host.terminal(repo)
-	c.shows("share this repo (" + filepath.Base(repo) + ")")
+	c.shows("Share this repo (" + filepath.Base(repo) + ")")
 	c.shows("[ share this repo ]")
 	c.press(toStart, keyEnter)
 	c.shows("sharing feature · 1 file · left out: .env")
@@ -516,9 +516,8 @@ func TestStartingANewSessionInARepoLeavesTheRepoOut(t *testing.T) {
 	c.options()
 	c.press(keyDown)
 	c.shows("[ start session ]")
-	c.press(keyEnter, keyEnter)
-	c.shows("where")
-	c.press(keyDown, toStart, keyEnter)
+	c.shows("Cloud dev containers are off, so this session runs on your laptops.")
+	c.press(toStart, keyEnter)
 	pin := c.pin(cp)
 	if sharedFile(t, cp, pin, "index.js") != "" {
 		t.Error("a new session in a new repo carried the folder's files")

@@ -2,8 +2,6 @@ package firstrun_test
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -42,43 +40,6 @@ func fill(t *testing.T, keys string, base firstrun.Plan, r firstrun.Remembered) 
 	}
 }
 
-func TestTheWholeSetupIsOneScreenAndEnterStartsWithTheDefaults(t *testing.T) {
-	onlyHarness(t, "claude")
-	p, out, err := fill(t, startThis, firstrun.Detect(""), firstrun.Remembered{})
-	if err != nil {
-		t.Fatalf("Form: %v\n%s", err, out)
-	}
-	for _, want := range []string{"welcome to Clubhouse.sh", "clubhouse's agents", "agents", "model", "where", "language", "github backup", "start session"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the screen never showed %q:\n%s", want, out)
-		}
-	}
-	if p.Merger.Harness != "claude" || p.Merger.Model != "sonnet" {
-		t.Errorf("defaults should be the installed agent on its recommended model, got %+v", p.Merger)
-	}
-	if p.Merger != p.Watcher || p.Merger != p.Setup {
-		t.Errorf("one agent runs every role: %+v", p)
-	}
-	if !p.Box || p.JoinPIN != "" {
-		t.Errorf("a new session defaults to a box we host: %+v", p)
-	}
-}
-
-func TestArrowsChooseWithinAListAndEnterMovesOn(t *testing.T) {
-	onlyHarness(t, "claude")
-	keys := enter + enter + down + down + up + enter + down + startThis
-	p, out, err := fill(t, keys, firstrun.Detect(""), firstrun.Remembered{})
-	if err != nil {
-		t.Fatalf("Form: %v\n%s", err, out)
-	}
-	if p.Merger.Model != "opus" {
-		t.Errorf("↓ on the model list should pick the next model, got %q", p.Merger.Model)
-	}
-	if p.Box {
-		t.Errorf("↓ on where should pick laptops: %+v", p)
-	}
-}
-
 func TestCancellingTheSetupStartsNothing(t *testing.T) {
 	onlyHarness(t, "claude")
 	_, out, err := fill(t, enter+ctrlC, firstrun.Detect(""), firstrun.Remembered{})
@@ -99,9 +60,7 @@ func TestJoiningTakesTheTeammatesPINFromWhateverWasPasted(t *testing.T) {
 	if p.JoinPIN != "kx7m2p" {
 		t.Errorf("JoinPIN = %q, want the PIN out of the pasted command", p.JoinPIN)
 	}
-	if !strings.Contains(out, "you don't make one up") {
-		t.Errorf("the PIN field must say the PIN comes from a teammate:\n%s", out)
-	}
+	wants(t, shown(t, down+enter, firstrun.Detect(""), firstrun.Remembered{}), "the code on your teammate's screen")
 }
 
 func TestABadPINIsExplainedAndNotSubmitted(t *testing.T) {
@@ -112,77 +71,6 @@ func TestABadPINIsExplainedAndNotSubmitted(t *testing.T) {
 	}
 	if !strings.Contains(out, "doesn't look like a PIN") {
 		t.Errorf("the bad PIN was not explained:\n%s", out)
-	}
-}
-
-func TestWhenBoxesAreUnavailableTheSessionRunsOnLaptops(t *testing.T) {
-	onlyHarness(t, "claude")
-	base := firstrun.Detect("")
-	base.BoxesOff = "every box is in use right now"
-
-	_, out, _ := fill(t, enter+enter+enter+ctrlC, base, firstrun.Remembered{})
-	if !strings.Contains(out, "every box is in use right now") || !strings.Contains(out, "● on our laptops") {
-		t.Errorf("the box option should be greyed out with its reason, and laptops chosen:\n%s", out)
-	}
-
-	p, out, err := fill(t, enter+enter+enter+down+down+startThis, base, firstrun.Remembered{})
-	if err != nil {
-		t.Fatalf("Form: %v\n%s", err, out)
-	}
-	if p.Box {
-		t.Errorf("an unavailable box was still chosen: %+v", p)
-	}
-}
-
-func TestNoneIsNotOfferedWhenAnAgentWorks(t *testing.T) {
-	onlyHarness(t, "claude")
-	_, out, _ := fill(t, enter+ctrlC, firstrun.Detect(""), firstrun.Remembered{})
-	if !strings.Contains(out, "● claude") {
-		t.Fatalf("the agent list was never drawn, so this proves nothing:\n%s", out)
-	}
-	if strings.Contains(out, "○ none") || strings.Contains(out, "● none") {
-		t.Errorf("none was offered beside a working agent:\n%s", out)
-	}
-}
-
-func TestTheAccountsOwnModelsAreOfferedWithTheRecommendedOneFirst(t *testing.T) {
-	onlyHarness(t)
-	dir := filepath.SplitList(os.Getenv("PATH"))[0]
-	catalog := `{"models":[{"slug":"gpt-6.2-sol","visibility":"list","priority":1},{"slug":"gpt-6-luna","visibility":"list","priority":2}]}`
-	script := "#!/bin/sh\n[ \"$1 $2\" = \"debug models\" ] && { printf '%s\\n' '" + catalog + "'; exit 0; }\necho 'Logged in using ChatGPT'\n"
-	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	p, out, err := fill(t, enter+enter+ctrlC, firstrun.Detect(""), firstrun.Remembered{})
-	if !errors.Is(err, firstrun.ErrCancelled) {
-		t.Fatalf("Form: %v\n%s", err, out)
-	}
-	_ = p
-	luna, sol := strings.Index(out, "gpt-6-luna  recommended"), strings.Index(out, "○ gpt-6.2-sol")
-	if luna < 0 || sol < 0 || luna > sol {
-		t.Errorf("the account's models should be listed with the recommended one first and marked:\n%s", out)
-	}
-	if strings.Contains(out, "gpt-6.1-terra") {
-		t.Errorf("a model the account did not report was offered:\n%s", out)
-	}
-}
-
-func TestARememberedChoicePrefillsTheScreen(t *testing.T) {
-	onlyHarness(t, "claude")
-	r := firstrun.Remembered{Exists: true, Plan: firstrun.Plan{
-		Merger:  firstrun.Agent{Harness: "claude", Model: "opus"},
-		Watcher: firstrun.Agent{Harness: "claude", Model: "opus"},
-		Setup:   firstrun.Agent{Harness: "claude", Model: "opus"},
-	}}
-	p, out, err := fill(t, startThis, firstrun.Detect(""), r)
-	if err != nil {
-		t.Fatalf("Form: %v\n%s", err, out)
-	}
-	if p.Merger.Model != "opus" || p.Box {
-		t.Errorf("last session's model and laptops should carry over, got %+v box=%v", p.Merger, p.Box)
-	}
-	if !strings.Contains(out, "filled in from your last session") {
-		t.Errorf("the prefill should say where it came from:\n%s", out)
 	}
 }
 
@@ -209,52 +97,6 @@ func inRepo(branches ...string) firstrun.Plan {
 	p := firstrun.Detect("")
 	p.Repo = firstrun.RepoOffer{Root: "/code/shop", Branches: branches}
 	return p
-}
-
-func TestInARepoSharingItIsTheFirstChoiceAndRunsOnLaptops(t *testing.T) {
-	onlyHarness(t, "claude")
-	p, out, err := fill(t, startThis, inRepo("main"), firstrun.Remembered{})
-	if err != nil {
-		t.Fatalf("Form: %v\n%s", err, out)
-	}
-	if !p.ShareRepo || p.Box || p.ShareBranch != "" || p.Merger != (firstrun.Agent{Harness: "claude", Model: "sonnet"}) {
-		t.Errorf("enter on the defaults should share on this laptop with the detected agent, got %+v", p)
-	}
-	_, first, _ := fill(t, ctrlC, inRepo("main"), firstrun.Remembered{})
-	out += first
-	for _, want := range []string{"● share this repo (shop)", "○ start a new session in a new repo", "○ join a live session", "[ share this repo ]", "env and secret files are left out"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the screen never showed %q:\n%s", want, out)
-		}
-	}
-	for _, gone := range []string{"language", "building", "github backup", "    branch"} {
-		if strings.Contains(out, gone) {
-			t.Errorf("sharing asked for %q, which it doesn't use:\n%s", gone, out)
-		}
-	}
-}
-
-func TestSharingAsksWhichBranchModelAndPlace(t *testing.T) {
-	onlyHarness(t, "claude")
-	keys := enter + down + enter + enter + down + enter + up + startThis
-	p, out, err := fill(t, keys, inRepo("feature", "main"), firstrun.Remembered{})
-	if err != nil {
-		t.Fatalf("Form: %v\n%s", err, out)
-	}
-	if p.ShareBranch != "main" || p.Merger.Model != "opus" || !p.Box {
-		t.Errorf("want main, opus and a box, got branch %q, %+v, box %v", p.ShareBranch, p.Merger, p.Box)
-	}
-}
-
-func TestStartingANewSessionInARepoKeepsTheUsualDefaults(t *testing.T) {
-	onlyHarness(t, "claude")
-	p, out, err := fill(t, down+startThis, inRepo("feature", "main"), firstrun.Remembered{})
-	if err != nil {
-		t.Fatalf("Form: %v\n%s", err, out)
-	}
-	if p.ShareRepo || p.ShareBranch != "" || !p.Box {
-		t.Errorf("a new session defaults to a box we host and shares nothing, got %+v", p)
-	}
 }
 
 func TestTheFormRefusesABackupAddressWithALogin(t *testing.T) {

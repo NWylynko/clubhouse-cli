@@ -342,11 +342,7 @@ func HumanPrompt(s Situation, p Preview, uncommitted string) string {
 	var b strings.Builder
 	switch {
 	case s.Repo.Guarded:
-		b.WriteString("Start a new blank app? [Y/n]")
-		if s.BoxesOff == "" {
-			b.WriteString(" · add b to host on a remote box")
-		}
-		b.WriteString(": ")
+		b.WriteString("Start a new blank app? [Y/n]: ")
 		return b.String()
 	case !s.Repo.IsRepo:
 		fmt.Fprintf(&b, "This folder isn't a git repo yet.\n  %s\n", p.Summary())
@@ -354,10 +350,10 @@ func HumanPrompt(s Situation, p Preview, uncommitted string) string {
 			b.WriteString("  " + n + "\n")
 		}
 		if s.DefaultFrom() == FromNew {
-			b.WriteString("It's empty, so: start a new blank app? [Y/n]")
-		} else {
-			b.WriteString("Work from this folder (Enter: makes it a repo and commits it) or start a new blank app (new)? · n to cancel")
+			b.WriteString("It's empty, so: start a new blank app? [Y/n]: ")
+			return b.String()
 		}
+		b.WriteString("Work from this folder (Enter: makes it a repo and commits it) or start a new blank app (new)? · n to cancel")
 		if s.BoxesOff == "" {
 			b.WriteString(" · add b to host on a remote box")
 		}

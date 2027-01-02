@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nwylynko/clubhouse-cli/devserver"
@@ -93,104 +95,46 @@ func Detect(seedDir string) Plan {
 }
 
 func Ask(in io.Reader, out io.Writer, base Plan, asked map[string]bool, remembered Remembered) (Plan, error) {
-	p := base
+	f := newForm(base, asked, remembered)
+	f.get("mode").sel = len(f.get("mode").options) - 2
 	s := bufio.NewScanner(in)
 	s.Buffer(make([]byte, 0, 4096), 1<<20)
 	q := &prompter{in: s, out: out}
-
-	if remembered.Exists {
-		p = remembered.apply(p)
-		fmt.Fprint(out, remembered.render())
-		if q.yesNo("use these?", true) {
-			asked = withAll(asked, QAgents, QBox, QMirror)
-		} else {
-			p.Box = remembered.UsedBox
-			p.BoxTarget = remembered.Plan.BoxTarget
+	for _, fl := range f.fields {
+		switch {
+		case fl.key == "mode" || !f.visible(fl):
+		case fl.kind == kindChoice:
+			q.choose(fl)
+		case fl.kind == kindText:
+			q.write(fl)
 		}
 	}
-
-	if !asked[QAgents] {
-		avail := harness.Available()
-		logins := harness.CheckLogins(context.Background(), avail)
-		installed := make([]harness.Name, 0, len(avail))
-		q.loggedOut = map[harness.Name]harness.Login{}
-		var names []string
-		for _, a := range avail {
-			mark := "✗"
-			switch {
-			case a.Present && logins[a.Name].State == harness.LoggedOut:
-				mark = "✗ not logged in"
-				q.loggedOut[a.Name] = logins[a.Name]
-			case a.Present:
-				mark = "✓"
-				installed = append(installed, a.Name)
-			}
-			names = append(names, fmt.Sprintf("%s %s", a.Name, mark))
-		}
-		fmt.Fprintf(out, "\n  agents on PATH: %s\n", strings.Join(names, "  "))
-		for _, a := range avail {
-			if l, ok := q.loggedOut[a.Name]; ok {
-				fmt.Fprintf(out, "    %s is not logged in — %s, then restart club to use it\n", a.Name, l.Fix())
-			}
-		}
-		fmt.Fprintln(out)
-		if len(installed) == 0 && len(q.loggedOut) > 0 {
-			fmt.Fprintf(out, "  no logged-in agent CLI — the fleet will merge mechanically and cannot scaffold.\n"+
-				"  log in (above) and restart to get the full fleet.\n\n")
-		} else if len(installed) == 0 {
-			fmt.Fprintf(out, "  no agent CLI installed — the fleet will merge mechanically and cannot scaffold.\n"+
-				"  install Claude Code / Codex / Grok and restart to get the full fleet.\n\n")
-		} else if q.yesNo("use one agent for the whole fleet?", true) {
-			a := q.agent("agent", installed, p.Merger)
-			p.SetAllAgents(a)
-		} else {
-			p.Merger = q.agent("merger", installed, p.Merger)
-			p.Watcher = q.agent("error-watcher", installed, p.Watcher)
-			p.Setup = q.agent("setup", installed, p.Setup)
-		}
-	}
-
-	if !asked[QBox] && p.BoxesOff != "" {
-		fmt.Fprintf(out, "\n  boxes aren't available right now (%s) — this session runs on your laptops\n", p.BoxesOff)
-		p.Box = false
-	} else if !asked[QBox] {
-		fmt.Fprintf(out, "\n  run this session on a box?  (we host it; your laptop can close)\n"+
-			"  we are not your backup — the box is for liveness. `--mirror` snapshots to GitHub.\n")
-		p.Box = q.yesNo("  box?", p.Box)
-	}
-
-	switch {
-	case p.Seeded && !asked[QBrief]:
-		fmt.Fprintf(out, "\n  what should we turn this repo into?  (blank = leave it as-is)\n"+
-			"  a non-blank answer lets the setup agent make ONE commit against the repo you seeded.\n")
-		p.Brief = q.line(fmt.Sprintf("  >%s ", defaultHint(p.Brief)), p.Brief)
-	case !asked[QStarter] && !asked[QBrief]:
-		q.pickStarter(&p, ToolchainFor(p))
-	case asked[QStarter] && !asked[QBrief] && p.Starter != "":
-		q.askPrompt(&p)
-	}
-
-	if !asked[QMirror] {
-		fmt.Fprintf(out, "\n  blank is safe: `club export <path>` copies your workspace out whenever you like,\n"+
-			"  as a plain git repo with no account involved.\n")
-		p.MirrorURL = q.line(fmt.Sprintf("  github snapshot   (blank = off)%s > ", defaultHint(p.MirrorURL)), p.MirrorURL)
-		if durability.BackupAddressHasLogin(p.MirrorURL) {
-			return p, errors.New(durability.LoginInBackup)
-		}
-		if p.MirrorURL != "" {
-			if name, tok := MirrorCredential(); tok != "" {
-				fmt.Fprintf(out, "    ✓ %s found — mirroring from this machine (the token never leaves it)\n", name)
-			} else {
-				fmt.Fprintf(out, "    ! no GitHub token in this environment (GITHUB_TOKEN / GH_TOKEN) —\n"+
-					"      the URL is recorded, but mirroring stays paused until one is set here\n")
-			}
-		}
-	}
-
 	if err := s.Err(); err != nil {
-		return p, err
+		return f.plan, err
+	}
+	p := f.result()
+	if durability.BackupAddressHasLogin(p.MirrorURL) {
+		return p, errors.New(durability.LoginInBackup)
+	}
+	if !asked[QBox] && !p.Seeded && p.BoxesOff != "" {
+		fmt.Fprintf(out, "\n  %s\n", cloudOffLine(p))
+	}
+	if !asked[QMirror] {
+		sayMirrorCredential(out, p)
 	}
 	return p, nil
+}
+
+func sayMirrorCredential(out io.Writer, p Plan) {
+	if p.MirrorURL == "" || p.ShareRepo {
+		return
+	}
+	if name, tok := MirrorCredential(); tok != "" {
+		fmt.Fprintf(out, "  ✓ %s found — syncing from this machine (the token never leaves it)\n", name)
+		return
+	}
+	fmt.Fprint(out, "  ! no GitHub token here (GITHUB_TOKEN / GH_TOKEN) — the repo's URL is saved,\n"+
+		"    but syncing waits until one is set\n")
 }
 
 func MirrorCredential() (string, string) {
@@ -205,96 +149,72 @@ func MirrorCredential() (string, string) {
 type prompter struct {
 	in  *bufio.Scanner
 	out io.Writer
-
-	loggedOut map[harness.Name]harness.Login
 }
 
-func (q *prompter) line(prompt, def string) string {
-	fmt.Fprint(q.out, prompt)
+func (q *prompter) line(def string) string {
+	fmt.Fprint(q.out, "  > ")
+	if def != "" {
+		fmt.Fprintf(q.out, "[%s] ", def)
+	}
 	if !q.in.Scan() {
 		fmt.Fprintln(q.out)
-		return def
-	}
-	txt := strings.TrimSpace(q.in.Text())
-	if txt == "" {
-		return def
-	}
-	return txt
-}
-
-func (q *prompter) yesNo(question string, def bool) bool {
-	hint := "[y/N]"
-	if def {
-		hint = "[Y/n]"
-	}
-	for {
-		switch strings.ToLower(q.line(fmt.Sprintf("  %s %s > ", question, hint), "")) {
-		case "":
-			return def
-		case "y", "yes":
-			return true
-		case "n", "no":
-			return false
-		}
-		fmt.Fprintln(q.out, "  please answer y or n")
-	}
-}
-
-func (q *prompter) agent(role string, installed []harness.Name, def Agent) Agent {
-	if len(installed) == 0 {
-		return Agent{}
-	}
-	var menu []string
-	for i, n := range installed {
-		menu = append(menu, fmt.Sprintf("[%d] %s", i+1, n))
-	}
-	pick := def
-	for {
-		ans := q.line(fmt.Sprintf("    %-14s %s%s > ", role, strings.Join(menu, " "), defaultHint(def.Harness)), def.Harness)
-		chosen := ""
-		for i, n := range installed {
-			if ans == fmt.Sprint(i+1) || strings.EqualFold(ans, string(n)) {
-				chosen = string(n)
-				break
-			}
-		}
-		if chosen != "" {
-			pick.Harness = chosen
-			break
-		}
-		if l, ok := q.loggedOut[harness.Name(strings.ToLower(ans))]; ok {
-			fmt.Fprintf(q.out, "    %s is not logged in — %s; pick one of: %s\n", l.Harness, l.Fix(), strings.Join(menu, " "))
-			continue
-		}
-		fmt.Fprintf(q.out, "    %q is not installed on this machine — pick one of: %s\n",
-			ans, strings.Join(menu, " "))
-	}
-	hints := harness.SuggestedModels(harness.Name(pick.Harness))
-	label := fmt.Sprintf("[%s default]", pick.Harness)
-	if len(hints) > 0 {
-		label = fmt.Sprintf("[%s default; e.g. %s]", pick.Harness, strings.Join(hints, ", "))
-	}
-	model := def.Model
-	if def.Harness != pick.Harness {
-		model = ""
-	}
-	pick.Model = q.line(fmt.Sprintf("      model     %s%s > ", label, defaultHint(model)), model)
-	return pick
-}
-
-func defaultHint(def string) string {
-	if def == "" {
 		return ""
 	}
-	return "  [" + def + "]"
+	return strings.TrimSpace(q.in.Text())
 }
 
-func splitCmd(s string) []string {
-	f := strings.Fields(s)
-	if len(f) == 0 {
-		return nil
+func (q *prompter) write(fl *field) {
+	fmt.Fprintf(q.out, "\n  %s\n", fl.label)
+	def := fl.text
+	if fl.typing != "" && def == "" {
+		def = fl.placeholder
 	}
-	return f
+	if fl.typing == "" {
+		fmt.Fprintf(q.out, "  %s\n", fl.placeholder)
+	}
+	if fl.example != "" {
+		fmt.Fprintf(q.out, "  %s\n", fl.example)
+	}
+	if ans := q.line(def); ans != "" {
+		fl.text = ans
+	}
+}
+
+func (q *prompter) choose(fl *field) {
+	fmt.Fprintf(q.out, "\n  %s\n", fl.label)
+	usable := 0
+	for i, l := range optionLines(fl) {
+		number := "   "
+		if fl.options[i].off == "" {
+			usable++
+			number = fmt.Sprintf("[%d]", i+1)
+		}
+		fmt.Fprintf(q.out, "  %s %s\n", number, l)
+	}
+	if usable < 2 {
+		return
+	}
+	for {
+		ans := q.line(fl.options[fl.sel].label)
+		if ans == "" {
+			return
+		}
+		picked := slices.IndexFunc(fl.options, func(o option) bool {
+			return strings.EqualFold(ans, o.label) || o.agent.Model != "" && strings.EqualFold(ans, o.agent.String())
+		})
+		if n, err := strconv.Atoi(ans); err == nil && n >= 1 && n <= len(fl.options) {
+			picked = n - 1
+		}
+		switch {
+		case picked < 0:
+			fmt.Fprintf(q.out, "  %q isn't in the list\n", ans)
+		case fl.options[picked].off != "":
+			fmt.Fprintf(q.out, "  %s can't be used here — %s\n", fl.options[picked].label, fl.options[picked].off)
+		default:
+			fl.sel = picked
+			return
+		}
+	}
 }
 
 func defaultsFile() string { return filepath.Join(session.Home(), "defaults.json") }
@@ -334,48 +254,18 @@ func Recall() Remembered {
 	}
 }
 
-func (r Remembered) apply(p Plan) Plan {
-	p = ApplyDefaults(p, r.Plan)
-	p.Box = r.UsedBox
-	if !r.UsedBox {
-		p.BoxTarget = ""
+func (r Remembered) apply(p Plan, asked map[string]bool) Plan {
+	last := r.Plan
+	if asked[QAgents] {
+		last.Merger, last.Watcher, last.Setup = Agent{}, Agent{}, Agent{}
 	}
-	return p
-}
-
-func (r Remembered) render() string {
-	var b strings.Builder
-	b.WriteString("\n  last time on this machine:\n")
-	agents := r.Plan.Merger.String()
-	if r.Plan.Watcher != r.Plan.Merger || r.Plan.Setup != r.Plan.Merger {
-		agents = fmt.Sprintf("merger %s  error-watcher %s  setup %s",
-			r.Plan.Merger, r.Plan.Watcher, r.Plan.Setup)
+	if asked[QStarter] && p.Starter == "" {
+		last.Brief = ""
 	}
-	fmt.Fprintf(&b, "    agents  %s\n", agents)
-	switch {
-	case r.UsedBox && r.Plan.BoxTarget != "":
-		fmt.Fprintf(&b, "    box     %s (your machine)\n", r.Plan.BoxTarget)
-	case r.UsedBox:
-		b.WriteString("    box     yes (we provision it)\n")
-	default:
-		b.WriteString("    box     none\n")
+	if !asked[QBox] {
+		p.Box = r.UsedBox
 	}
-	if r.Plan.MirrorURL != "" {
-		fmt.Fprintf(&b, "    mirror  %s\n", r.Plan.MirrorURL)
-	}
-	b.WriteString("\n")
-	return b.String()
-}
-
-func withAll(asked map[string]bool, keys ...string) map[string]bool {
-	out := map[string]bool{}
-	for k, v := range asked {
-		out[k] = v
-	}
-	for _, k := range keys {
-		out[k] = true
-	}
-	return out
+	return ApplyDefaults(p, last)
 }
 
 func (d machineDefaults) choseSomething() bool {
@@ -408,11 +298,14 @@ func SaveDefaults(p Plan) error {
 	}
 	if prev, err := loadDefaults(); err == nil {
 		d.Telemetry = prev.Telemetry
-	}
-	if !d.UsedBox {
-		if prev, err := loadDefaults(); err == nil {
+		if d.BoxTarget == "" {
 			d.BoxTarget = prev.BoxTarget
 		}
+		if !p.ShareRepo && !p.Seeded {
+			d.UsedBox = prev.UsedBox
+		}
+	} else if !p.ShareRepo && !p.Seeded {
+		d.UsedBox = false
 	}
 	data, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {

@@ -128,8 +128,11 @@ func resolveFirstRun(cmd *cobra.Command, seedDir string) (firstrun.Plan, bool, e
 	if herr != nil {
 		return plan, true, notAnswering(client.Base, herr)
 	}
-	if h.Boxes == controlplane.BoxesOff || h.Boxes == controlplane.BoxesFull {
-		plan.BoxesOff = h.BoxesReason
+	switch h.Boxes {
+	case controlplane.BoxesFull:
+		plan.BoxesOff = "all in use"
+	case controlplane.BoxesOff:
+		plan.BoxesOff = "off"
 	}
 	var err error
 	if isCharDevice(os.Stdin) && isCharDevice(os.Stdout) {

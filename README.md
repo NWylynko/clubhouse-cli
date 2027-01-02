@@ -71,7 +71,7 @@ You get the commands and skill. Codex doesn't run hooks for directory installs, 
 
 | Command | What it does |
 |---|---|
-| `club` | on a terminal, opens a form: share the repo you're in, start a new session in a new repo (a language and framework, something you describe, or an empty project), or join a live session. Outside a repo it offers the last two. `npx clubhouse.sh` opens the same form. Without a terminal, `club` starts a new session and prints its PIN |
+| `club` | on a terminal, opens a form: share the repo you're in, start a new session from a prompt (or empty), or join a live session. Outside a repo it offers the last two. A new session's dev server runs in a cloud dev container (`--box=false` keeps it on your laptops); sharing a repo asks. `npx clubhouse.sh` opens the same form. Without a terminal, `club` starts a new session and prints its PIN |
 | `club --stack <id> [--prompt "…"]` | have the setup agent scaffold a starter (Next.js, FastAPI, Rails and so on) with the framework's own tooling, then build the optional prompt on top |
 | `club stacks` | list the starter ids, and whether this machine has each one's toolchain |
 | `club join <pin>` | knock on a session, then stay connected and keep `main` fresh. `club <pin>`, `npx clubhouse.sh [join] <pin>` and `curl -fsSL https://clubhouse.sh/<pin> \| sh` join too |

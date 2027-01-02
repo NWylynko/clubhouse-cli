@@ -108,4 +108,11 @@ func TestAnEmptyAppCanStillStartFromTheHomeFolderWithoutWalkingIt(t *testing.T) 
 	if !strings.Contains(out, "Start a new blank app? [Y/n]") {
 		t.Errorf("the prompt:\n%s", out)
 	}
+	if hasArg(calls[0].args, "--box=false") {
+		t.Errorf("nobody asked for laptops: %v", calls[0].args)
+	}
+	out, calls = runShareCmd(t, "\n", "--from=new", "--agent=false", "--host=laptop")
+	if len(calls) != 1 || !hasArg(calls[0].args, "--box=false") {
+		t.Errorf("--host=laptop must keep a new app on laptops, got %v\n%s", calls, out)
+	}
 }
